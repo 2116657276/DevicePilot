@@ -6,7 +6,7 @@
 
 ## 第一次准备
 
-请先准备 Go 1.26.6、Python 3.12、uv、Node.js 26/npm、PostgreSQL（启用 pgvector）、MinIO、`mc` 和 `curl`。macOS 用户可以使用 Homebrew 安装本机依赖。进入项目目录后执行：
+请先准备 Go 1.26.11、Python 3.12、uv、Node.js 26/npm、PostgreSQL（启用 pgvector）、MinIO、`mc` 和 `curl`。macOS 用户可以使用 Homebrew 安装本机依赖。进入项目目录后执行：
 
 ```bash
 cp .env.example .env
