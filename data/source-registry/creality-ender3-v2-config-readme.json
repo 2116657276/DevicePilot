@@ -1,0 +1,23 @@
+{
+  "source_id": "creality-ender3-v2-config-readme",
+  "title": "Creality Ender-3 V2 configuration guide",
+  "publisher": "Creality Official",
+  "canonical_url": "https://github.com/CrealityOfficial/Ender-3V2/blob/88a603b396d09607f4b25bf1bd1c5881092380c/config/README.md",
+  "terms_url": "https://github.com/CrealityOfficial/Ender-3V2/blob/88a603b396d09607f4b25bf1bd1c5881092380c/LICENSE",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "commit-88a603b396d09607f4b25bf1bd1c5881092380c",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation for the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "content_sha256": "3880559fcc12a4ed850f2df1d8d740ac0fb16a3dcb0bbc4cc23cd1e8bc5cfca6",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "configuration",
+  "file_media_type": "text/markdown",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:30:00Z",
+  "notes": "Configuration guidance is scoped to the device brand Creality; it does not treat Marlin as a hardware brand."
+}

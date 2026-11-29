@@ -1,0 +1,23 @@
+{
+  "source_id": "creality-ender3-v2-dwin-readme",
+  "title": "Creality Ender-3 V2 DWIN display notes",
+  "publisher": "Creality Official",
+  "canonical_url": "https://github.com/CrealityOfficial/Ender-3V2/blob/88a603b396d09607f4b25bf1bd1c5881092380c/Marlin/src/lcd/dwin/e3v2/README.md",
+  "terms_url": "https://github.com/CrealityOfficial/Ender-3V2/blob/88a603b396d09607f4b25bf1bd1c5881092380c/LICENSE",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "commit-88a603b396d09607f4b25bf1bd1c5881092380c",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation for the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "content_sha256": "ac100869f65a9586c5d9da6a792c5ee33f9cb58465b70d531518142872e5260b",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "configuration",
+  "file_media_type": "text/markdown",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:30:00Z",
+  "notes": "Display-specific notes are hardware context for Creality Ender-3 V2 and must not be generalized to other brands."
+}

@@ -1,0 +1,773 @@
+package memory
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/catalog"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+)
+
+type Store struct {
+	mu sync.RWMutex
+
+	users                 map[uuid.UUID]identity.User
+	usersByEmail          map[string]uuid.UUID
+	passwords             map[uuid.UUID]string
+	sessions              map[string]application.SessionRecord
+	devices               map[uuid.UUID]device.Device
+	diagnostic            map[uuid.UUID]diagnosis.Session
+	diagnosticMessages    map[uuid.UUID][]application.DiagnosticMessageRecord
+	workOrders            map[uuid.UUID]workorder.WorkOrder
+	events                map[uuid.UUID][]workorder.Event
+	comments              map[uuid.UUID][]workorder.Comment
+	repairResults         map[uuid.UUID]workorder.RepairResult
+	idempotency           map[string]idempotencyRecord
+	knownCitations        map[string]diagnosis.Citation
+	auditEntries          []audit.Entry
+	initialInputs         map[uuid.UUID]string
+	nextOrder             int64
+	nextEvent             int64
+	nextDiagnosticMessage int64
+	knowledgeSources      map[uuid.UUID]knowledge.SourceRegistration
+	knowledgeSourceByKey  map[string]uuid.UUID
+	knowledgeDocuments    map[uuid.UUID]knowledge.Document
+	knowledgeRevisions    map[uuid.UUID]knowledge.DocumentRevision
+	knowledgeChunks       map[uuid.UUID]knowledge.Chunk
+	knowledgeEmbeddings   map[string]knowledge.Embedding
+	knowledgeIdempotency  map[string]string
+	knowledgeTasks        map[string]application.EnqueuedTask
+	productModels         map[uuid.UUID]catalog.ProductModel
+	nextKnowledgeTask     int64
+}
+
+type idempotencyRecord struct {
+	requestHash string
+	diagnostic  *diagnosis.Result
+	workOrder   *workorder.WorkOrder
+	comment     *workorder.Comment
+	repair      *workorder.RepairResult
+}
+
+func NewStore() *Store {
+	store := &Store{
+		users: make(map[uuid.UUID]identity.User), usersByEmail: make(map[string]uuid.UUID), passwords: make(map[uuid.UUID]string),
+		sessions: make(map[string]application.SessionRecord), devices: make(map[uuid.UUID]device.Device), diagnostic: make(map[uuid.UUID]diagnosis.Session),
+		workOrders: make(map[uuid.UUID]workorder.WorkOrder), events: make(map[uuid.UUID][]workorder.Event), comments: make(map[uuid.UUID][]workorder.Comment), repairResults: make(map[uuid.UUID]workorder.RepairResult), idempotency: make(map[string]idempotencyRecord), diagnosticMessages: make(map[uuid.UUID][]application.DiagnosticMessageRecord),
+		knownCitations: make(map[string]diagnosis.Citation), initialInputs: make(map[uuid.UUID]string),
+		knowledgeSources: make(map[uuid.UUID]knowledge.SourceRegistration), knowledgeSourceByKey: make(map[string]uuid.UUID), knowledgeDocuments: make(map[uuid.UUID]knowledge.Document),
+		knowledgeRevisions: make(map[uuid.UUID]knowledge.DocumentRevision), knowledgeChunks: make(map[uuid.UUID]knowledge.Chunk), knowledgeEmbeddings: make(map[string]knowledge.Embedding), knowledgeIdempotency: make(map[string]string), knowledgeTasks: make(map[string]application.EnqueuedTask), productModels: make(map[uuid.UUID]catalog.ProductModel),
+	}
+	_ = store.SeedProductModels(defaultProductModels()...)
+	return store
+}
+
+func (s *Store) CreateUser(_ context.Context, user identity.User, passwordHash string, entry audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.usersByEmail[user.Email]; exists {
+		return domain.ErrConflict
+	}
+	s.users[user.ID] = user
+	s.usersByEmail[user.Email] = user.ID
+	s.passwords[user.ID] = passwordHash
+	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) FindUserByEmail(_ context.Context, email string) (identity.User, string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id, ok := s.usersByEmail[email]
+	if !ok {
+		return identity.User{}, "", domain.ErrNotFound
+	}
+	return s.users[id], s.passwords[id], nil
+}
+
+func (s *Store) FindUserByID(_ context.Context, id uuid.UUID) (identity.User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.users[id]
+	if !ok {
+		return identity.User{}, domain.ErrNotFound
+	}
+	return value, nil
+}
+
+func (s *Store) CreateSession(_ context.Context, session application.SessionRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[session.UserID]; !ok {
+		return domain.ErrNotFound
+	}
+	s.sessions[string(session.TokenHash)] = session
+	return nil
+}
+
+func (s *Store) FindSession(_ context.Context, tokenHash []byte) (application.SessionRecord, identity.User, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	session, ok := s.sessions[string(tokenHash)]
+	if !ok {
+		return application.SessionRecord{}, identity.User{}, domain.ErrNotFound
+	}
+	user, ok := s.users[session.UserID]
+	if !ok {
+		return application.SessionRecord{}, identity.User{}, domain.ErrNotFound
+	}
+	return session, user, nil
+}
+
+func (s *Store) RevokeSession(_ context.Context, actor identity.User, tokenHash []byte, entry audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[string(tokenHash)]
+	if !ok || session.UserID != actor.ID {
+		return domain.ErrNotFound
+	}
+	revokedAt := entry.CreatedAt.UTC()
+	session.RevokedAt = &revokedAt
+	s.sessions[string(tokenHash)] = session
+	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) CreateDevice(_ context.Context, value device.Device, entry audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[value.OwnerID]; !ok {
+		return domain.ErrNotFound
+	}
+	for _, existing := range s.devices {
+		if value.SerialNumber != "" && existing.SerialNumber == value.SerialNumber && existing.Brand == value.Brand && existing.Model == value.Model {
+			return domain.ErrConflict
+		}
+	}
+	s.devices[value.ID] = value
+	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) ListDevices(_ context.Context, actor identity.User) ([]device.Device, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]device.Device, 0)
+	for _, value := range s.devices {
+		if canSeeAll(actor.Role) || value.OwnerID == actor.ID {
+			result = append(result, value)
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) ListDevicesPage(_ context.Context, actor identity.User, query application.DeviceListQuery) (application.DeviceList, error) {
+	if query.Limit < 1 || query.Limit > application.MaxPageSize {
+		return application.DeviceList{}, domain.ErrValidation
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	values := make([]device.Device, 0)
+	for _, value := range s.devices {
+		if !canSeeAll(actor.Role) && value.OwnerID != actor.ID {
+			continue
+		}
+		if query.After != nil && !memoryCursorBefore(value.CreatedAt, value.ID, query.After.CreatedAt, query.After.ID) {
+			continue
+		}
+		values = append(values, value)
+	}
+	sort.Slice(values, func(i, j int) bool {
+		if values[i].CreatedAt.Equal(values[j].CreatedAt) {
+			return values[i].ID.String() > values[j].ID.String()
+		}
+		return values[i].CreatedAt.After(values[j].CreatedAt)
+	})
+	result := application.DeviceList{Items: values}
+	if int64(len(values)) > query.Limit {
+		result.Items = values[:query.Limit]
+		last := result.Items[len(result.Items)-1]
+		result.NextCursor = &application.DeviceCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return result, nil
+}
+
+func (s *Store) GetDevice(_ context.Context, actor identity.User, id uuid.UUID) (device.Device, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.devices[id]
+	if !ok || (!canSeeAll(actor.Role) && value.OwnerID != actor.ID) {
+		return device.Device{}, domain.ErrNotFound
+	}
+	return value, nil
+}
+
+func (s *Store) CreateDiagnosticSession(_ context.Context, value diagnosis.Session, initialQuestion string, entry audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.devices[value.DeviceID]; !ok {
+		return domain.ErrNotFound
+	}
+	s.diagnostic[value.ID] = value
+	if initialQuestion != "" {
+		s.initialInputs[value.ID] = initialQuestion
+	}
+	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) GetDiagnosticSession(_ context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.diagnostic[id]
+	if !ok || (!canSeeAll(actor.Role) && value.OwnerID != actor.ID) {
+		return diagnosis.Session{}, domain.ErrNotFound
+	}
+	return value, nil
+}
+
+func (s *Store) RecordDiagnostic(_ context.Context, record application.DiagnosticRecord) (diagnosis.Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(record.Actor.ID, "diagnostic_message", record.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != record.RequestHash {
+			return diagnosis.Result{}, domain.ErrIdempotencyConflict
+		}
+		if existing.diagnostic == nil {
+			return diagnosis.Result{}, domain.ErrConflict
+		}
+		return cloneResult(*existing.diagnostic), nil
+	}
+	if _, ok := s.diagnostic[record.SessionID]; !ok {
+		return diagnosis.Result{}, domain.ErrNotFound
+	}
+	if record.Draft != nil {
+		s.workOrders[record.Draft.ID] = *record.Draft
+	}
+	result := cloneResult(record.Result)
+	persistedResult := application.RedactDiagnosticResult(result)
+	messageID := record.MessageID
+	if messageID == uuid.Nil {
+		messageID = uuid.New()
+	}
+	s.nextDiagnosticMessage++
+	s.diagnosticMessages[record.SessionID] = append(s.diagnosticMessages[record.SessionID], application.DiagnosticMessageRecord{
+		Sequence: s.nextDiagnosticMessage, ID: messageID, SessionID: record.SessionID, ActorID: record.Actor.ID,
+		Content: record.Content, Result: persistedResult, CreatedAt: record.CreatedAt.UTC(),
+	})
+	s.idempotency[key] = idempotencyRecord{requestHash: record.RequestHash, diagnostic: &persistedResult}
+	s.auditEntries = append(s.auditEntries, record.Audit)
+	if session, ok := s.diagnostic[record.SessionID]; ok {
+		session.UpdatedAt = record.CreatedAt.UTC()
+		if result.ShouldEscalate {
+			session.Status = diagnosis.SessionHumanHandoff
+		} else {
+			session.Status = diagnosis.SessionWaiting
+		}
+		s.diagnostic[record.SessionID] = session
+	}
+	return result, nil
+}
+
+func (s *Store) GetDiagnosticSessionHistory(_ context.Context, actor identity.User, id uuid.UUID, after, limit int64) (application.DiagnosticSessionHistory, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	session, ok := s.diagnostic[id]
+	if !ok || (!canSeeAll(actor.Role) && session.OwnerID != actor.ID) {
+		return application.DiagnosticSessionHistory{}, domain.ErrNotFound
+	}
+	if after < 0 || limit < 1 {
+		return application.DiagnosticSessionHistory{}, domain.ErrValidation
+	}
+	values := s.diagnosticMessages[id]
+	result := make([]application.DiagnosticMessageRecord, 0, limit)
+	var nextCursor int64 = after
+	for _, value := range values {
+		if value.Sequence <= after {
+			continue
+		}
+		if int64(len(result)) >= limit {
+			nextCursor = result[len(result)-1].Sequence
+			break
+		}
+		copyValue := value
+		copyValue.Result = application.RedactDiagnosticResult(value.Result)
+		result = append(result, copyValue)
+		nextCursor = copyValue.Sequence
+	}
+	var currentDraft *diagnosis.WorkOrderDraft
+	if len(values) > 0 {
+		latest := values[len(values)-1].Result
+		if latest.WorkOrderDraft != nil {
+			draft := *latest.WorkOrderDraft
+			draft.OneTimeConfirmationToken = ""
+			currentDraft = &draft
+		}
+	}
+	return application.DiagnosticSessionHistory{Session: session, Messages: result, CurrentDraft: currentDraft, NextCursor: nextCursor}, nil
+}
+
+func (s *Store) ValidateCitations(_ context.Context, _ identity.User, _ uuid.UUID, citations []diagnosis.Citation) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.knownCitations) == 0 {
+		return nil
+	}
+	for _, citation := range citations {
+		known, ok := s.knownCitations[citation.RevisionID.String()+":"+citation.DocumentID.String()]
+		if !ok || known.Section != citation.Section || known.Excerpt != citation.Excerpt {
+			return domain.ErrNotFound
+		}
+	}
+	return nil
+}
+
+func (s *Store) ListWorkOrders(_ context.Context, actor identity.User) ([]workorder.WorkOrder, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]workorder.WorkOrder, 0)
+	for _, value := range s.workOrders {
+		if canSeeWorkOrder(actor, value) {
+			result = append(result, cloneWorkOrder(value))
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) ListWorkOrdersPage(_ context.Context, actor identity.User, query application.WorkOrderListQuery) (application.WorkOrderList, error) {
+	query, err := application.NormalizeWorkOrderListQuery(actor, query)
+	if err != nil {
+		return application.WorkOrderList{}, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	values := make([]workorder.WorkOrder, 0)
+	for _, value := range s.workOrders {
+		if !canSeeWorkOrder(actor, value) {
+			continue
+		}
+		if !matchesWorkOrderQueue(value, actor, query) {
+			continue
+		}
+		values = append(values, cloneWorkOrder(value))
+	}
+	summary := summarizeWorkOrders(values)
+	if query.After != nil {
+		filtered := values[:0]
+		for _, value := range values {
+			if memoryCursorBefore(value.CreatedAt, value.ID, query.After.CreatedAt, query.After.ID) {
+				filtered = append(filtered, value)
+			}
+		}
+		values = filtered
+	}
+	sort.Slice(values, func(i, j int) bool {
+		if values[i].CreatedAt.Equal(values[j].CreatedAt) {
+			return values[i].ID.String() > values[j].ID.String()
+		}
+		return values[i].CreatedAt.After(values[j].CreatedAt)
+	})
+	result := application.WorkOrderList{Items: values, Summary: summary}
+	if int64(len(values)) > query.Limit {
+		result.Items = values[:query.Limit]
+		last := result.Items[len(result.Items)-1]
+		result.NextCursor = &application.WorkOrderCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	return result, nil
+}
+
+func matchesWorkOrderQueue(value workorder.WorkOrder, actor identity.User, query application.WorkOrderListQuery) bool {
+	if query.Status != "" && value.Status != query.Status {
+		return false
+	}
+	if query.Priority != "" && value.Priority != query.Priority {
+		return false
+	}
+	if query.Queue == application.WorkOrderQueueMine && (value.AssignedTechnicianID == nil || *value.AssignedTechnicianID != actor.ID) {
+		return false
+	}
+	if query.Queue == application.WorkOrderQueueUnassigned && value.AssignedTechnicianID != nil {
+		return false
+	}
+	if query.AssigneeID != nil && (value.AssignedTechnicianID == nil || *value.AssignedTechnicianID != *query.AssigneeID) {
+		return false
+	}
+	return true
+}
+
+func summarizeWorkOrders(values []workorder.WorkOrder) application.WorkOrderQueueSummary {
+	var summary application.WorkOrderQueueSummary
+	for _, value := range values {
+		summary.Total++
+		if value.AssignedTechnicianID == nil {
+			summary.Unassigned++
+		}
+		if value.Priority == workorder.PriorityUrgent {
+			summary.Urgent++
+		}
+		switch value.Status {
+		case workorder.StatusSubmitted, workorder.StatusAssigned, workorder.StatusProcessing, workorder.StatusReopened:
+			summary.Active++
+		}
+	}
+	return summary
+}
+
+func memoryCursorBefore(createdAt time.Time, id uuid.UUID, cursorCreatedAt time.Time, cursorID uuid.UUID) bool {
+	if createdAt.Equal(cursorCreatedAt) {
+		return id.String() < cursorID.String()
+	}
+	return createdAt.Before(cursorCreatedAt)
+}
+
+func (s *Store) ConfirmDraft(_ context.Context, command application.ConfirmDraftCommand) (workorder.WorkOrder, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(command.Actor.ID, "work_order_confirm", command.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != command.RequestHash {
+			return workorder.WorkOrder{}, false, domain.ErrIdempotencyConflict
+		}
+		if existing.workOrder == nil {
+			return workorder.WorkOrder{}, false, domain.ErrConflict
+		}
+		return cloneWorkOrder(*existing.workOrder), true, nil
+	}
+	value, ok := s.workOrders[command.WorkOrderID]
+	if !ok {
+		return workorder.WorkOrder{}, false, domain.ErrNotFound
+	}
+	if !identity.CanConfirmWorkOrder(command.Actor, value.OwnerID) {
+		return workorder.WorkOrder{}, false, domain.ErrForbidden
+	}
+	if value.DraftHash != command.DraftHash {
+		return workorder.WorkOrder{}, false, domain.ErrConflict
+	}
+	if value.ConfirmationConsumedAt != nil {
+		return workorder.WorkOrder{}, false, domain.ErrAlreadyConsumed
+	}
+	if !value.ConfirmationExpiresAt.After(command.Now.UTC()) {
+		return workorder.WorkOrder{}, false, domain.ErrExpired
+	}
+	digest := sha256.Sum256([]byte(command.ConfirmationToken))
+	if subtle.ConstantTimeCompare(digest[:], value.ConfirmationTokenHash) != 1 {
+		return workorder.WorkOrder{}, false, domain.ErrForbidden
+	}
+	if value.Status != workorder.StatusDraft {
+		return workorder.WorkOrder{}, false, domain.ErrConflict
+	}
+	s.nextOrder++
+	number := fmt.Sprintf("WO-%08d", s.nextOrder)
+	if err := value.Confirm(number, command.Now); err != nil {
+		return workorder.WorkOrder{}, false, err
+	}
+	s.workOrders[value.ID] = value
+	s.appendEventLocked(value.ID, command.Actor.ID, "work_order_created", workorder.StatusDraft, workorder.StatusSubmitted, nil, command.Now)
+	command.Audit.FromStatus = string(workorder.StatusDraft)
+	command.Audit.ToStatus = string(workorder.StatusSubmitted)
+	s.auditEntries = append(s.auditEntries, command.Audit)
+	stored := cloneWorkOrder(value)
+	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, workOrder: &stored}
+	return value, false, nil
+}
+
+func (s *Store) TransitionWorkOrder(_ context.Context, command application.TransitionCommand) (workorder.WorkOrder, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(command.Actor.ID, "work_order_transition", command.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != command.RequestHash {
+			return workorder.WorkOrder{}, false, domain.ErrIdempotencyConflict
+		}
+		if existing.workOrder == nil {
+			return workorder.WorkOrder{}, false, domain.ErrConflict
+		}
+		return cloneWorkOrder(*existing.workOrder), true, nil
+	}
+	value, ok := s.workOrders[command.WorkOrderID]
+	if !ok {
+		return workorder.WorkOrder{}, false, domain.ErrNotFound
+	}
+	if !identity.CanTransitionAssignedWorkOrder(command.Actor, value.OwnerID, value.AssignedTechnicianID, string(command.ToStatus)) {
+		return workorder.WorkOrder{}, false, domain.ErrForbidden
+	}
+	from := value.Status
+	if err := value.Transition(command.ToStatus, command.Now); err != nil {
+		return workorder.WorkOrder{}, false, err
+	}
+	s.workOrders[value.ID] = value
+	data := map[string]any{}
+	if command.Note != "" {
+		data["note"] = command.Note
+	}
+	s.appendEventLocked(value.ID, command.Actor.ID, "work_order_status_changed", from, value.Status, data, command.Now)
+	command.Audit.FromStatus = string(from)
+	command.Audit.ToStatus = string(value.Status)
+	s.auditEntries = append(s.auditEntries, command.Audit)
+	stored := cloneWorkOrder(value)
+	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, workOrder: &stored}
+	return value, false, nil
+}
+
+func (s *Store) ListWorkOrderEvents(_ context.Context, actor identity.User, id uuid.UUID, query application.WorkOrderEventQuery) (application.WorkOrderEventPage, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.workOrders[id]
+	if !ok || !canSeeWorkOrder(actor, value) {
+		return application.WorkOrderEventPage{}, domain.ErrNotFound
+	}
+	result := make([]workorder.Event, 0, int(query.Limit))
+	next := query.AfterSequence
+	for _, event := range s.events[id] {
+		if event.Sequence > query.AfterSequence {
+			if int64(len(result)) == query.Limit {
+				return application.WorkOrderEventPage{Events: result, NextSequence: next, HasMore: true}, nil
+			}
+			result = append(result, event)
+			next = event.Sequence
+		}
+	}
+	return application.WorkOrderEventPage{Events: result, NextSequence: next}, nil
+}
+
+func (s *Store) ListWorkOrderCollaborators(_ context.Context, actor identity.User) ([]identity.User, error) {
+	if !identity.CanAssignTechnician(actor) {
+		return nil, domain.ErrForbidden
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]identity.User, 0)
+	for _, user := range s.users {
+		if user.Role == identity.RoleTechnician || user.Role == identity.RoleSupportAgent || user.Role == identity.RoleAdmin {
+			result = append(result, user)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].DisplayName < result[j].DisplayName })
+	return result, nil
+}
+
+func (s *Store) AssignWorkOrder(_ context.Context, command application.AssignWorkOrderCommand) (workorder.WorkOrder, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(command.Actor.ID, "work_order_assign", command.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != command.RequestHash {
+			return workorder.WorkOrder{}, false, domain.ErrIdempotencyConflict
+		}
+		if existing.workOrder == nil {
+			return workorder.WorkOrder{}, false, domain.ErrConflict
+		}
+		return cloneWorkOrder(*existing.workOrder), true, nil
+	}
+	if !identity.CanAssignTechnician(command.Actor) {
+		return workorder.WorkOrder{}, false, domain.ErrForbidden
+	}
+	value, ok := s.workOrders[command.WorkOrderID]
+	if !ok {
+		return workorder.WorkOrder{}, false, domain.ErrNotFound
+	}
+	target, ok := s.users[command.TechnicianID]
+	if !ok || target.Role != identity.RoleTechnician {
+		return workorder.WorkOrder{}, false, domain.ErrNotFound
+	}
+	if value.Status != workorder.StatusSubmitted && value.Status != workorder.StatusAssigned && value.Status != workorder.StatusReopened {
+		return workorder.WorkOrder{}, false, domain.ErrConflict
+	}
+	from := value.Status
+	assigned := command.TechnicianID
+	value.AssignedTechnicianID = &assigned
+	if value.Status == workorder.StatusSubmitted || value.Status == workorder.StatusReopened {
+		if err := value.Transition(workorder.StatusAssigned, command.Now); err != nil {
+			return workorder.WorkOrder{}, false, err
+		}
+	}
+	s.workOrders[value.ID] = value
+	s.appendEventLocked(value.ID, command.Actor.ID, "work_order_assigned", from, value.Status, map[string]any{"technicianId": command.TechnicianID.String()}, command.Now)
+	command.Audit.FromStatus = string(from)
+	command.Audit.ToStatus = string(value.Status)
+	s.auditEntries = append(s.auditEntries, command.Audit)
+	stored := cloneWorkOrder(value)
+	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, workOrder: &stored}
+	return value, false, nil
+}
+
+func (s *Store) ListWorkOrderComments(_ context.Context, actor identity.User, id uuid.UUID) ([]workorder.Comment, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.workOrders[id]
+	if !ok || !canSeeWorkOrder(actor, value) {
+		return nil, domain.ErrNotFound
+	}
+	result := make([]workorder.Comment, 0, len(s.comments[id]))
+	for _, comment := range s.comments[id] {
+		if actor.Role == identity.RoleCustomer && comment.Visibility != workorder.CommentCustomer {
+			continue
+		}
+		result = append(result, comment)
+	}
+	return result, nil
+}
+
+func (s *Store) CreateWorkOrderComment(_ context.Context, command application.CreateWorkOrderCommentCommand) (workorder.Comment, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(command.Actor.ID, "work_order_comment", command.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != command.RequestHash {
+			return workorder.Comment{}, false, domain.ErrIdempotencyConflict
+		}
+		if existing.comment == nil {
+			return workorder.Comment{}, false, domain.ErrConflict
+		}
+		return *existing.comment, true, nil
+	}
+	value, ok := s.workOrders[command.Comment.WorkOrderID]
+	if !ok {
+		return workorder.Comment{}, false, domain.ErrNotFound
+	}
+	if !identity.CanCollaborate(command.Actor, value.OwnerID, value.AssignedTechnicianID, string(command.Comment.Visibility)) {
+		return workorder.Comment{}, false, domain.ErrForbidden
+	}
+	s.comments[value.ID] = append(s.comments[value.ID], command.Comment)
+	s.appendEventLocked(value.ID, command.Actor.ID, "work_order_comment_added", value.Status, value.Status, map[string]any{"visibility": string(command.Comment.Visibility)}, command.Now)
+	s.auditEntries = append(s.auditEntries, command.Audit)
+	stored := command.Comment
+	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, comment: &stored}
+	return command.Comment, false, nil
+}
+
+func (s *Store) GetWorkOrderRepairResult(_ context.Context, actor identity.User, id uuid.UUID) (workorder.RepairResult, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.workOrders[id]
+	if !ok || !canSeeWorkOrder(actor, value) {
+		return workorder.RepairResult{}, domain.ErrNotFound
+	}
+	result, ok := s.repairResults[id]
+	if !ok {
+		return workorder.RepairResult{}, domain.ErrNotFound
+	}
+	return result, nil
+}
+
+func (s *Store) SaveWorkOrderRepairResult(_ context.Context, command application.SaveWorkOrderRepairResultCommand) (workorder.RepairResult, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(command.Actor.ID, "work_order_repair_result", command.IdempotencyKey)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != command.RequestHash {
+			return workorder.RepairResult{}, false, domain.ErrIdempotencyConflict
+		}
+		if existing.repair == nil {
+			return workorder.RepairResult{}, false, domain.ErrConflict
+		}
+		return *existing.repair, true, nil
+	}
+	value, ok := s.workOrders[command.Result.WorkOrderID]
+	if !ok {
+		return workorder.RepairResult{}, false, domain.ErrNotFound
+	}
+	if !identity.CanRecordRepairResult(command.Actor, value.OwnerID, value.AssignedTechnicianID) {
+		return workorder.RepairResult{}, false, domain.ErrForbidden
+	}
+	if value.Status != workorder.StatusProcessing && value.Status != workorder.StatusResolved {
+		return workorder.RepairResult{}, false, domain.ErrConflict
+	}
+	result := command.Result
+	if existing, exists := s.repairResults[value.ID]; exists {
+		result.RecordedAt = existing.RecordedAt
+	}
+	s.repairResults[value.ID] = result
+	s.appendEventLocked(value.ID, command.Actor.ID, "work_order_repair_result_recorded", value.Status, value.Status, nil, command.Now)
+	s.auditEntries = append(s.auditEntries, command.Audit)
+	stored := result
+	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, repair: &stored}
+	return result, false, nil
+}
+
+func (s *Store) Readiness(_ context.Context) map[string]string {
+	return map[string]string{"database": "ok", "storage": "disabled", "agent": "degraded", "task_queue": "disabled"}
+}
+
+func (s *Store) AddKnownCitation(citation diagnosis.Citation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.knownCitations[citation.RevisionID.String()+":"+citation.DocumentID.String()] = citation
+}
+
+func (s *Store) AuditEntries() []audit.Entry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]audit.Entry(nil), s.auditEntries...)
+}
+
+func (s *Store) RecordAudit(_ context.Context, entry audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) appendEventLocked(id, actorID uuid.UUID, eventType string, from, to workorder.Status, data map[string]any, now time.Time) {
+	s.nextEvent++
+	s.events[id] = append(s.events[id], workorder.Event{Sequence: s.nextEvent, WorkOrderID: id, Type: eventType, ActorID: actorID, FromStatus: from, ToStatus: to, Data: data, CreatedAt: now.UTC()})
+}
+
+func canSeeAll(role identity.Role) bool {
+	return role == identity.RoleSupportAgent || role == identity.RoleAdmin
+}
+
+func canSeeWorkOrder(actor identity.User, value workorder.WorkOrder) bool {
+	return identity.CanAccessWorkOrder(actor, value.OwnerID, value.AssignedTechnicianID)
+}
+
+func idempotencyKey(actorID uuid.UUID, action, key string) string {
+	return actorID.String() + ":" + action + ":" + key
+}
+
+func cloneResult(value diagnosis.Result) diagnosis.Result {
+	result := value
+	result.Evidence = append([]string(nil), value.Evidence...)
+	result.Steps = append([]string(nil), value.Steps...)
+	result.UserSteps = append([]string(nil), value.UserSteps...)
+	result.ProfessionalSteps = append([]string(nil), value.ProfessionalSteps...)
+	result.Risks = append([]string(nil), value.Risks...)
+	result.MissingInformation = append([]string(nil), value.MissingInformation...)
+	result.Uncertainty = append([]string(nil), value.Uncertainty...)
+	result.Citations = append([]diagnosis.Citation(nil), value.Citations...)
+	result.ToolSummaries = append([]diagnosis.ToolSummary(nil), value.ToolSummaries...)
+	if value.WorkOrderDraft != nil {
+		draft := *value.WorkOrderDraft
+		result.WorkOrderDraft = &draft
+	}
+	return result
+}
+
+func cloneWorkOrder(value workorder.WorkOrder) workorder.WorkOrder {
+	copy := value
+	copy.ConfirmationTokenHash = append([]byte(nil), value.ConfirmationTokenHash...)
+	if value.ConfirmationConsumedAt != nil {
+		consumed := *value.ConfirmationConsumedAt
+		copy.ConfirmationConsumedAt = &consumed
+	}
+	if value.AssignedTechnicianID != nil {
+		assigned := *value.AssignedTechnicianID
+		copy.AssignedTechnicianID = &assigned
+	}
+	return copy
+}

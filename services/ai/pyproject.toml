@@ -1,0 +1,35 @@
+[project]
+name = "devicecopilot-ai"
+version = "0.1.0"
+description = "DeviceCopilot 的 Agent、文档解析、Embedding 和 AI 适配层"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "docling>=2.59,<3",
+    "fastapi>=0.115,<1",
+    "huggingface-hub>=1,<2",
+    "httpx>=0.28,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-ai>=1,<2",
+    "pydantic-settings>=2.7,<3",
+    "sentence-transformers>=3.4,<6",
+    "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    "pytest-asyncio>=0.25,<1",
+    "ruff>=0.9,<1",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

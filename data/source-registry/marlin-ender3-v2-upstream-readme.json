@@ -1,0 +1,23 @@
+{
+  "source_id": "marlin-ender3-v2-upstream-readme",
+  "title": "Marlin upstream firmware project guide",
+  "publisher": "Marlin Firmware",
+  "canonical_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/README.md",
+  "terms_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/LICENSE",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "2.1.2.7@3b8ab730b259e1388646050855aa133c85a077cb",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation as upstream Marlin knowledge scoped to the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "content_sha256": "2bec8befecab79bada24a8ea327411a1ce7c3d28590dea247e3dfe1357e4487d",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "manual",
+  "file_media_type": "text/markdown",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:30:00Z",
+  "notes": "Marlin is the upstream firmware publisher, not the device brand. Hardware-specific claims must be supported by Creality sources."
+}

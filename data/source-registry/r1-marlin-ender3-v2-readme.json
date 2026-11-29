@@ -1,0 +1,29 @@
+{
+  "source_id": "marlin-ender3-v2-display-guide",
+  "title": "Ender-3 V2 display update guide",
+  "publisher": "Marlin Firmware",
+  "canonical_url": "https://github.com/MarlinFirmware/Configurations/releases/tag/2.1.2.7",
+  "terms_url": "https://github.com/MarlinFirmware/Configurations/blob/0f1288e5d270bc19d964515860300b3e260ed022/LICENSE",
+  "retrieved_at": "2026-08-02T12:17:22Z",
+  "revision": "2.1.2.7@0f1288e5d270bc19d964515860300b3e260ed022",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation for the DeviceCopilot R1 demonstration; preserve attribution and license; do not redistribute the original file",
+  "content_sha256": "2cc988c2635b65c0b7cf85a452d788cb3af0f2cd56e792b6d6aada4b2f3a8a6b",
+  "applicable_brands": [
+    "Creality"
+  ],
+  "applicable_models": [
+    "Ender-3 V2",
+    "Ender-3 series color LCD with rotary encoder",
+    "Ender-3 V2 (4.2.7 mainboard)"
+  ],
+  "document_type": "manual",
+  "file_media_type": "text/markdown",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:17:22Z",
+  "notes": "Local technical approval for the fixed public R1 fixture. Marlin Firmware is the publisher and upstream firmware source; the applicable device brand is Creality, not Marlin. The release explicitly includes Ender-3 V2 configurations. Keep parsing, embedding, and citation local; do not send this file or user-provided files to external OCR or model services. Replace the synthetic local reviewer ID with the responsible administrator UUID before any non-local or production use."
+}

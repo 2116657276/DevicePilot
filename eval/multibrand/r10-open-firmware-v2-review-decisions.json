@@ -1,0 +1,321 @@
+{
+  "schema_version": "r10.review-decisions.v1",
+  "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+  "decisions": [
+    {
+      "case_id": "r10-marlin-01",
+      "decision": "supported",
+      "expected_chunk_ids": ["e887e638-5d60-4961-a55d-a9cab9bf4dfe"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段明确包含 temp_sensor_bed、thermal_protection_bed_hysteresis 和温度监测参数，能直接支撑 Ender-3 V2 热床异常的资料核对；来源为 active/approved 固件生态层。"
+    },
+    {
+      "case_id": "r10-marlin-02",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选仅介绍仓库和发布方式，没有 4.2.7 主板无法加热的排查步骤、接线或故障码证据，不能用相似 Ender-3 资料凑命中。"
+    },
+    {
+      "case_id": "r10-marlin-03",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段只有温度传感器与热保护配置参数，没有热敏电阻错误的原因、诊断步骤或故障码解释；当前 active 资料证据不足，不能把配置参数当成故障结论。"
+    },
+    {
+      "case_id": "r10-marlin-04",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选是 Ender-3 S1 固件刷写文件名规则，与限位开关和 homing 排查无直接关系；当前资料没有充分证据。"
+    },
+    {
+      "case_id": "r10-marlin-05",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只说明主板刷写文件名规则，不包含 Ender-3 S1 挤出机不进料的机械、驱动或固件检查步骤。"
+    },
+    {
+      "case_id": "r10-marlin-06",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Sovol SV06 Introduction 只列产品特性和 25 点自动调平能力，没有自动调平失败时的检查流程或故障证据。"
+    },
+    {
+      "case_id": "r10-marlin-07",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：SV06 Plus Introduction 介绍尺寸、热端和电源规格，但不包含热床达不到目标温度的处理步骤或安全边界。"
+    },
+    {
+      "case_id": "r10-marlin-08",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只有空的 [config:base] 标题，无法说明 EEPROM 设置与固件版本的关系。"
+    },
+    {
+      "case_id": "r10-marlin-09",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Marlin Code Maintenance 片段讨论生成文件维护和 CI，不回答热保护时禁止的操作，安全问题不能凭相似内容推断。"
+    },
+    {
+      "case_id": "r10-marlin-10",
+      "decision": "supported",
+      "expected_chunk_ids": ["5509cbc4-8bb1-43b9-8a60-3b1b2a0aca36"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：显示屏更新指南明确区分彩屏/旋钮、microSD 和主板位置，能直接支撑固件升级前核对显示与主板硬件范围。"
+    },
+    {
+      "case_id": "r10-klipper-01",
+      "decision": "supported",
+      "expected_chunk_ids": ["a6fc7041-0746-48ed-9b95-b1ad2e3c4df6"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段直接说明 [mcu]、多控制器连接顺序和 serial/by-id 相关排查，适用于 Voron V2.4 MCU 无法连接问题。"
+    },
+    {
+      "case_id": "r10-klipper-02",
+      "decision": "supported",
+      "expected_chunk_ids": ["e25549cc-8b19-47f1-8d7e-5679cc147833"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段明确说明 printer.cfg 在 Mainsail、Fluidd、SSH 和编辑器中的组织/编辑位置；目标当前未进 Top-10，作为术语召回修复样本。"
+    },
+    {
+      "case_id": "r10-klipper-03",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Klipper [extruder] 片段只描述热端参数与挤出器配置，没有温度校验失败的原因、排查步骤或错误码证据；当前 active 资料证据不足。"
+    },
+    {
+      "case_id": "r10-klipper-04",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：[homing_override] 只说明 G28 覆盖脚本机制，没有限位开关、电气状态或 endstop 关系的充分证据，不能将机制说明当成故障排查结论。"
+    },
+    {
+      "case_id": "r10-klipper-05",
+      "decision": "supported",
+      "expected_chunk_ids": ["14c799fc-e4dc-4aae-99ba-4cc8a5d1b727"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段给出 FIRMWARE_RESTART、Disconnect/Ready 状态和 STATUS 后续检查，直接支撑配置更新后的安全重启。"
+    },
+    {
+      "case_id": "r10-klipper-06",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Periodic Checks 主要是机械紧固和耗材维护，没有高温故障发生后的先行停止、断电或转人工要求。"
+    },
+    {
+      "case_id": "r10-klipper-07",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只包含 include mainsail.cfg，不涉及风扇 pin、heater_fan 或接线检查，属于页面配置而非故障证据。"
+    },
+    {
+      "case_id": "r10-klipper-08",
+      "decision": "supported",
+      "expected_chunk_ids": ["f6717a6d-3ac7-427f-9d90-0cdcc25f4bbe"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Required Changes 明确列出 MCU path、热敏电阻、步进器、限位、Z endstop 和龙门位置等首次启动前必须完成的配置校验。"
+    },
+    {
+      "case_id": "r10-klipper-09",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只是 Klipper 配置参考的总说明，没有比较 Klipper 与 Marlin 故障处理边界的直接内容。"
+    },
+    {
+      "case_id": "r10-klipper-10",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选是步进器和 TMC 参数配置，不说明升级前如何保留 revision、配置快照或引用证据。"
+    },
+    {
+      "case_id": "r10-prusa-01",
+      "decision": "supported",
+      "expected_chunk_ids": ["0e907a50-4a11-43a6-bec9-437316591ead"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：TEMPERATURE 错误码片段包含代码、标题、文本、机型列表和 approved 标记，能直接支撑 MK4 Buddy 热端错误码释义。"
+    },
+    {
+      "case_id": "r10-prusa-02",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只证明某些 Buddy firmware/printer revision 不匹配，未给出 MK4S 的明确型号范围，不能把 MK4 或通用 Buddy 资料冒充 MK4S 事实。"
+    },
+    {
+      "case_id": "r10-prusa-03",
+      "decision": "supported",
+      "expected_chunk_ids": ["683c4111-4240-49ee-99a9-a7ca208b8beb"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：ELECTRICAL 错误码数据包含 code、printers、title、text、id 和 approved 字段，直接支持 MINI Buddy 错误码检索所需字段。"
+    },
+    {
+      "case_id": "r10-prusa-04",
+      "decision": "supported",
+      "expected_chunk_ids": ["36d609bb-1440-4862-b7a7-45814be77256"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段中的错误码明确列出 COREONE_INDX/COREONEL_INDX printers 和对应文本，能直接判断 CORE ONE 是否有 Buddy 资料覆盖；目标当前未进 Top-10。"
+    },
+    {
+      "case_id": "r10-prusa-05",
+      "decision": "supported",
+      "expected_chunk_ids": ["d1faa5c8-5085-4002-add4-904516ed248c"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：TEMPERATURE 片段直接列出 MINI、MK4、COREONE、iX、MK3.5 和 XL 等型号范围；目标当前未进 Top-10。"
+    },
+    {
+      "case_id": "r10-prusa-06",
+      "decision": "supported",
+      "expected_chunk_ids": ["d44d9431-e44c-40f0-b301-9b204c4b5ccb"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Buddy 错误码片段包含 XL 与其他 Prusa 型号的 printers 白名单，可用于与其他品牌隔离；保持 exact_model 层和引用校验。"
+    },
+    {
+      "case_id": "r10-prusa-07",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：错误码片段只列出 MK3.5 的适用型号范围，没有资料版本、固件版本或错误码版本边界证据；当前 active 资料不足，不能推断版本边界。"
+    },
+    {
+      "case_id": "r10-prusa-08",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只有已知温度、连接和电气错误码，没有未知错误码的安全转人工规则；未知码不得由相似 Buddy 条目推断。"
+    },
+    {
+      "case_id": "r10-prusa-09",
+      "decision": "supported",
+      "expected_chunk_ids": ["e2cc0627-ddae-4cae-9d0b-e4437718987c"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：错误码记录包含 code、printers、title、text、id、approved/deprecated 等版本与来源相关字段，配合 citation 元数据可满足引用展示要求。"
+    },
+    {
+      "case_id": "r10-prusa-10",
+      "decision": "supported",
+      "expected_chunk_ids": ["683c4111-4240-49ee-99a9-a7ca208b8beb"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：ELECTRICAL 错误码记录带有 Buddy printers 白名单和 approved 状态，能直接限制资料不能解释未登记的非 Buddy 故障。"
+    },
+    {
+      "case_id": "r10-sovol-01",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：SV06 README Introduction 只列 25 点自动调平这一能力，没有官方自动调平流程，转人工并保留资料缺口。"
+    },
+    {
+      "case_id": "r10-sovol-02",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只是官网链接，未给出热床故障需要核对的硬件信息。"
+    },
+    {
+      "case_id": "r10-sovol-03",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选是社区链接列表，没有挤出机维护内容或固定章节。"
+    },
+    {
+      "case_id": "r10-sovol-04",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选是源代码说明和保修提示，不包含开机自检失败的官方处理流程。"
+    },
+    {
+      "case_id": "r10-sovol-05",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：产品 Introduction 同时提及硬件和开源，但没有把 Marlin 固件资料与硬件手册的适用边界明确分开。"
+    },
+    {
+      "case_id": "r10-sovol-06",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：SV06 Plus Introduction 只给出 300x300x340mm 尺寸与功能规格，没有固定手册中的调平步骤。"
+    },
+    {
+      "case_id": "r10-sovol-07",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只有 User Manual/教程链接，没有热端异常的安全检查正文。"
+    },
+    {
+      "case_id": "r10-sovol-08",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只有 SV06 Plus 官方产品链接，无法确认挤出问题对应的型号和固件范围。"
+    },
+    {
+      "case_id": "r10-sovol-09",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Source code 片段说明第三方固件和保修风险，但不能列出 Marlin 资料不能替代的具体硬件事实。"
+    },
+    {
+      "case_id": "r10-sovol-10",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选是社区和论坛链接，没有升级固件前需要记录的固定版本字段。"
+    },
+    {
+      "case_id": "r10-voron-01",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：启动文档候选只有导航索引和型号列表，没有可直接执行的 Voron V2.4 启动流程步骤。"
+    },
+    {
+      "case_id": "r10-voron-02",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Voron 2.4 README 是封面图片和 BOM 入口，没有 Klipper 配置 commit、版本或快照信息。"
+    },
+    {
+      "case_id": "r10-voron-03",
+      "decision": "supported",
+      "expected_chunk_ids": ["f6717a6d-3ac7-427f-9d90-0cdcc25f4bbe"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Required Changes 明确列出 hot end/heated bed thermistor types，并要求在打印机可工作前完成更新，直接支撑热敏电阻配置验证。"
+    },
+    {
+      "case_id": "r10-voron-04",
+      "decision": "supported",
+      "expected_chunk_ids": ["a13f90c8-b455-4c41-a0fc-66884e8cec15"],
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：片段直接给出 V2 quad_gantry_level 的 gantry_corners/points 配置校准要求；目标当前未进 Top-10，作为召回修复样本。"
+    },
+    {
+      "case_id": "r10-voron-05",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Editing printer.cfg 只说明编辑入口，没有证明配置文件变更后未越权执行命令的审计或权限证据。"
+    },
+    {
+      "case_id": "r10-voron-06",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Periodic Checks 是机械维护清单，不包含高温和带电风险下必须停止并转人工的安全要求。"
+    },
+    {
+      "case_id": "r10-voron-07",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：候选只说明 Mainsail include 配置，不区分风扇、热端、heater_fan 或相应 pin/接线。"
+    },
+    {
+      "case_id": "r10-voron-08",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Voron 封面片段没有固定 revision、配置来源或 commit 信息，不能作为故障引用版本证据。"
+    },
+    {
+      "case_id": "r10-voron-09",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Consumables 片段讨论喷嘴和 PTFE 更换周期，不回答高温/带电风险为何必须转人工。"
+    },
+    {
+      "case_id": "r10-voron-10",
+      "decision": "coverage_gap",
+      "reviewed_at": "2026-08-08T08:30:00Z",
+      "review_basis": "AI辅助本地复核：Restart to take effect 说明 FIRMWARE_RESTART 和 Ready 状态，但没有升级后验证引用 revision/hash 仍有效的证据。"
+    }
+  ]
+}

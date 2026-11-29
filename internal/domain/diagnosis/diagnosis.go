@@ -1,0 +1,187 @@
+package diagnosis
+
+import (
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+)
+
+type SessionStatus string
+
+const (
+	SessionActive       SessionStatus = "active"
+	SessionWaiting      SessionStatus = "waiting_for_user"
+	SessionHumanHandoff SessionStatus = "human_handoff"
+	SessionCompleted    SessionStatus = "completed"
+)
+
+type Session struct {
+	ID        uuid.UUID
+	DeviceID  uuid.UUID
+	OwnerID   uuid.UUID
+	Status    SessionStatus
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type Citation struct {
+	DocumentID       uuid.UUID `json:"documentId"`
+	RevisionID       uuid.UUID `json:"revisionId"`
+	Title            string    `json:"title"`
+	Section          string    `json:"section"`
+	Page             int       `json:"page,omitempty"`
+	SourceURL        string    `json:"sourceUrl"`
+	Excerpt          string    `json:"excerpt"`
+	KnowledgeLayer   string    `json:"knowledgeLayer,omitempty"`
+	FirmwareFamilies []string  `json:"firmwareFamilies,omitempty"`
+	FirmwareVersions []string  `json:"firmwareVersions,omitempty"`
+}
+
+type WorkOrderDraft struct {
+	DraftID                  uuid.UUID `json:"draftId"`
+	DraftHash                string    `json:"draftHash"`
+	DeviceID                 uuid.UUID `json:"deviceId"`
+	Description              string    `json:"description"`
+	SuggestedPriority        string    `json:"suggestedPriority"`
+	ConfirmationRequired     bool      `json:"confirmationRequired"`
+	OneTimeConfirmationToken string    `json:"oneTimeConfirmationToken,omitempty"`
+}
+
+type ToolSummary struct {
+	ToolName      string `json:"toolName"`
+	Status        string `json:"status"`
+	ParameterHash string `json:"parameterHash,omitempty"`
+	DurationMS    int    `json:"durationMs,omitempty"`
+	CitationCount int    `json:"citationCount,omitempty"`
+	ErrorClass    string `json:"errorClass,omitempty"`
+	ResultSummary string `json:"resultSummary,omitempty"`
+}
+
+type Result struct {
+	Summary            string          `json:"summary"`
+	Evidence           []string        `json:"evidence"`
+	Steps              []string        `json:"steps"`
+	UserSteps          []string        `json:"userSteps,omitempty"`
+	ProfessionalSteps  []string        `json:"professionalSteps,omitempty"`
+	Risks              []string        `json:"risks"`
+	MissingInformation []string        `json:"missingInformation,omitempty"`
+	Uncertainty        []string        `json:"uncertainty"`
+	ShouldEscalate     bool            `json:"shouldEscalate"`
+	HandoffReason      string          `json:"handoffReason,omitempty"`
+	Citations          []Citation      `json:"citations"`
+	WorkOrderDraft     *WorkOrderDraft `json:"workOrderDraft,omitempty"`
+	ToolSummaries      []ToolSummary   `json:"toolSummaries,omitempty"`
+	ErrorClass         string          `json:"errorClass,omitempty"`
+	ResultHash         string          `json:"resultHash,omitempty"`
+}
+
+func NewSession(id, deviceID, ownerID uuid.UUID, now time.Time) Session {
+	now = now.UTC()
+	return Session{ID: id, DeviceID: deviceID, OwnerID: ownerID, Status: SessionActive, CreatedAt: now, UpdatedAt: now}
+}
+
+func (r Result) Validate() error {
+	if strings.TrimSpace(r.Summary) == "" || len([]rune(r.Summary)) > 4000 {
+		return domain.ErrValidation
+	}
+	if len(r.Evidence) > 20 || len(r.Steps) == 0 || len(r.Steps) > 20 || len(r.UserSteps) > 20 || len(r.ProfessionalSteps) > 20 || len(r.Risks) > 20 || len(r.MissingInformation) > 20 || len(r.Uncertainty) > 20 || len(r.Citations) > 20 || len(r.ToolSummaries) > 16 {
+		return domain.ErrValidation
+	}
+	allText := append([]string{}, r.Evidence...)
+	allText = append(allText, r.Steps...)
+	allText = append(allText, r.UserSteps...)
+	allText = append(allText, r.ProfessionalSteps...)
+	allText = append(allText, r.Risks...)
+	allText = append(allText, r.MissingInformation...)
+	allText = append(allText, r.Uncertainty...)
+	for _, value := range allText {
+		if strings.TrimSpace(value) == "" || len([]rune(value)) > 2000 {
+			return domain.ErrValidation
+		}
+	}
+	for _, value := range append(append([]string{}, r.Steps...), append(r.UserSteps, r.ProfessionalSteps...)...) {
+		lower := strings.ToLower(value)
+		for _, marker := range []string{"带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"} {
+			if strings.Contains(lower, marker) {
+				return domain.ErrValidation
+			}
+		}
+	}
+	if len([]rune(r.HandoffReason)) > 120 || len([]rune(r.ErrorClass)) > 120 || (r.ResultHash != "" && !validHash(r.ResultHash)) {
+		return domain.ErrValidation
+	}
+	for _, summary := range r.ToolSummaries {
+		if strings.TrimSpace(summary.ToolName) == "" || len([]rune(summary.ToolName)) > 120 || summary.DurationMS < 0 || summary.CitationCount < 0 || len([]rune(summary.ParameterHash)) > 64 || len([]rune(summary.ErrorClass)) > 120 || len([]rune(summary.ResultSummary)) > 1000 {
+			return domain.ErrValidation
+		}
+		if summary.ParameterHash != "" && !validHash(summary.ParameterHash) {
+			return domain.ErrValidation
+		}
+		switch summary.Status {
+		case "success", "empty", "failed", "timeout", "denied":
+		default:
+			return domain.ErrValidation
+		}
+		switch summary.ToolName {
+		case "get_device_context", "lookup_fault_code", "search_knowledge", "get_document_section", "search_approved_cases", "resolve_device_model", "list_supported_models":
+		case "deepseek_json_finalizer":
+			// Internal strict-quality stage summary. It is not an MCP tool and
+			// does not grant the Agent any write capability.
+		default:
+			return domain.ErrValidation
+		}
+	}
+	for _, citation := range r.Citations {
+		if citation.DocumentID == uuid.Nil || citation.RevisionID == uuid.Nil || strings.TrimSpace(citation.Title) == "" || strings.TrimSpace(citation.Section) == "" || strings.TrimSpace(citation.Excerpt) == "" || len([]rune(citation.Excerpt)) > 4000 || citation.Page < 0 || !validKnowledgeLayer(citation.KnowledgeLayer) {
+			return domain.ErrValidation
+		}
+		parsed, err := url.Parse(citation.SourceURL)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return domain.ErrValidation
+		}
+	}
+	if r.WorkOrderDraft != nil {
+		draft := r.WorkOrderDraft
+		if draft.DraftID == uuid.Nil || draft.DeviceID == uuid.Nil || strings.TrimSpace(draft.Description) == "" || len([]rune(draft.Description)) > 4000 || draft.SuggestedPriority == "" || !validPriority(draft.SuggestedPriority) || !draft.ConfirmationRequired {
+			return domain.ErrValidation
+		}
+	}
+	return nil
+}
+
+func validHash(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, char := range value {
+		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') && !(char >= 'A' && char <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func validPriority(priority string) bool {
+	switch priority {
+	case "low", "normal", "high", "urgent":
+		return true
+	default:
+		return false
+	}
+}
+
+func validKnowledgeLayer(value string) bool {
+	if value == "" {
+		return true
+	}
+	switch value {
+	case "exact_model", "model_family", "firmware_ecosystem", "generic_repair":
+		return true
+	default:
+		return false
+	}
+}

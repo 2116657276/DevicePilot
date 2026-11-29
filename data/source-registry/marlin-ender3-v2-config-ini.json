@@ -1,0 +1,23 @@
+{
+  "source_id": "marlin-ender3-v2-config-ini",
+  "title": "Marlin upstream configuration metadata",
+  "publisher": "Marlin Firmware",
+  "canonical_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/Marlin/config.ini",
+  "terms_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/LICENSE",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "2.1.2.7@3b8ab730b259e1388646050855aa133c85a077cb",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation as upstream configuration metadata for the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "content_sha256": "6d3ef7aec2841de70b66201646dd83eb404ad363fb1ea51f99794675b8d52dd2",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "configuration",
+  "file_media_type": "text/plain",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:30:00Z",
+  "notes": "INI is stored as plain configuration text; it is not executed or compiled by the ingestion pipeline."
+}

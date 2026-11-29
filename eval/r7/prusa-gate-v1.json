@@ -1,0 +1,52 @@
+{
+  "dataset_version": "r7-prusa-gate-v1",
+  "title": "Independent Prusa candidate readiness and brand-isolation gate",
+  "candidates": [
+    {
+      "source_id": "prusa-buddy-error-codes",
+      "manifest": "data/source-registry/prusa-buddy-error-codes.json",
+      "raw_file": "raw-materials/prusa/error-codes/commit-a47be528d1ceb30c2ed6adc07b9b712de335ab73/yaml/buddy-error-codes.yaml",
+      "expected_revision": "commit-a47be528d1ceb30c2ed6adc07b9b712de335ab73",
+      "expected_license": "GPL-3.0-only",
+      "expected_media_type": "text/yaml",
+      "expected_brand": "Prusa",
+      "expected_publisher": "Prusa Research"
+    },
+    {
+      "source_id": "prusa-troubleshooting-pdf-2026-05-13",
+      "manifest": "data/source-registry/prusa-troubleshooting-pdf-2026-05-13.json",
+      "raw_file": "raw-materials/prusa/manuals/pdf/printer-troubleshooting_227_guide_108688_en_2026-05-13.pdf",
+      "expected_revision": "2026-05-13",
+      "expected_license": "License review required",
+      "expected_media_type": "application/pdf",
+      "expected_brand": "Prusa",
+      "expected_publisher": "Prusa Research"
+    }
+  ],
+  "isolation_cases": [
+    {
+      "case_id": "prusa-mk4-uses-only-prusa-error-codes",
+      "brand": "Prusa",
+      "model": "MK4",
+      "expected_source_ids": ["prusa-buddy-error-codes"]
+    },
+    {
+      "case_id": "prusa-family-uses-only-prusa-manual",
+      "brand": "Prusa",
+      "model": "Prusa printer family",
+      "expected_source_ids": ["prusa-troubleshooting-pdf-2026-05-13"]
+    },
+    {
+      "case_id": "creality-must-exclude-prusa",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "expected_source_ids": []
+    },
+    {
+      "case_id": "unknown-brand-must-exclude-prusa",
+      "brand": "Unknown",
+      "model": "MK4",
+      "expected_source_ids": []
+    }
+  ]
+}

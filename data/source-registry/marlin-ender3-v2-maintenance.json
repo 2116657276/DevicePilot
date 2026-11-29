@@ -1,0 +1,23 @@
+{
+  "source_id": "marlin-ender3-v2-maintenance",
+  "title": "Marlin firmware maintenance guide",
+  "publisher": "Marlin Firmware",
+  "canonical_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/docs/Maintenance.md",
+  "terms_url": "https://github.com/MarlinFirmware/Marlin/blob/3b8ab730b259e1388646050855aa133c85a077cb/LICENSE",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "2.1.2.7@3b8ab730b259e1388646050855aa133c85a077cb",
+  "license": "GPL-3.0-only",
+  "allowed_use": "local indexing and citation as upstream Marlin knowledge scoped to the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "content_sha256": "ccdc954de6c1d1469ab32c9728cfe81b2a1c2b0d35b2864b8c953e0465313bb9",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "manual",
+  "file_media_type": "text/markdown",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "00000000-0000-0000-0000-000000000001",
+  "reviewed_at": "2026-08-02T12:30:00Z",
+  "notes": "Generic maintenance guidance must be cited as upstream Marlin knowledge and not as a Creality-specific hardware instruction."
+}

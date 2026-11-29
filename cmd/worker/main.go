@@ -1,0 +1,79 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/google/uuid"
+
+	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/ai"
+	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/minio"
+	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
+	riveradapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/river"
+	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("load config", "error", err)
+		os.Exit(1)
+	}
+	if err := cfg.ValidateForWorker(); err != nil {
+		logger.Error("invalid worker config", "error", err)
+		os.Exit(1)
+	}
+
+	ctx := context.Background()
+	store, err := postgres.New(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns, cfg.DatabaseMinConns)
+	if err != nil {
+		logger.Error("connect postgres", "error", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+
+	var handler application.KnowledgeRevisionJobHandler = application.UnavailableKnowledgeRevisionHandler{}
+	if cfg.WorkerActorID != uuid.Nil && cfg.AIServiceURL != "" && cfg.InternalSharedSecret != "" && cfg.MinIOEndpoint != "" && cfg.MinIOAccessKey != "" && cfg.MinIOSecretKey != "" {
+		objectStore, objectErr := minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+		parser, parserErr := ai.NewDocumentParser(ai.DocumentParserOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: cfg.WorkerJobTimeout})
+		actor, actorErr := store.FindUserByID(ctx, cfg.WorkerActorID)
+		knowledgeService, serviceErr := application.NewKnowledgeService(application.KnowledgeServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}})
+		if objectErr == nil && parserErr == nil && actorErr == nil && serviceErr == nil {
+			handler = application.KnowledgeRevisionProcessor{Service: knowledgeService, Parser: parser, Actor: actor, ParserVersion: cfg.ParserVersion}
+			logger.Info("knowledge parser orchestration enabled", "actor_id", actor.ID, "parser_version", cfg.ParserVersion)
+		} else {
+			logger.Warn("knowledge parser orchestration disabled", "object_store_error", objectErr, "parser_error", parserErr, "actor_error", actorErr, "application_error", serviceErr)
+		}
+	} else {
+		logger.Warn("knowledge parser orchestration disabled", "reason", "WORKER_ACTOR_ID, AI_SERVICE_URL, shared secret, and MinIO credentials are required")
+	}
+
+	queue, err := riveradapter.New(riveradapter.Options{
+		Pool:        store.Pool,
+		Handler:     handler,
+		MaxWorkers:  cfg.RiverMaxWorkers,
+		JobTimeout:  cfg.WorkerJobTimeout,
+		MaxAttempts: cfg.WorkerMaxAttempts,
+		Logger:      logger,
+	})
+	if err != nil {
+		logger.Error("build River client", "error", err)
+		os.Exit(1)
+	}
+
+	signalCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	logger.Info("worker starting", "max_workers", cfg.RiverMaxWorkers, "job_timeout", cfg.WorkerJobTimeout, "max_attempts", cfg.WorkerMaxAttempts)
+	if err := queue.Start(signalCtx); err != nil {
+		logger.Error("worker stopped during startup", "error", err)
+		os.Exit(1)
+	}
+	<-queue.Stopped()
+	logger.Info("worker stopped")
+}

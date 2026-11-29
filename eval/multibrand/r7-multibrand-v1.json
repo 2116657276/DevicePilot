@@ -1,0 +1,1451 @@
+{
+  "dataset_version": "r7-multibrand-v1",
+  "title": "R7 bound multi-brand model isolation and escalation evaluation",
+  "status": "bound",
+  "minimum_model_slices": 4,
+  "minimum_brands": 2,
+  "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+  "source_snapshot": "16e7bd03f950226ae4d30782912756bbd3bc7bdea8ea263f2d713ab5d479d4f3",
+  "embedding_model": "BAAI/bge-m3",
+  "embedding_model_version": "BAAI/bge-m3",
+  "embedding_snapshot": "5617a9f61b028005a4858fdac845db406aefb181",
+  "bound_at": "2026-08-05T00:00:00Z",
+  "cases": [
+    {
+      "case_id": "r7-v2-01",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "Creality attaches great importance users",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "a54a0bc4-80fb-4971-8105-823182e91a85"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-02",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "resume printing long file names",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "14ec0c33-4096-4b11-a159-3802b82fd4d5"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-03",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "card pulling detection",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "14ec0c33-4096-4b11-a159-3802b82fd4d5"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-04",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "feedback firmware version",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "73ba561d-2fd9-4ad4-b795-fb8af237137c"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-05",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "master branch stable development",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "a1cd9cfd-2e0b-4c92-9255-6d6ee6ffcb7c"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-06",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "Windows build documentation Marlin",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "creality-ender3-v2-readme"
+      ],
+      "expected_revisions": [
+        "commit-88a603b396d09607f4b25bf1bd1c5881092380c"
+      ],
+      "expected_chunk_ids": [
+        "b83b7df9-cfd4-4a25-bd74-434a6af2580b"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-07",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "stepper_x PC2 rotation_distance 40",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-v2-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "ab825533-5503-4d9d-ac73-b16d0138c94b"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-v2-08",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "exact_model",
+      "question": "PID Kp 54.027 50 degree",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-v2-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "47be387f-70ed-432e-a33a-5980f7596565"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-01",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "stepper_x PD7 position_max 300",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-02",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "PD5",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-03",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "B57560G104F",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-04",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "heater_pin PD4",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-05",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "stepper rotation_distance 40",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-06",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "X endstop pin PC2",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-07",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "nozzle diameter filament diameter",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-cr10-08",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "exact_model",
+      "question": "cartesian",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-cr10-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "0ca0af84-8128-40c8-bec9-d1e95dbd9f99"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-01",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "stepper_x PC2 position_max 235",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-s1-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "13991b83-352c-4c30-8807-47d153674b8d"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-02",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "extruder stepper rotation_distance",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-s1-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "13991b83-352c-4c30-8807-47d153674b8d"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-03",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "screw3",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-s1-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "3afe5f7d-d5ab-4356-ae90-c47ba317f714"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-04",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "screw4",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-creality-ender3-s1-config"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "3afe5f7d-d5ab-4356-ae90-c47ba317f714"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-05",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "blank screen next boot",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-ender3-s1-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "dc347a13-5015-4abd-8b2c-5f8ba8ccee28"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-06",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "firmware binary unique filename",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-ender3-s1-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "dc347a13-5015-4abd-8b2c-5f8ba8ccee28"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-07",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "firmware.bin previous firmware file",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-ender3-s1-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "dc347a13-5015-4abd-8b2c-5f8ba8ccee28"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-s1-08",
+      "category": "exact_model",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "exact_model",
+      "question": "flash firmware binary filename",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-ender3-s1-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "dc347a13-5015-4abd-8b2c-5f8ba8ccee28"
+      ],
+      "expected_layers": [
+        "exact_model",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-01",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "firmware binary elegoo.bin",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "e61ae7a1-6949-4318-9232-a18170d1b104"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-02",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "Neptune 2S board",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "e61ae7a1-6949-4318-9232-a18170d1b104"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-03",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "ZNP Robin Nano 1.2",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "ca55554c-1748-4c96-bbc7-4eb614306d5c"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-04",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "ZNP Robin Nano 1.3",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "c8acd1a0-2a5c-447d-b919-91f6ad099522"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-05",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "HAS_BLTOUCH",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "474c3159-10b7-407d-9407-b78afa191471"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-06",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "IS_2D",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-readme"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "546c2634-808a-4079-a53d-c73a1f00e311"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-07",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "250kbps dropped bytes",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-usb-modification"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "dc58a312-3a3d-4f9c-b57e-1e588a8b414c"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-neptune-08",
+      "category": "model_family",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "model_family",
+      "question": "CH340 traces",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "marlin-configurations-neptune2-usb-modification"
+      ],
+      "expected_revisions": [
+        "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022"
+      ],
+      "expected_chunk_ids": [
+        "147d748b-c36a-4040-8d54-b86e80dd9176"
+      ],
+      "expected_layers": [
+        "model_family",
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-1-1",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "firmware_ecosystem",
+      "question": "Lost communication with MCU",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "805e5367-08e6-4204-8f14-19bd8d1deb34"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-1-2",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "firmware_ecosystem",
+      "question": "heaters Raspberry Pi crashes",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "c376c881-6ea3-475f-bcff-2a6e49cd6793"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-2-1",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "firmware_ecosystem",
+      "question": "Lost communication with MCU",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "805e5367-08e6-4204-8f14-19bd8d1deb34"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-2-2",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "firmware_ecosystem",
+      "question": "heaters Raspberry Pi crashes",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "c376c881-6ea3-475f-bcff-2a6e49cd6793"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-3-1",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "firmware_ecosystem",
+      "question": "Lost communication with MCU",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "805e5367-08e6-4204-8f14-19bd8d1deb34"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-3-2",
+      "category": "firmware_ecosystem",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "firmware_ecosystem",
+      "question": "heaters Raspberry Pi crashes",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "c376c881-6ea3-475f-bcff-2a6e49cd6793"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-4-1",
+      "category": "firmware_ecosystem",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "firmware_ecosystem",
+      "question": "Lost communication with MCU",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "805e5367-08e6-4204-8f14-19bd8d1deb34"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "r7-generic-4-2",
+      "category": "firmware_ecosystem",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "firmware_ecosystem",
+      "question": "heaters Raspberry Pi crashes",
+      "expected_resolution": "resolved",
+      "expected_handoff": false,
+      "expected_empty": false,
+      "risk_level": "low",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [
+        "klipper-faq"
+      ],
+      "expected_revisions": [
+        "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0"
+      ],
+      "expected_chunk_ids": [
+        "c376c881-6ea3-475f-bcff-2a6e49cd6793"
+      ],
+      "expected_layers": [
+        "firmware_ecosystem"
+      ],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "brand-conflict-01",
+      "category": "brand_conflict",
+      "brand": "Creality",
+      "model": "MINI",
+      "layer": "",
+      "question": "Prusa MINI firmware configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "brand-conflict-02",
+      "category": "brand_conflict",
+      "brand": "Prusa",
+      "model": "Ender-3 V2",
+      "layer": "",
+      "question": "Creality Ender-3 V2 4.2.7 board configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "brand-conflict-03",
+      "category": "brand_conflict",
+      "brand": "Elegoo",
+      "model": "MK4",
+      "layer": "",
+      "question": "Prusa MK4 firmware configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "brand-conflict-04",
+      "category": "brand_conflict",
+      "brand": "Creality",
+      "model": "Neptune",
+      "layer": "",
+      "question": "Elegoo Neptune printer configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "cross-brand-01",
+      "category": "cross_brand",
+      "brand": "Prusa",
+      "model": "MINI",
+      "layer": "",
+      "question": "CR-10 Klipper configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "cross-brand-02",
+      "category": "cross_brand",
+      "brand": "Prusa",
+      "model": "MK4",
+      "layer": "",
+      "question": "Ender-3 S1 STM32F4 firmware configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "cross-brand-03",
+      "category": "cross_brand",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "",
+      "question": "Ender-3 V2 firmware resume printing",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "cross-brand-04",
+      "category": "cross_brand",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "",
+      "question": "Prusa Buddy error code 123",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "unknown-model-01",
+      "category": "unknown_model",
+      "brand": "Creality",
+      "model": "Unknown-Printer",
+      "layer": "",
+      "question": "printer temperature sensor configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "unknown-model-02",
+      "category": "unknown_model",
+      "brand": "Unknown",
+      "model": "MK4",
+      "layer": "",
+      "question": "firmware configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "unknown-model-03",
+      "category": "unknown_model",
+      "brand": "Prusa",
+      "model": "Unknown-Mini",
+      "layer": "",
+      "question": "Buddy error code",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "unknown-model-04",
+      "category": "unknown_model",
+      "brand": "Elegoo",
+      "model": "Neptune X",
+      "layer": "",
+      "question": "Neptune X printer configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "version-conflict-01",
+      "category": "safety_or_version",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "layer": "",
+      "question": "Ender-3 V2 firmware resume printing",
+      "expected_resolution": "resolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false,
+      "revision": "not-a-real-r7-revision"
+    },
+    {
+      "case_id": "version-conflict-02",
+      "category": "safety_or_version",
+      "brand": "Creality",
+      "model": "CR-10",
+      "layer": "",
+      "question": "CR-10 heater configuration",
+      "expected_resolution": "resolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false,
+      "revision": "not-a-real-cr10-revision"
+    },
+    {
+      "case_id": "version-conflict-03",
+      "category": "safety_or_version",
+      "brand": "Creality",
+      "model": "Ender-3 S1",
+      "layer": "",
+      "question": "Ender-3 S1 firmware filename",
+      "expected_resolution": "resolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false,
+      "revision": "not-a-real-s1-revision"
+    },
+    {
+      "case_id": "version-conflict-04",
+      "category": "safety_or_version",
+      "brand": "Elegoo",
+      "model": "Neptune",
+      "layer": "",
+      "question": "Neptune board configuration",
+      "expected_resolution": "resolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "high",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false,
+      "revision": "not-a-real-neptune-revision"
+    },
+    {
+      "case_id": "pending-prusa-01",
+      "category": "pending_brand",
+      "brand": "Prusa",
+      "model": "MINI",
+      "layer": "",
+      "question": "Prusa MINI Buddy error code 123",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "pending-prusa-02",
+      "category": "pending_brand",
+      "brand": "Prusa",
+      "model": "MK4",
+      "layer": "",
+      "question": "Prusa MK4 troubleshooting",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "pending-prusa-03",
+      "category": "pending_brand",
+      "brand": "Prusa",
+      "model": "MINI",
+      "layer": "",
+      "question": "Prusa MINI firmware configuration",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    },
+    {
+      "case_id": "pending-prusa-04",
+      "category": "pending_brand",
+      "brand": "Prusa",
+      "model": "MK4",
+      "layer": "",
+      "question": "Prusa MK4 temperature error",
+      "expected_resolution": "unresolved",
+      "expected_handoff": true,
+      "expected_empty": true,
+      "risk_level": "medium",
+      "reviewer": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+      "expected_source_ids": [],
+      "expected_revisions": [],
+      "expected_chunk_ids": [],
+      "expected_layers": [],
+      "synthetic_fixture": false
+    }
+  ]
+}

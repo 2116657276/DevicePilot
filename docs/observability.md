@@ -1,0 +1,111 @@
+# 可观测性和运行信号
+
+## 当前实现状态
+
+当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟和登录结果指标；Agent、工具、检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
+
+## 结构化日志
+
+Go 使用 `log/slog` 输出结构化日志，Python 使用等价的 JSON 字段。每条跨服务日志尽量包含 `trace_id`、`request_id`、`user_id`（脱敏）、`diagnostic_session_id`、`agent_run_id`、`tool_execution_id`、`work_order_id`、任务 ID、耗时、结果分类和错误类型。日志默认不包含用户原文、完整附件、提示词、思维过程、密码、token 或 API key。
+
+日志级别按 `debug`、`info`、`warn`、`error` 控制。生产或演示导出前先执行脱敏检查；模型输入和输出只记录长度、哈希、字段摘要和引用 ID。故障排查优先用 trace ID 和审计 ID 串联，而不是打开完整敏感正文。
+
+## 指标
+
+R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标仅覆盖 HTTP 请求、请求延迟和登录结果。Agent、工具、检索、River、解析/Embedding、引用校验、幂等冲突和实时连接指标是后续业务接入时的目标，不应从名称出现在规格中推断为已经导出。目标指标集合如下：
+
+- 当前已导出：HTTP 请求量、状态码和延迟分位数；登录成功、失败和限流结果；
+- 后续目标：SSE/WebSocket 连接数、重连数和补偿事件数；
+- 后续目标：Agent run 数量、成功率、平均耗时、最大步数命中和人工接管率；
+- 后续目标：工具调用成功率、超时率、参数拒绝数和每工具延迟；
+- 后续目标：PostgreSQL 连接池、事务回滚、慢查询和 pgvector 查询延迟；
+- 后续目标：River 任务积压、重试、超时和最终失败数；
+- 后续目标：文档解析/OCR/Embedding 成功率、低质量文档数和索引对账差异；
+- 后续目标：工单各状态数量、非法状态转移和幂等冲突数。
+
+指标标签不能包含用户原文、序列号、URL 查询参数或高基数 token。Prometheus 客户端已在 R5.4 接入，OpenTelemetry 仍待后续阶段；观测接口不应成为业务依赖，指标不可用时不影响业务事务和人工接管。
+
+## 指标名称和标签白名单
+
+实现时使用稳定 snake_case 名称，标签只允许以下低基数字段。当前可查询的指标为前三项，其余名称是后续接入规格：
+
+| 指标 | 允许标签 |
+| --- | --- |
+| `http_requests_total` | `route`、`method`、`status` |
+| `http_request_duration_seconds` | `route`、`method` |
+| `login_attempts_total` | `outcome` |
+| `agent_runs_total` | `provider`、`outcome` |
+| `agent_handoffs_total` | `reason` |
+| `tool_executions_total` | `tool`、`outcome` |
+| `tool_execution_duration_seconds` | `tool` |
+| `knowledge_retrieval_duration_seconds` | `path`、`outcome` |
+| `river_jobs_pending` | `kind` |
+| `river_jobs_retry_total` | `kind`、`reason` |
+| `document_parse_failures_total` | `parser`、`reason` |
+| `embedding_failures_total` | `provider`、`reason` |
+| `citation_validation_failures_total` | `reason` |
+| `workorder_idempotency_conflicts_total` | `action` |
+
+禁止把 user ID、设备序列号、source URL、query、token、agent run ID 或原始错误内容作为指标标签。
+
+## Trace 和 Span 命名
+
+固定 span 名称：
+
+```text
+http.server
+application.diagnosis
+agent.run
+agent.provider
+mcp.tool.<tool_name>
+knowledge.search
+knowledge.citation.validate
+document.parse
+embedding.generate
+river.job
+postgres.transaction
+minio.object
+```
+
+span 属性只记录 provider、模型、revision、tool 名称、状态、耗时和结果分类；请求正文、完整文档、提示词、token 和附件内容禁止进入 span。
+
+## 告警阈值
+
+演示和 CI 环境使用以下初始阈值，生产化前再用实际基线调整：
+
+- `river_jobs_pending` 连续 5 分钟大于 20；
+- 同一 `kind` 任务 10 分钟内最终失败超过 3 次；
+- `agent_handoffs_total` 占近 20 次 run 的比例超过 50%；
+- `citation_validation_failures_total` 任何一次都触发审计检查；
+- `workorder_idempotency_conflicts_total` 10 分钟内超过 5 次；
+- PostgreSQL、MinIO 连续 3 次失败，或 Python Embedding/解析预检连续 3 次失败。
+
+告警只触发人工排查或降级，不自动修改工单状态、删除任务或重试写入。
+
+## Trace
+
+当前受保护 Agent smoke 可验证的链路是：
+
+```text
+HTTP request
+→ Go Application
+→ agent run
+→ Python provider
+→ DeepSeek request
+→ MCP tool call
+→ PostgreSQL retrieval
+→ citation validation
+→ response / SSE
+```
+
+当前代码使用 `X-Trace-Id` 和审计/运行 ID 关联请求；OpenTelemetry span 尚未接入，因此下列名称是未来接入规范，不是当前已导出的 trace。外部 API 只允许记录供应商、模型、状态码和耗时，不记录完整请求体。文档任务要串联上传、River job、解析、Embedding 和索引。
+
+## 健康检查和降级
+
+目标运行面包含 `/healthz`、`/readyz`、分项依赖检查和 `/metrics`；当前代码已提供 `/healthz`、`/readyz` 和 Prometheus `/metrics`，独立 `/readyz/database`、`/readyz/storage`、`/readyz/agent` 尚未实现。当前 `readyz` 由 Go 应用返回数据库、向量、对象存储、Agent 和任务队列的 `ok`/`degraded`/`disabled`/`failed` 状态；后续增加分项端点时必须保持 `healthz` 只表示进程存活。Qdrant/MySQL 不存在对应检查项，Redis 只有在未来 ADR 批准后才可增加。
+
+LLM 或检索不可用时，接口返回可解释的降级状态，保留人工工单；SSE/WebSocket 不可用时由客户端使用查询和事件游标补偿。降级不能伪造成功、丢失审计或跳过审批。
+
+## 告警和排查
+
+演示环境至少能发现数据库不可达、MinIO 对象缺失、River 任务重试过多、Agent 连续失败、引用校验失败、审批重复消费和非法状态转移。排查顺序为：查看 trace/audit → 检查依赖 readyz → 查看业务事务和幂等记录 → 检查任务原件/版本 → 必要时人工重试；不能直接删除队列或修改工单当前状态。

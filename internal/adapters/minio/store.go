@@ -1,0 +1,75 @@
+package minio
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	minio "github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+)
+
+type Store struct {
+	client *minio.Client
+	bucket string
+}
+
+func New(endpoint, accessKey, secretKey, bucket string, secure bool) (*Store, error) {
+	if strings.TrimSpace(endpoint) == "" || strings.TrimSpace(accessKey) == "" || strings.TrimSpace(secretKey) == "" || strings.TrimSpace(bucket) == "" {
+		return nil, domain.ErrValidation
+	}
+	client, err := minio.New(strings.TrimSpace(endpoint), &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, ""), Secure: secure})
+	if err != nil {
+		return nil, err
+	}
+	return &Store{client: client, bucket: bucket}, nil
+}
+
+func (s *Store) Put(ctx context.Context, key, contentType string, content []byte) (application.StoredObject, error) {
+	if s == nil || s.client == nil || strings.TrimSpace(key) == "" || len(content) == 0 {
+		return application.StoredObject{}, domain.ErrValidation
+	}
+	if strings.TrimSpace(contentType) == "" {
+		contentType = "application/octet-stream"
+	}
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)), minio.PutObjectOptions{ContentType: contentType, UserMetadata: map[string]string{"sha256": digest}})
+	if err != nil {
+		return application.StoredObject{}, err
+	}
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return application.StoredObject{}, err
+	}
+	if info.Size != int64(len(content)) || !strings.EqualFold(info.Metadata.Get("X-Amz-Meta-Sha256"), digest) {
+		return application.StoredObject{}, domain.ErrConflict
+	}
+	return application.StoredObject{Key: key, ContentType: contentType, Size: info.Size, SHA256: digest}, nil
+}
+
+func (s *Store) PresignGet(ctx context.Context, key string, expiry time.Duration) (string, error) {
+	if s == nil || s.client == nil || strings.TrimSpace(key) == "" || expiry <= 0 || expiry > 15*time.Minute {
+		return "", domain.ErrValidation
+	}
+	if _, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{}); err != nil {
+		response := minio.ToErrorResponse(err)
+		if response.Code == "NoSuchKey" || response.Code == "NoSuchBucket" || response.StatusCode == 404 {
+			return "", domain.ErrNotFound
+		}
+		return "", err
+	}
+	value, err := s.client.PresignedGetObject(ctx, s.bucket, key, expiry, nil)
+	if err != nil {
+		return "", err
+	}
+	return value.String(), nil
+}
+
+var _ application.ObjectStore = (*Store)(nil)

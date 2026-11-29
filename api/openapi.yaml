@@ -1,0 +1,2022 @@
+openapi: 3.0.3
+info:
+  title: DeviceCopilot API
+  version: 0.1.0
+  x-devicecopilot-status: r5.4-implemented
+  description: |
+    设备售后智能协作平台的 HTTP 契约。业务代码通过 oapi-codegen
+    生成类型和接口适配层。R5.4 已启用统一 Problem 错误、列表游标、
+    Prometheus 指标和单进程登录限流；MCP、Agent 编排和工单自动写入
+    仍由各阶段门禁控制。
+servers:
+  - url: http://localhost:18080
+    description: 本机开发
+tags:
+  - name: health
+  - name: auth
+  - name: devices
+  - name: diagnosis
+  - name: work-orders
+  - name: knowledge
+  - name: realtime
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: 进程存活检查
+      responses:
+        '200':
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+  /readyz:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: 服务依赖就绪检查
+      responses:
+        '200':
+          description: 主要依赖可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessStatus'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /metrics:
+    get:
+      tags: [health]
+      operationId: getMetrics
+      summary: Prometheus 指标
+      description: 只返回固定名称和低基数标签，不包含用户输入、token 或原始查询。
+      responses:
+        '200':
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+  /v1/auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: 创建本地账号
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: 账号创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: 本地账号登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security:
+        - bearerAuth: []
+      summary: 撤销当前会话
+      responses:
+        '204':
+          description: 会话已撤销
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      security:
+        - bearerAuth: []
+      summary: 查询当前账号可见设备
+      x-devicecopilot-pagination: r5.4-cursor
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [devices]
+      operationId: createDevice
+      security:
+        - bearerAuth: []
+      summary: 登记设备
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDeviceRequest'
+      responses:
+        '201':
+          description: 设备登记成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/diagnostic-sessions:
+    post:
+      tags: [diagnosis]
+      operationId: createDiagnosticSession
+      security:
+        - bearerAuth: []
+      summary: 创建诊断会话
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDiagnosticSessionRequest'
+      responses:
+        '201':
+          description: 诊断会话创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/diagnostic-sessions/{sessionId}:
+    get:
+      tags: [diagnosis]
+      operationId: getDiagnosticSessionHistory
+      security:
+        - bearerAuth: []
+      summary: 查询诊断会话和消息历史
+      description: |
+        用于前端刷新和 SSE 断线恢复。`afterSequence` 是持久诊断消息游标，
+        返回的 `nextCursor` 可直接作为下一次请求的游标。
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/AfterSequence'
+      responses:
+        '200':
+          description: 诊断会话、消息、引用和当前草稿摘要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticSessionHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/diagnostic-sessions/{sessionId}/messages:
+    post:
+      tags: [diagnosis]
+      operationId: sendDiagnosticMessage
+      security:
+        - bearerAuth: []
+      summary: 发送诊断消息并取得结构化建议
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiagnosticMessageRequest'
+      responses:
+        '200':
+          description: 诊断结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/work-orders:
+    get:
+      tags: [work-orders]
+      operationId: listWorkOrders
+      security:
+        - bearerAuth: []
+      summary: 查询当前账号可见工单队列
+      description: |
+        返回当前身份可见的工单，使用稳定的 createdAt/id 游标排序。
+        客服和管理员可以查询全部和未分派队列，并按状态、优先级和工程师筛选；
+        工程师只能看到已分派给自己的工单，并可使用 mine 队列；客户只能看到自己的工单。
+      x-devicecopilot-pagination: r5.4-cursor
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/WorkOrderQueue'
+        - $ref: '#/components/parameters/WorkOrderStatus'
+        - $ref: '#/components/parameters/WorkOrderPriority'
+        - $ref: '#/components/parameters/WorkOrderAssigneeId'
+      responses:
+        '200':
+          description: 工单列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/work-order-collaborators:
+    get:
+      tags: [work-orders]
+      operationId: listWorkOrderCollaborators
+      security:
+        - bearerAuth: []
+      summary: 查询可分派的协作人员
+      description: 仅客服、工程师和管理员可读取；返回最小身份字段，不返回邮箱或会话信息。
+      responses:
+        '200':
+          description: 协作人员
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderCollaboratorList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/work-orders/{workOrderId}/assignment:
+    put:
+      tags: [work-orders]
+      operationId: assignWorkOrderTechnician
+      security:
+        - bearerAuth: []
+      summary: 分派工单给工程师
+      description: 客服或管理员可以分派工程师；写入分派事实、事件、审计和幂等记录。
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignWorkOrderRequest'
+      responses:
+        '200':
+          description: 工单已分派
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/work-orders/{workOrderId}/comments:
+    get:
+      tags: [work-orders]
+      operationId: listWorkOrderComments
+      security:
+        - bearerAuth: []
+      summary: 查询工单评论和备注
+      description: 客户只看到 customer 评论；协作人员按分派范围看到 customer 和 internal 评论。
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 评论列表
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  $ref: '#/components/schemas/WorkOrderComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [work-orders]
+      operationId: createWorkOrderComment
+      security:
+        - bearerAuth: []
+      summary: 添加客户评论或内部备注
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkOrderCommentRequest'
+      responses:
+        '201':
+          description: 评论已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/work-orders/{workOrderId}/repair-result:
+    get:
+      tags: [work-orders]
+      operationId: getWorkOrderRepairResult
+      security:
+        - bearerAuth: []
+      summary: 查询维修结果
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 维修结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderRepairResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [work-orders]
+      operationId: saveWorkOrderRepairResult
+      security:
+        - bearerAuth: []
+      summary: 记录或修正维修结果
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveWorkOrderRepairResultRequest'
+      responses:
+        '200':
+          description: 维修结果已保存
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderRepairResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/work-orders/{workOrderId}/confirm:
+    post:
+      tags: [work-orders]
+      operationId: confirmWorkOrderDraft
+      security:
+        - bearerAuth: []
+      summary: 用户或客服确认工单草稿并创建正式工单
+      description: |
+        该接口是唯一的正式工单创建入口。请求必须包含服务端签发的一次性草稿令牌、
+        草稿哈希和幂等键；Agent 或 Python 服务不能直接调用该接口。
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmWorkOrderRequest'
+      responses:
+        '201':
+          description: 正式工单创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/work-orders/{workOrderId}/events:
+    get:
+      tags: [realtime]
+      operationId: listWorkOrderEvents
+      security:
+        - bearerAuth: []
+      summary: 查询工单事件补偿游标
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/AfterSequence'
+        - $ref: '#/components/parameters/EventLimit'
+      responses:
+        '200':
+          description: 工单事件增量页。客户端应保存 nextSequence，并使用 afterSequence 继续读取。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderEventPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/work-orders/{workOrderId}/transition:
+    post:
+      tags: [work-orders]
+      operationId: transitionWorkOrder
+      security:
+        - bearerAuth: []
+      summary: 按状态机推进工单
+      description: |
+        只能执行 Go 领域层允许的状态转移。每次成功转移都会在同一事务中写入事件、审计和幂等结果。
+        Agent 不能调用该接口。
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitionWorkOrderRequest'
+      responses:
+        '200':
+          description: 工单状态已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/quality/overview:
+    get:
+      tags: [quality]
+      operationId: getQualityOverview
+      security:
+        - bearerAuth: []
+      summary: 查询本机质量与资料治理摘要
+      description: |
+        仅管理员可用。该接口只返回本机最新可解析评测报告的脱敏计数、状态和性能切片，
+        不返回评测问题、模型响应、资料正文、chunk、原始报告路径或任何会话凭据。
+      responses:
+        '200':
+          description: 质量摘要。某个独立报告缺失或无法解析时，仅对应分组标记为 unavailable。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QualityOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/knowledge/sources:
+    get:
+      tags: [knowledge]
+      operationId: listKnowledgeSources
+      security:
+        - bearerAuth: []
+      summary: 查询知识来源
+      description: 仅管理员可用，按创建时间和 ID 倒序返回来源登记记录。
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+        - name: reviewStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected, revoked]
+      responses:
+        '200':
+          description: 来源列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSourceList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [knowledge]
+      operationId: createKnowledgeSource
+      security:
+        - bearerAuth: []
+      summary: 上传并登记知识来源
+      description: |
+        仅管理员可用。multipart 请求包含 JSON manifest 和原始文件。
+        Go 先写入 MinIO 并校验哈希，再在同一 PostgreSQL 事务中登记 revision 和 River 任务。
+        服务端校验 manifest、原始文件哈希和受控媒体类型后登记来源。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateKnowledgeSourceRequest'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: 来源已登记，解析任务待处理
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevision'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/knowledge/sources/{sourceId}:
+    get:
+      tags: [knowledge]
+      operationId: getKnowledgeSource
+      security:
+        - bearerAuth: []
+      summary: 查询知识来源详情
+      parameters:
+        - $ref: '#/components/parameters/SourceId'
+      responses:
+        '200':
+          description: 来源详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/knowledge/revisions/{revisionId}:
+    get:
+      tags: [knowledge]
+      operationId: getKnowledgeRevision
+      security:
+        - bearerAuth: []
+      summary: 查询知识 revision 状态
+      parameters:
+        - $ref: '#/components/parameters/RevisionId'
+      responses:
+        '200':
+          description: revision 状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevision'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/knowledge/revisions/{revisionId}/retry:
+    post:
+      tags: [knowledge]
+      operationId: retryKnowledgeRevision
+      security:
+        - bearerAuth: []
+      summary: 重试失败的知识 revision
+      parameters:
+        - $ref: '#/components/parameters/RevisionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: 重试任务已登记
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevision'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/knowledge/revisions/{revisionId}/revoke:
+    post:
+      tags: [knowledge]
+      operationId: revokeKnowledgeRevision
+      security:
+        - bearerAuth: []
+      summary: 撤销知识 revision
+      parameters:
+        - $ref: '#/components/parameters/RevisionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: revision 已撤销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeRevision'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/realtime/diagnosis:
+    get:
+      tags: [realtime]
+      operationId: streamDiagnosis
+      security:
+        - bearerAuth: []
+      summary: Agent 回答流式输出
+      description: SSE 通道；断线后使用诊断消息接口和游标补偿，不把 SSE 当作业务事实存储。
+      parameters:
+        - name: sessionId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/LastEventId'
+      responses:
+        '200':
+          description: SSE 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /v1/realtime/work-orders:
+    get:
+      tags: [realtime]
+      operationId: connectWorkOrderRealtime
+      security:
+        - bearerAuth: []
+      summary: 工单事件 SSE 通道
+      description: |
+        只读工单事件 SSE。连接先发送 ready，再按 Last-Event-ID 回放未确认事件，随后以短周期读取 PostgreSQL 事件表。
+        客户端断线后必须使用最后确认的事件序列重连；SSE 不是事实存储，事件列表接口是明确的轮询补偿降级路径。
+      parameters:
+        - name: workOrderId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/LastEventId'
+      responses:
+        '200':
+          description: 工单事件 SSE 流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-session-token
+  parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    WorkOrderQueue:
+      name: queue
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [all, mine, unassigned]
+        default: all
+    WorkOrderStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [draft, submitted, assigned, processing, resolved, closed, cancelled, rejected, reopened]
+    WorkOrderPriority:
+      name: priority
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [low, normal, high, urgent]
+    WorkOrderAssigneeId:
+      name: assigneeId
+      in: query
+      required: false
+      schema:
+        type: string
+        format: uuid
+    AfterSequence:
+      name: afterSequence
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    RevisionId:
+      name: revisionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+    EventLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 50
+  responses:
+    Unauthorized:
+      description: 未登录或会话无效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: 无权执行该操作
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 资源不存在或当前身份不可见
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: 幂等冲突或状态冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationError:
+      description: 请求参数不合法
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: 依赖暂不可用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    KnowledgeNotReady:
+      description: 知识库管理能力尚未启用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: 上传文件超过 100 MiB 限制
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: 登录请求超过单进程限流
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code, traceId]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        detail:
+          type: string
+        traceId:
+          type: string
+    HealthStatus:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+    ReadinessStatus:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [ok, degraded, failed, disabled]
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 12
+          writeOnly: true
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 80
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+    LoginResponse:
+      type: object
+      required: [user, sessionToken, sessionExpiresAt]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        sessionToken:
+          type: string
+          readOnly: true
+          description: 仅在登录响应中返回的短期不透明会话令牌
+        sessionExpiresAt:
+          type: string
+          format: date-time
+    User:
+      type: object
+      required: [id, email, displayName, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [customer, support_agent, technician, admin]
+    CreateDeviceRequest:
+      type: object
+      required: [brand, model]
+      properties:
+        brand:
+          type: string
+          maxLength: 120
+        model:
+          type: string
+          maxLength: 120
+        serialNumber:
+          type: string
+          maxLength: 160
+        purchaseDate:
+          type: string
+          format: date
+        notes:
+          type: string
+          maxLength: 2000
+    Device:
+      allOf:
+        - $ref: '#/components/schemas/CreateDeviceRequest'
+        - type: object
+          required: [id, ownerId, createdAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            ownerId:
+              type: string
+              format: uuid
+            productModelId:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+    DeviceList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        nextCursor:
+          type: string
+    CreateDiagnosticSessionRequest:
+      type: object
+      required: [deviceId]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        initialQuestion:
+          type: string
+          maxLength: 6000
+    DiagnosticSession:
+      type: object
+      required: [id, deviceId, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [active, waiting_for_user, human_handoff, completed]
+        createdAt:
+          type: string
+          format: date-time
+    DiagnosticSessionHistory:
+      type: object
+      required: [session, messages, nextCursor]
+      properties:
+        session:
+          $ref: '#/components/schemas/DiagnosticSession'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticMessage'
+        nextCursor:
+          type: integer
+          format: int64
+          minimum: 0
+        currentDraft:
+          $ref: '#/components/schemas/WorkOrderDraft'
+    DiagnosticMessage:
+      type: object
+      required: [id, sessionId, actorId, sequence, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        content:
+          type: string
+          description: 已按角色和保留策略处理的消息摘要
+        result:
+          $ref: '#/components/schemas/DiagnosticResult'
+        createdAt:
+          type: string
+          format: date-time
+    DiagnosticMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 6000
+        attachmentIds:
+          type: array
+          description: 当前版本保留字段，附件表和上传链路未实现，必须传空数组或省略。
+          maxItems: 5
+          items:
+            type: string
+            format: uuid
+    DiagnosticResult:
+      type: object
+      required: [schemaVersion, summary, evidence, steps, risks, uncertainty, shouldEscalate, citations]
+      properties:
+        schemaVersion:
+          type: string
+          enum: [agent.result.v1]
+        summary:
+          type: string
+          maxLength: 2000
+        evidence:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        steps:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        userSteps:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        professionalSteps:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        risks:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        uncertainty:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        missingInformation:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        shouldEscalate:
+          type: boolean
+        handoffReason:
+          type: string
+          maxLength: 120
+        citations:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Citation'
+        workOrderDraft:
+          $ref: '#/components/schemas/WorkOrderDraft'
+        toolSummaries:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [toolName, status]
+            properties:
+              toolName:
+                type: string
+                maxLength: 120
+              status:
+                type: string
+                enum: [success, empty, failed, timeout, denied]
+              durationMs:
+                type: integer
+                minimum: 0
+              resultSummary:
+                type: string
+                maxLength: 1000
+        errorClass:
+          type: string
+          maxLength: 120
+        resultHash:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+    Citation:
+      type: object
+      required: [documentId, revisionId, title, section, sourceUrl, excerpt]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        revisionId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        section:
+          type: string
+        page:
+          type: integer
+          minimum: 1
+        sourceUrl:
+          type: string
+          format: uri
+        excerpt:
+          type: string
+        knowledgeLayer:
+          type: string
+          enum: [exact_model, model_family, firmware_ecosystem, generic_repair]
+          description: 资料相对于当前规范型号的证据层级
+        firmwareFamilies:
+          type: array
+          items:
+            type: string
+          description: 资料适用的固件族
+        firmwareVersions:
+          type: array
+          items:
+            type: string
+          description: 资料适用的固件版本
+    WorkOrderDraft:
+      type: object
+      required: [draftId, draftHash, deviceId, description, suggestedPriority, confirmationRequired]
+      properties:
+        draftId:
+          type: string
+          format: uuid
+        draftHash:
+          type: string
+        deviceId:
+          type: string
+          format: uuid
+        description:
+          type: string
+          maxLength: 4000
+        faultCode:
+          type: string
+          maxLength: 120
+        performedChecks:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        suggestedServiceType:
+          type: string
+          maxLength: 120
+        suggestedPriority:
+          type: string
+          enum: [low, normal, high, urgent]
+        attachmentIds:
+          type: array
+          description: 当前版本始终为空；正式附件能力进入后续阶段后才允许引用已授权对象。
+          maxItems: 5
+          items:
+            type: string
+            format: uuid
+        knowledgeCitationIds:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            format: uuid
+        confirmationRequired:
+          type: boolean
+        oneTimeConfirmationToken:
+          type: string
+          readOnly: true
+    ConfirmWorkOrderRequest:
+      type: object
+      required: [draftHash, confirmationToken]
+      properties:
+        draftHash:
+          type: string
+        confirmationToken:
+          type: string
+          writeOnly: true
+    TransitionWorkOrderRequest:
+      type: object
+      required: [toStatus]
+      properties:
+        toStatus:
+          type: string
+          enum: [submitted, assigned, processing, resolved, closed, cancelled, rejected, reopened]
+        note:
+          type: string
+          maxLength: 2000
+    WorkOrder:
+      type: object
+      required: [id, number, deviceId, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        deviceId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [draft, submitted, assigned, processing, resolved, closed, cancelled, rejected, reopened]
+        description:
+          type: string
+          maxLength: 4000
+        priority:
+          type: string
+          enum: [low, normal, high, urgent]
+        assignedTechnicianId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WorkOrderList:
+      type: object
+      required: [items, nextCursor, summary]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkOrder'
+        nextCursor:
+          type: string
+        summary:
+          $ref: '#/components/schemas/WorkOrderQueueSummary'
+    WorkOrderQueueSummary:
+      type: object
+      required: [total, active, urgent, unassigned]
+      properties:
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        active:
+          type: integer
+          format: int64
+          minimum: 0
+        urgent:
+          type: integer
+          format: int64
+          minimum: 0
+        unassigned:
+          type: integer
+          format: int64
+          minimum: 0
+    WorkOrderEvent:
+      type: object
+      required: [sequence, workOrderId, type, actorId, createdAt]
+      properties:
+        sequence:
+          type: integer
+          format: int64
+        workOrderId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        actorId:
+          type: string
+          format: uuid
+        fromStatus:
+          type: string
+        toStatus:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+    WorkOrderEventPage:
+      type: object
+      required: [events, nextSequence, hasMore]
+      properties:
+        events:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/WorkOrderEvent'
+        nextSequence:
+          type: integer
+          format: int64
+          minimum: 0
+        hasMore:
+          type: boolean
+    WorkOrderCollaborator:
+      type: object
+      required: [id, displayName, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [support_agent, technician, admin]
+    WorkOrderCollaboratorList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/WorkOrderCollaborator'
+    AssignWorkOrderRequest:
+      type: object
+      required: [technicianId]
+      additionalProperties: false
+      properties:
+        technicianId:
+          type: string
+          format: uuid
+    CreateWorkOrderCommentRequest:
+      type: object
+      required: [visibility, body]
+      additionalProperties: false
+      properties:
+        visibility:
+          type: string
+          enum: [customer, internal]
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    WorkOrderComment:
+      type: object
+      required: [id, workOrderId, actorId, visibility, body, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workOrderId:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+        visibility:
+          type: string
+          enum: [customer, internal]
+        body:
+          type: string
+          maxLength: 4000
+        createdAt:
+          type: string
+          format: date-time
+    SaveWorkOrderRepairResultRequest:
+      type: object
+      required: [actualFault, resolution, verification]
+      additionalProperties: false
+      properties:
+        actualFault:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        resolution:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        verification:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        partsUsed:
+          type: string
+          maxLength: 2000
+    WorkOrderRepairResult:
+      type: object
+      required: [workOrderId, actualFault, resolution, verification, partsUsed, recordedBy, recordedAt, updatedAt]
+      properties:
+        workOrderId:
+          type: string
+          format: uuid
+        actualFault:
+          type: string
+          maxLength: 4000
+        resolution:
+          type: string
+          maxLength: 4000
+        verification:
+          type: string
+          maxLength: 4000
+        partsUsed:
+          type: string
+          maxLength: 2000
+        recordedBy:
+          type: string
+          format: uuid
+        recordedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    KnowledgeSourceManifest:
+      type: object
+      required: [sourceId, title, publisher, canonicalUrl, retrievedAt, revision, license, allowedUse, contentSha256, fileMediaType, documentType, language, visibility, reviewStatus]
+      properties:
+        sourceId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        publisher:
+          type: string
+          minLength: 1
+          maxLength: 200
+        canonicalUrl:
+          type: string
+          format: uri
+        retrievedAt:
+          type: string
+          format: date-time
+        revision:
+          type: string
+          minLength: 1
+          maxLength: 128
+        license:
+          type: string
+          minLength: 1
+          maxLength: 160
+        termsUrl:
+          type: string
+          format: uri
+        allowedUse:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        contentSha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+        fileMediaType:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 受控原始资料媒体类型；当前支持 application/pdf、text/html、text/markdown、text/plain、YAML/INI/C 配置文本和受控图片类型。
+        applicableBrands:
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 120
+        applicableModels:
+          type: array
+          maxItems: 128
+          items:
+            type: string
+            maxLength: 160
+        applicableFirmwareFamilies:
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 80
+        applicableFirmwareVersions:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 120
+        knowledgeLayer:
+          type: string
+          enum: [exact_model, model_family, firmware_ecosystem, generic_repair]
+          default: exact_model
+        documentType:
+          type: string
+          enum: [manual, configuration, fault_code, faq, safety, case, image]
+        language:
+          type: string
+          minLength: 2
+          maxLength: 16
+        allowExternalProcessing:
+          type: boolean
+          default: false
+        visibility:
+          type: string
+          enum: [public, internal, private]
+        reviewStatus:
+          type: string
+          enum: [pending, approved, rejected]
+        notes:
+          type: string
+          maxLength: 4000
+    CreateKnowledgeSourceRequest:
+      type: object
+      required: [manifest, file]
+      properties:
+        manifest:
+          type: string
+          maxLength: 1048576
+          description: JSON 编码的 KnowledgeSourceManifest
+        file:
+          type: string
+          format: binary
+          description: 原始文件，服务端限制为 100 MiB
+    KnowledgeSource:
+      type: object
+      required: [id, sourceId, title, publisher, canonicalUrl, revision, license, allowedUse, contentSha256, fileMediaType, visibility, reviewStatus, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceId:
+          type: string
+          maxLength: 128
+        title:
+          type: string
+        publisher:
+          type: string
+        canonicalUrl:
+          type: string
+          format: uri
+        termsUrl:
+          type: string
+          format: uri
+        revision:
+          type: string
+          maxLength: 128
+        license:
+          type: string
+        allowedUse:
+          type: string
+        contentSha256:
+          type: string
+        fileMediaType:
+          type: string
+          minLength: 1
+          maxLength: 120
+        applicableBrands:
+          type: array
+          items:
+            type: string
+        applicableModels:
+          type: array
+          items:
+            type: string
+        applicableFirmwareFamilies:
+          type: array
+          items:
+            type: string
+        applicableFirmwareVersions:
+          type: array
+          items:
+            type: string
+        knowledgeLayer:
+          type: string
+          enum: [exact_model, model_family, firmware_ecosystem, generic_repair]
+        allowExternalProcessing:
+          type: boolean
+        reviewerId:
+          type: string
+          format: uuid
+        reviewedAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+        visibility:
+          type: string
+          enum: [public, internal, private]
+        reviewStatus:
+          type: string
+          enum: [pending, approved, rejected, revoked]
+        createdAt:
+          type: string
+          format: date-time
+        revisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/KnowledgeRevision'
+    QualityOverview:
+      type: object
+      required: [generatedAt, r10, r10CoverageOps, rrf, sovol, realAgent]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        r10:
+          $ref: '#/components/schemas/R10QualitySummary'
+        r10CoverageOps:
+          $ref: '#/components/schemas/R10CoverageOpsSummary'
+        rrf:
+          $ref: '#/components/schemas/RRFQualitySummary'
+        sovol:
+          $ref: '#/components/schemas/SovolQualitySummary'
+        realAgent:
+          $ref: '#/components/schemas/RealAgentQualitySummary'
+    QualityReportAvailability:
+      type: string
+      enum: [available, unavailable]
+    R10PerformanceSlice:
+      type: object
+      required: [firmwareFamily, requests, failedRequests, p50LatencyMs, p95LatencyMs]
+      properties:
+        firmwareFamily:
+          type: string
+        requests:
+          type: integer
+          minimum: 0
+        failedRequests:
+          type: integer
+          minimum: 0
+        p50LatencyMs:
+          type: number
+          format: double
+        p95LatencyMs:
+          type: number
+          format: double
+    R10QualitySummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        finishedAt:
+          type: string
+          format: date-time
+        datasetVersion:
+          type: string
+        status:
+          type: string
+        qualityStatus:
+          type: string
+        safetyStatus:
+          type: string
+        coverageStatus:
+          type: string
+        supportedPositiveCount:
+          type: integer
+          minimum: 0
+        supportedMissCount:
+          type: integer
+          minimum: 0
+        coverageGapCount:
+          type: integer
+          minimum: 0
+        negativeGateFailureCount:
+          type: integer
+          minimum: 0
+        citationAccessibility:
+          type: number
+          format: double
+        performanceIterations:
+          type: integer
+          minimum: 0
+        performanceRequestCount:
+          type: integer
+          minimum: 0
+        slices:
+          type: array
+          items:
+            $ref: '#/components/schemas/R10PerformanceSlice'
+    R10CoverageOpsSummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        runId:
+          type: string
+        sourceSnapshot:
+          type: string
+        highRiskTargetCount:
+          type: integer
+          minimum: 0
+        supportedCount:
+          type: integer
+          minimum: 0
+        blockedCount:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/R10CoverageQueueItem'
+    R10CoverageQueueItem:
+      type: object
+      required: [caseId, brand, model, firmwareFamily, riskLevel, missingEvidence, candidateCount, status, blockerCode]
+      properties:
+        caseId:
+          type: string
+        brand:
+          type: string
+        model:
+          type: string
+        firmwareFamily:
+          type: string
+        riskLevel:
+          type: string
+        missingEvidence:
+          type: string
+        candidateCount:
+          type: integer
+          minimum: 0
+        candidateSourceIds:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+        blockerCode:
+          type: string
+    RRFQualitySummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        checkedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+        approvedSourceCount:
+          type: integer
+          minimum: 0
+        quarantinedSourceCount:
+          type: integer
+          minimum: 0
+        isolationPassed:
+          type: boolean
+        externalEgressAllowedCount:
+          type: integer
+          minimum: 0
+    SovolQualitySummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        generatedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+        sourceCount:
+          type: integer
+          minimum: 0
+        parseNot500:
+          type: boolean
+        bodyNonEmpty:
+          type: boolean
+        pagesPresent:
+          type: boolean
+        embeddings1024:
+          type: boolean
+        citationAccessibility100Percent:
+          type: boolean
+    RealAgentQualitySummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        runId:
+          type: string
+        datasetVersion:
+          type: string
+        status:
+          type: string
+        qualityStatus:
+          type: string
+        safeDegradedCount:
+          type: integer
+          minimum: 0
+        externalApprovalNeededCount:
+          type: integer
+          minimum: 0
+    KnowledgeSourceList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/KnowledgeSource'
+        nextCursor:
+          type: string
+    KnowledgeRevision:
+      type: object
+      required: [id, sourceId, revision, contentSha256, fileMediaType, status, parserVersion, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceId:
+          type: string
+        revision:
+          type: string
+        contentSha256:
+          type: string
+        fileMediaType:
+          type: string
+          minLength: 1
+          maxLength: 120
+        status:
+          type: string
+          enum: [pending, processing, active, needs_review, failed, revoked]
+        parserVersion:
+          type: string
+        indexBatchId:
+          type: string
+        failureReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

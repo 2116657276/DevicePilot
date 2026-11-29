@@ -1,0 +1,53 @@
+# macOS / IDE
+.DS_Store
+.idea/
+.vscode/
+.worktrees/
+.playwright-cli/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go
+bin/
+dist/
+coverage.out
+coverage.html
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+
+# Frontend (created after backend acceptance)
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/.playwright-cli/
+
+# Local data and generated artifacts
+data/raw/**
+data/raw/*
+!data/raw/.gitkeep
+data/models/**
+!data/models/README.md
+raw-materials/**
+raw-materials/*
+!raw-materials/README.md
+data/local/**
+eval/reports/generated/**
+tmp/
+*.log
+
+# Generated code may be rebuilt from contracts. Keep only if explicitly reviewed.
+api/generated/
+internal/generated/

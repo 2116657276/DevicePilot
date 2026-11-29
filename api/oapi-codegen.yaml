@@ -1,0 +1,7 @@
+package: httpadapter
+output: internal/adapters/http/openapi_types.gen.go
+generate:
+  models: true
+  chi-server: true
+output-options:
+  skip-prune: true

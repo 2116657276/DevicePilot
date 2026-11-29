@@ -1,0 +1,83 @@
+{
+  "schema_version": "r10.official-upstreams.v1",
+  "entries": [
+    {
+      "id": "creality-ender3-v2-official",
+      "repository": "https://github.com/CrealityOfficial/Ender-3V2",
+      "terms_url": "https://github.com/CrealityOfficial/Ender-3V2/blob/main/LICENSE",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["config/", "Marlin/", "README.md"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-c", "text/x-config"],
+      "applicable_brands": ["Creality"],
+      "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+      "applicable_firmware_families": ["marlin"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    },
+    {
+      "id": "marlin-firmware-upstream",
+      "repository": "https://github.com/MarlinFirmware/Marlin",
+      "terms_url": "https://github.com/MarlinFirmware/Marlin/blob/main/LICENSE",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["docs/", "Marlin/", "config/", "README.md"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-c", "text/x-config"],
+      "applicable_brands": ["Creality"],
+      "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+      "applicable_firmware_families": ["marlin"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    },
+    {
+      "id": "marlin-configurations-upstream",
+      "repository": "https://github.com/MarlinFirmware/Configurations",
+      "terms_url": "https://github.com/MarlinFirmware/Configurations/blob/main/LICENSE",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["config/examples/Creality/", "config/examples/"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-config"],
+      "applicable_brands": ["Creality"],
+      "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+      "applicable_firmware_families": ["marlin"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    },
+    {
+      "id": "klipper-upstream-voron-v24",
+      "repository": "https://github.com/Klipper3d/klipper",
+      "terms_url": "https://github.com/Klipper3d/klipper/blob/main/COPYING",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["docs/", "config/", "README.md"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-config"],
+      "applicable_brands": ["Voron"],
+      "applicable_models": ["V2.4", "V2.4r2"],
+      "applicable_firmware_families": ["klipper"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    },
+    {
+      "id": "voron-documentation-v24",
+      "repository": "https://github.com/VoronDesign/Voron-Documentation",
+      "terms_url": "https://github.com/VoronDesign/Voron-Documentation/blob/main/LICENSE",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["build/", "community/", "maintenance.md", "README.md"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-config"],
+      "applicable_brands": ["Voron"],
+      "applicable_models": ["V2.4", "V2.4r2"],
+      "applicable_firmware_families": ["klipper"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    },
+    {
+      "id": "voron-v24-upstream",
+      "repository": "https://github.com/VoronDesign/Voron-2",
+      "terms_url": "https://github.com/VoronDesign/Voron-2/blob/V2.4r2/LICENSE",
+      "license": "GPL-3.0-only",
+      "allowed_path_prefixes": ["README.md", "README/", "config/"],
+      "allowed_media_types": ["text/markdown", "text/plain", "text/x-config"],
+      "applicable_brands": ["Voron"],
+      "applicable_models": ["V2.4", "V2.4r2"],
+      "applicable_firmware_families": ["klipper"],
+      "applicable_firmware_versions": [],
+      "auto_local": true
+    }
+  ]
+}

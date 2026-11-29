@@ -1,0 +1,21 @@
+{
+  "source_id": "creality-ender3-v2-user-manual-2022-11-08",
+  "title": "Creality Ender-3 V2 user manual",
+  "publisher": "Creality",
+  "canonical_url": "https://cdn.creality.com/ow/official/103db63d-3358-4ca4-8da0-4520e74066c8.pdf",
+  "terms_url": "https://www.creality.com/download/ender-3-v2-3d-printer-csco",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "2022-11-08",
+  "license": "License review required",
+  "allowed_use": "local indexing candidate only; license and redistribution terms require manual confirmation; no external processing",
+  "content_sha256": "5769d0bf5723773708062a244163d64e27a73a0398d95f039f9ec2ee6afb1c22",
+  "applicable_brands": ["Creality"],
+  "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
+  "document_type": "manual",
+  "file_media_type": "application/pdf",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "pending",
+  "notes": "Official fixed-date download candidate. Do not activate until the applicable license or reuse permission is confirmed."
+}

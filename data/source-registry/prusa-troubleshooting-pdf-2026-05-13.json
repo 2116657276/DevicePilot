@@ -1,0 +1,21 @@
+{
+  "source_id": "prusa-troubleshooting-pdf-2026-05-13",
+  "title": "Prusa printer troubleshooting guide",
+  "publisher": "Prusa Research",
+  "canonical_url": "https://help.prusa3d.com/wp-content/uploads/generated/printer-troubleshooting_227_guide_108688_en_2026-05-13.pdf",
+  "terms_url": "https://help.prusa3d.com/",
+  "retrieved_at": "2026-08-02T12:30:00Z",
+  "revision": "2026-05-13",
+  "license": "License review required",
+  "allowed_use": "local candidate only; do not index, redistribute, or send to external processing until reuse terms are confirmed",
+  "content_sha256": "db1cb384bc10413ce67160d84575add06bc6695b12a3acc13377aa0bc1dd4171",
+  "applicable_brands": ["Prusa"],
+  "applicable_models": ["Prusa printer family"],
+  "document_type": "manual",
+  "file_media_type": "application/pdf",
+  "language": "en",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "pending",
+  "notes": "Downloaded fixed-date candidate. Keep independent from the Creality Ender-3 V2 slice until licensing and citation scope are confirmed."
+}
