@@ -19,12 +19,18 @@ import (
 )
 
 type Service struct {
-	store              Store
+	identityStore      IdentityStore
+	deviceStore        DeviceStore
+	diagnosisStore     DiagnosisStore
+	workOrderStore     WorkOrderStore
+	attachments        AttachmentStore
+	readinessStore     ReadinessStore
 	clock              Clock
 	ids                IDGenerator
 	tokens             TokenIssuer
 	passwords          PasswordHasher
 	agent              AgentRunner
+	agentObserver      AgentRunObserver
 	capabilityManifest *capability.Manifest
 	sessionTTL         time.Duration
 	draftTTL           time.Duration
@@ -37,7 +43,9 @@ type ServiceOptions struct {
 	Tokens             TokenIssuer
 	Passwords          PasswordHasher
 	Agent              AgentRunner
+	AgentObserver      AgentRunObserver
 	CapabilityManifest *capability.Manifest
+	Attachments        AttachmentStore
 	SessionTTL         time.Duration
 	DraftTTL           time.Duration
 }
@@ -57,10 +65,49 @@ func NewService(options ServiceOptions) (*Service, error) {
 	if options.DraftTTL <= 0 {
 		options.DraftTTL = 15 * time.Minute
 	}
+	observer := options.AgentObserver
+	if observer == nil {
+		observer = noopAgentRunObserver{}
+	}
 	return &Service{
-		store: options.Store, clock: options.Clock, ids: options.IDs, tokens: options.Tokens,
-		passwords: options.Passwords, agent: options.Agent, capabilityManifest: options.CapabilityManifest, sessionTTL: options.SessionTTL, draftTTL: options.DraftTTL,
+		identityStore: options.Store, deviceStore: options.Store, diagnosisStore: options.Store, workOrderStore: options.Store, readinessStore: options.Store, attachments: options.Attachments,
+		clock: options.Clock, ids: options.IDs, tokens: options.Tokens,
+		passwords: options.Passwords, agent: options.Agent, agentObserver: observer, capabilityManifest: options.CapabilityManifest, sessionTTL: options.SessionTTL, draftTTL: options.DraftTTL,
 	}, nil
+}
+
+type noopAgentRunObserver struct{}
+
+func (noopAgentRunObserver) ObserveAgentRun(AgentRunObservation) {}
+
+// SetAgentRunObserver is intended for composition during startup, before the
+// HTTP server starts accepting requests. It keeps the application independent
+// from Prometheus while allowing the transport adapter to own telemetry.
+func (s *Service) SetAgentRunObserver(observer AgentRunObserver) {
+	if observer == nil {
+		observer = noopAgentRunObserver{}
+	}
+	s.agentObserver = observer
+}
+
+// SetAttachmentStore completes composition after the River-backed attachment
+// service has been built. It is intended for startup only, before HTTP accepts
+// requests; attachment references remain optional for deployments that do not
+// configure MinIO/River.
+func (s *Service) SetAttachmentStore(store AttachmentStore) {
+	if s != nil {
+		s.attachments = store
+	}
+}
+
+func (s *Service) observeAgentRun(observation AgentRunObservation) {
+	if s.agentObserver == nil {
+		return
+	}
+	// Observability is strictly best effort. A faulty exporter must not change
+	// diagnosis, audit, or persistence behavior.
+	defer func() { _ = recover() }()
+	s.agentObserver.ObserveAgentRun(observation)
 }
 
 func normalizePageSize(limit int64) (int64, error) {
@@ -74,7 +121,7 @@ func normalizePageSize(limit int64) (int64, error) {
 }
 
 func (s *Service) Readiness(ctx context.Context) map[string]string {
-	return s.store.Readiness(ctx)
+	return s.readinessStore.Readiness(ctx)
 }
 
 func humanHandoffResult(cause error) diagnosis.Result {

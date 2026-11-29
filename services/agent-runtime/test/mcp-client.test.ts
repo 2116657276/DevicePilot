@@ -282,7 +282,7 @@ describe("official MCP client adapter", () => {
     }
   });
 
-  it("rejects endpoints with credentials, query strings or fragments", () => {
+  it("rejects endpoints outside the local HTTP boundary or with overrides", () => {
     const base = {
       actorId: "00000000-0000-4000-8000-000000000003",
       sessionToken: "token",
@@ -291,6 +291,8 @@ describe("official MCP client adapter", () => {
     expect(() => new KnowledgeMcpClient({ ...base, endpoint: "http://u:p@127.0.0.1/mcp" })).toThrow();
     expect(() => new KnowledgeMcpClient({ ...base, endpoint: "http://127.0.0.1/mcp?url=x" })).toThrow();
     expect(() => new KnowledgeMcpClient({ ...base, endpoint: "file:///tmp/mcp" })).toThrow();
+    expect(() => new KnowledgeMcpClient({ ...base, endpoint: "https://127.0.0.1/mcp" })).toThrow();
+    expect(() => new KnowledgeMcpClient({ ...base, endpoint: "http://192.168.1.10/mcp" })).toThrow();
   });
 
   it("does not confuse the MCP transport limit with the model observation limit", async () => {

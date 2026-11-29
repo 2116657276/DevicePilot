@@ -35,6 +35,7 @@ internal/
 │   ├── device/
 │   ├── knowledge/
 │   ├── diagnosis/
+│   ├── attachment/       # 受控文本附件的媒体、状态与对象关联不变量
 │   ├── workorder/
 │   │   └── collaboration.go
 │   └── audit/
@@ -42,6 +43,8 @@ internal/
 │   ├── service.go        # Service、依赖组装、共享 readiness/审计辅助
 │   ├── identity.go       # 注册、登录、认证、登出
 │   ├── diagnosis.go      # 设备、诊断会话、历史、消息、结果脱敏和反馈
+│   ├── attachment.go     # 附件上传、列表、下载、引用校验和状态处理
+│   ├── task.go           # River 低敏任务查询与受控重试
 │   └── work_order.go     # 工单查询、确认、协作、状态和维修结果
 ├── adapters/
 │   ├── http/
@@ -52,6 +55,8 @@ internal/
 │   │   ├── outcome_handlers.go  # 用户三态反馈和管理员聚合
 │   │   ├── work_order_handlers.go
 │   │   ├── knowledge_handlers.go
+│   │   ├── attachment_handlers.go
+│   │   ├── task_handlers.go
 │   │   ├── types.go          # DTO、分页游标和领域对象转换
 │   │   ├── openapi_types.gen.go
 │   │   ├── metrics.go
@@ -62,6 +67,7 @@ internal/
 │   │   ├── identity.go
 │   │   ├── devices.go
 │   │   ├── diagnosis.go
+│   │   ├── attachments.go
 │   │   ├── work_order.go
 │   │   └── sqlcgen/      # 当前只生成已登记查询
 │   ├── minio/
@@ -88,7 +94,7 @@ services/agent-runtime/
 └── src/                  # 唯一在线 Pi Runtime、协议和只读工具限制
 
 db/migrations/
-└── *.sql                  # goose 追加迁移；历史迁移不可删除；0016 为诊断结果反馈
+└── *.sql                  # goose 追加迁移；历史迁移不可删除；0018 为诊断附件
 db/queries/
 data/
 ├── source-registry/
@@ -106,7 +112,8 @@ eval/
 │   └── portfolio-quality-v1.json  # R12 冻结的 8 条诊断旅程
 ├── demo/
 │   ├── r6-agent-v1.json
-│   └── r6-2-demo-v1.json
+│   ├── r6-2-demo-v1.json       # 历史 R6.2 追溯 fixture
+│   └── fixture-demo-v1.json    # 当前本机 Voron Fixture 演示
 ├── r7/
 │   └── prusa-gate-v1.json
 ├── multibrand/
@@ -142,11 +149,11 @@ scripts/
 
 生产链路位于 `cmd/api`、`cmd/worker`、`internal/`、`services/agent-runtime` 和 `services/ai/app/`；`cmd/migrate` 只负责显式迁移。评测与资料运营命令集中在 `cmd/eval-*`、`cmd/r10-*`、`cmd/review-source*`、`cmd/retry-knowledge` 及其对应的 `eval/`、`data/source-registry/` 和 `eval/reports/`，不属于在线业务入口。R0–R10 的验收文档、旧评审和历史报告保留在 `docs/` 与 `eval/reports/`，引用时必须以报告日期、数据集和来源快照为准。
 
-当前 `data/normalized/` 和 `data/annotations/` 仅保留目录约定，R1 的中间结果和索引事实实际写入 PostgreSQL/MinIO；持久评测报告位于被忽略的 `eval/reports/generated/`。`apps/web` 仍只消费公开 OpenAPI 和诊断 SSE；管理员质量控制台只读取后端筛选后的脱敏快照、release/tool/report 指纹和结果反馈聚合，资料管理复用既有 Go 写入流程，不包含工单 WebSocket、附件或浏览器侧外发审批。R8.1 的数据库增量为 `db/migrations/0008_work_order_collaboration.sql`；R7 保护性 DeepSeek 观察使用 `eval/reports/generated/r7-agent/` 下的脱敏报告，不能当作模型质量指标。
+当前 `data/normalized/` 和 `data/annotations/` 仅保留目录约定，R1 的中间结果和索引事实实际写入 PostgreSQL/MinIO；持久评测报告位于被忽略的 `eval/reports/generated/`。`apps/web` 仍只消费公开 OpenAPI 和诊断 SSE；管理员质量控制台只读取后端筛选后的脱敏快照、release/tool/report 指纹、结果反馈聚合和 River 低敏任务状态，资料管理复用既有 Go 写入流程，不包含工单 WebSocket、附件正文外发或浏览器侧外发审批。R8.1 的数据库增量为 `db/migrations/0008_work_order_collaboration.sql`；批次 A 的附件元数据通过追加迁移写入 PostgreSQL，原件保存在 MinIO；R7 保护性 DeepSeek 观察使用 `eval/reports/generated/r7-agent/` 下的脱敏报告，不能当作模型质量指标。
 
 R5 的确定性 Agent 数据集文件为 `eval/agent/r5-agent-v1.json`，执行入口为 `cmd/eval-agent`/`make r5-agent-eval`；故障和评测规格统一位于 [R5 Agent 评测](r5-agent-evaluation.md) 与 [评测规范](evaluation.md)。生成报告目录位于被 Git 忽略的 `eval/reports/generated/`；报告必须包含规定的脱敏文件，不能用空目录或 `.gitkeep` 宣称评测已完成。
 R5 的故障矩阵执行入口为 `cmd/eval-failure-matrix`/`make r5-fault-matrix`；最近一次报告记录 11 项通过、0 项阻塞和 0 项失败，F-01 包含真实 PostgreSQL 事务证据，F-11 包含诊断历史与 SSE 事件恢复证据。
-R6.0 的受保护证据入口为 `cmd/eval-r6-agent`/`scripts/devicecopilot.sh r6-agent-evidence`，固定数据为 `eval/demo/r6-agent-v1.json`；R6.2 的本地演示入口为 `make demo`，真实 API 验收为 `make demo-eval`，固定数据为 `eval/demo/r6-2-demo-v1.json`。两类报告只保存脱敏摘要，真实账号、令牌、确认令牌、模型请求正文和原始资料不进入报告。
+R6.0 的受保护证据入口为 `cmd/eval-r6-agent`/`scripts/devicecopilot.sh r6-agent-evidence`，固定数据为 `eval/demo/r6-agent-v1.json`。`make demo` 的当前真实 API 验收为 `make demo-eval`，固定数据为 `eval/demo/fixture-demo-v1.json`，它复用 R6.2 的三类受控旅程并绑定当前 R10 已发布 Voron 范围；历史 `eval/demo/r6-2-demo-v1.json` 和 `make r6-demo-eval` 保留用于追溯。两类报告只保存脱敏摘要，真实账号、令牌、确认令牌、模型请求正文和原始资料不进入报告。
 R7 的候选门禁入口为 `cmd/eval-r7-gate`/`make r7-gate`，固定数据为 `eval/r7/prusa-gate-v1.json`；它只做本地 manifest、原件哈希和品牌隔离预检，不写活动索引。`make r7-ready-check` 只有在人工审核字段和许可证条件完成后才允许通过。
 
 R7 多品牌技术底座的目录检查入口为 `cmd/eval-multibrand`/`make multibrand-dataset-check`，历史 scaffold 为 `eval/multibrand/multibrand-v1.json`，真实 bound/frozen 数据为 `eval/multibrand/r7-multibrand-v1.json`。`make r7-multibrand-eval` 执行真实 PostgreSQL/pgvector 检索并生成脱敏报告；`cmd/eval-r7-agent`/`make r7-agent-eval` 执行跨进程确定性 Go→Pi→MCP 场景，`make pi-local-eval` 执行 15 条简单题、15 条复杂题和 10 条安全题的固定路由集；`make r7-agent-protected` 仍是显式受保护的历史 DeepSeek 抽样入口。R7 报告只保存 ID、哈希、指标和错误分类；真实模型抽样标为 observation-only，不保存原始问题、完整响应、令牌或模型思维过程。

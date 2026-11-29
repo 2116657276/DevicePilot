@@ -231,13 +231,22 @@ def test_default_service_keeps_real_backends_disabled(monkeypatch: pytest.Monkey
     assert service._embedder is None
 
 
-def test_default_service_configures_lazy_docling_and_bge(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_service_configures_lazy_docling_and_bge(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setenv("AI_PARSER_BACKEND", "docling")
     monkeypatch.setenv("AI_EMBEDDING_BACKEND", "bge-m3")
     monkeypatch.setenv("EMBEDDING_MODEL_VERSION", "local-test-model")
+    monkeypatch.setenv("EMBEDDING_MODEL_PATH", str(tmp_path))
 
     service = build_default_service()
 
     assert isinstance(service._parser, DoclingParser)
     assert isinstance(service._embedder, BGEM3Embedder)
     assert service._embedder.model_version == "local-test-model"
+
+
+def test_default_service_rejects_bge_without_prepared_local_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_EMBEDDING_BACKEND", "bge-m3")
+    monkeypatch.delenv("EMBEDDING_MODEL_PATH", raising=False)
+
+    with pytest.raises(ValueError, match="EMBEDDING_MODEL_PATH is required"):
+        build_default_service()

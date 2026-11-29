@@ -14,6 +14,7 @@ import (
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/catalog"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
@@ -55,6 +56,9 @@ type Store struct {
 	knowledgeTasks        map[string]application.EnqueuedTask
 	productModels         map[uuid.UUID]catalog.ProductModel
 	nextKnowledgeTask     int64
+	attachments           map[uuid.UUID]attachment.Attachment
+	attachmentsByKey      map[string]attachmentIdempotency
+	nextAttachmentTask    int64
 }
 
 type idempotencyRecord struct {
@@ -73,10 +77,20 @@ func NewStore() *Store {
 		knownCitations: make(map[string]diagnosis.Citation), initialInputs: make(map[uuid.UUID]string),
 		knowledgeSources: make(map[uuid.UUID]knowledge.SourceRegistration), knowledgeSourceByKey: make(map[string]uuid.UUID), knowledgeDocuments: make(map[uuid.UUID]knowledge.Document),
 		knowledgeRevisions: make(map[uuid.UUID]knowledge.DocumentRevision), knowledgeChunks: make(map[uuid.UUID]knowledge.Chunk), knowledgeEmbeddings: make(map[string]knowledge.Embedding), knowledgeIdempotency: make(map[string]string), knowledgeTasks: make(map[string]application.EnqueuedTask), productModels: make(map[uuid.UUID]catalog.ProductModel),
+		attachments: make(map[uuid.UUID]attachment.Attachment), attachmentsByKey: make(map[string]attachmentIdempotency),
 	}
 	_ = store.SeedProductModels(defaultProductModels()...)
 	return store
 }
+
+var (
+	_ application.IdentityStore  = (*Store)(nil)
+	_ application.DeviceStore    = (*Store)(nil)
+	_ application.DiagnosisStore = (*Store)(nil)
+	_ application.WorkOrderStore = (*Store)(nil)
+	_ application.ReadinessStore = (*Store)(nil)
+	_ application.Store          = (*Store)(nil)
+)
 
 func (s *Store) CreateUser(_ context.Context, user identity.User, passwordHash string, entry audit.Entry) error {
 	s.mu.Lock()
@@ -407,8 +421,10 @@ func (s *Store) GetDiagnosticOutcomeSummary(_ context.Context, actor identity.Us
 			result.ResolvedCount++
 		case diagnosis.OutcomeStillInvestigating:
 			result.StillInvestigatingCount++
+			result.ReviewCandidateCount++
 		case diagnosis.OutcomeNeedsHandoff:
 			result.NeedsHandoffCount++
+			result.ReviewCandidateCount++
 		}
 	}
 	for _, bucket := range counts {
@@ -479,26 +495,36 @@ func (s *Store) ListWorkOrdersPage(_ context.Context, actor identity.User, query
 		values = append(values, cloneWorkOrder(value))
 	}
 	summary := summarizeWorkOrders(values)
-	if query.After != nil {
-		filtered := values[:0]
-		for _, value := range values {
-			if memoryCursorBefore(value.CreatedAt, value.ID, query.After.CreatedAt, query.After.ID) {
-				filtered = append(filtered, value)
-			}
-		}
-		values = filtered
-	}
 	sort.Slice(values, func(i, j int) bool {
+		if query.Sort == application.WorkOrderSortPriority {
+			leftRank, rightRank := memoryPriorityRank(values[i].Priority), memoryPriorityRank(values[j].Priority)
+			if leftRank != rightRank {
+				return leftRank > rightRank
+			}
+			if values[i].UpdatedAt.Equal(values[j].UpdatedAt) {
+				return values[i].ID.String() > values[j].ID.String()
+			}
+			return values[i].UpdatedAt.After(values[j].UpdatedAt)
+		}
 		if values[i].CreatedAt.Equal(values[j].CreatedAt) {
 			return values[i].ID.String() > values[j].ID.String()
 		}
 		return values[i].CreatedAt.After(values[j].CreatedAt)
 	})
+	if query.After != nil {
+		filtered := values[:0]
+		for _, value := range values {
+			if memoryWorkOrderCursorBefore(value, query.After, query.Sort) {
+				filtered = append(filtered, value)
+			}
+		}
+		values = filtered
+	}
 	result := application.WorkOrderList{Items: values, Summary: summary}
 	if int64(len(values)) > query.Limit {
 		result.Items = values[:query.Limit]
 		last := result.Items[len(result.Items)-1]
-		result.NextCursor = &application.WorkOrderCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		result.NextCursor = workOrderCursorFor(last, query.Sort)
 	}
 	return result, nil
 }
@@ -545,6 +571,41 @@ func memoryCursorBefore(createdAt time.Time, id uuid.UUID, cursorCreatedAt time.
 		return id.String() < cursorID.String()
 	}
 	return createdAt.Before(cursorCreatedAt)
+}
+
+func memoryPriorityRank(priority workorder.Priority) int {
+	switch priority {
+	case workorder.PriorityUrgent:
+		return 4
+	case workorder.PriorityHigh:
+		return 3
+	case workorder.PriorityNormal:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func workOrderCursorFor(value workorder.WorkOrder, sortMode application.WorkOrderSort) *application.WorkOrderCursor {
+	cursor := &application.WorkOrderCursor{Sort: sortMode, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, ID: value.ID}
+	if sortMode == application.WorkOrderSortPriority {
+		cursor.PriorityRank = memoryPriorityRank(value.Priority)
+	}
+	return cursor
+}
+
+func memoryWorkOrderCursorBefore(value workorder.WorkOrder, cursor *application.WorkOrderCursor, sortMode application.WorkOrderSort) bool {
+	if sortMode == application.WorkOrderSortPriority {
+		rank := memoryPriorityRank(value.Priority)
+		if rank != cursor.PriorityRank {
+			return rank < cursor.PriorityRank
+		}
+		if value.UpdatedAt.Equal(cursor.UpdatedAt) {
+			return value.ID.String() < cursor.ID.String()
+		}
+		return value.UpdatedAt.Before(cursor.UpdatedAt)
+	}
+	return memoryCursorBefore(value.CreatedAt, value.ID, cursor.CreatedAt, cursor.ID)
 }
 
 func (s *Store) ConfirmDraft(_ context.Context, command application.ConfirmDraftCommand) (workorder.WorkOrder, bool, error) {
@@ -810,6 +871,43 @@ func (s *Store) SaveWorkOrderRepairResult(_ context.Context, command application
 	stored := result
 	s.idempotency[key] = idempotencyRecord{requestHash: command.RequestHash, repair: &stored}
 	return result, false, nil
+}
+
+func (s *Store) GetWorkOrderRepairSummary(_ context.Context, actor identity.User) (application.WorkOrderRepairSummary, error) {
+	if actor.Role != identity.RoleAdmin {
+		return application.WorkOrderRepairSummary{}, domain.ErrForbidden
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := application.WorkOrderRepairSummary{Buckets: make([]application.WorkOrderRepairStatusBucket, 0)}
+	counts := make(map[workorder.Status]int)
+	for orderID, repair := range s.repairResults {
+		order, ok := s.workOrders[orderID]
+		if !ok {
+			continue
+		}
+		result.TotalCount++
+		counts[order.Status]++
+		if strings.TrimSpace(repair.PartsUsed) != "" {
+			result.PartsUsedCount++
+		}
+		switch order.Status {
+		case workorder.StatusSubmitted, workorder.StatusAssigned, workorder.StatusProcessing, workorder.StatusReopened:
+			result.ActiveCount++
+		case workorder.StatusResolved, workorder.StatusClosed:
+			result.ResolvedCount++
+		}
+		if order.Status == workorder.StatusReopened {
+			result.ReopenedCount++
+		}
+	}
+	for _, status := range []workorder.Status{workorder.StatusProcessing, workorder.StatusResolved, workorder.StatusClosed, workorder.StatusReopened, workorder.StatusAssigned, workorder.StatusSubmitted} {
+		if count := counts[status]; count > 0 {
+			result.Buckets = append(result.Buckets, application.WorkOrderRepairStatusBucket{Status: status, Count: count})
+		}
+	}
+	result.Observational = result.TotalCount < 10
+	return result, nil
 }
 
 func (s *Store) Readiness(_ context.Context) map[string]string {

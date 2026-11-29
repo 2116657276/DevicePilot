@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime } from "../src/contracts.js";
 import { runSingleAgent } from "../src/agents/diagnostic.js";
-import { cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus } from "../src/model-runtime.js";
+import { RunScopedMcpCallCache, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus } from "../src/model-runtime.js";
 import { McpCallError } from "../src/mcp-client.js";
 import { RunBudget } from "../src/run-budget.js";
 
@@ -75,6 +75,32 @@ describe("single diagnostic runtime", () => {
     expect(JSON.stringify(compacted)).not.toContain("ignored");
   });
 
+  it("coalesces canonical matching successful reads only inside one run cache", async () => {
+    const cache = new RunScopedMcpCallCache();
+    const load = vi.fn(async () => ({ schema_version: "knowledge.read.v1", items: [] }));
+
+    const first = await cache.getOrLoad("search_knowledge", { query: "喷头不升温", top_k: 3 }, load);
+    const second = await cache.getOrLoad("search_knowledge", { top_k: 3, query: "喷头不升温" }, load);
+
+    expect(first.cacheHit).toBe(false);
+    expect(second.cacheHit).toBe(true);
+    expect(second.value).toEqual(first.value);
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("evicts a failed read so a later turn can retry it", async () => {
+    const cache = new RunScopedMcpCallCache();
+    const load = vi.fn()
+      .mockRejectedValueOnce(new Error("transient MCP failure"))
+      .mockResolvedValueOnce({ schema_version: "knowledge.read.v1", items: [] });
+
+    await expect(cache.getOrLoad("search_knowledge", { query: "喷头不升温" }, load)).rejects.toThrow("transient MCP failure");
+    const retry = await cache.getOrLoad("search_knowledge", { query: "喷头不升温" }, load);
+
+    expect(retry.cacheHit).toBe(false);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("rebuilds citations from observed MCP evidence", async () => {
     const model: ModelRuntime = {
       run: vi.fn(async (context) => {
@@ -88,7 +114,7 @@ describe("single diagnostic runtime", () => {
           toolName: "search_knowledge", status: "denied", parameterHash: "d".repeat(64), durationMs: 0,
           citationCount: 0, errorClass: "policy_denied", resultSummary: null,
         });
-        context.recordRuntimeStats({ modelCalls: 3, toolTurns: 1, deferredToolCalls: 7, inputTokens: 30, outputTokens: 20 });
+        context.recordRuntimeStats({ modelCalls: 3, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 7, inputTokens: 30, outputTokens: 20 });
         return {
           summary: "立即停机并检查热敏电阻。",
           evidence: ["手册要求加热异常时停机。"],
@@ -114,6 +140,7 @@ describe("single diagnostic runtime", () => {
       modelCalls: 3,
       toolCalls: 1,
       toolTurns: 1,
+      cachedToolCalls: 0,
       deferredToolCalls: 7,
       cancellationReason: null,
       orchestrationVersion: "pi-single.v2",
@@ -122,6 +149,33 @@ describe("single diagnostic runtime", () => {
       outputTokens: 20,
     }));
     expect(result.toolSummaries).toHaveLength(2);
+  });
+
+  it("keeps a cache hit distinct from an actual MCP dispatch in the result usage", async () => {
+    const model: ModelRuntime = {
+      run: async (context) => {
+        context.recordEvidence([citation]);
+        context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, cachedToolCalls: 1, deferredToolCalls: 0, inputTokens: 8, outputTokens: 3 });
+        return {
+          summary: "依据已读取的安全手册，先停止加热。",
+          evidence: ["复用了本轮已获取的手册证据。"],
+          steps: ["停止加热。"],
+          userSteps: ["关闭设备电源。"],
+          professionalSteps: [],
+          risks: ["继续加热可能导致热失控。"],
+          uncertainty: [],
+          missingInformation: [],
+          citationIndexes: [0],
+          shouldEscalate: false,
+          handoffReason: null,
+          usage: { inputTokens: 8, outputTokens: 3 },
+        };
+      },
+    };
+
+    const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
+
+    expect(result.usage).toEqual(expect.objectContaining({ toolCalls: 0, toolTurns: 1, cachedToolCalls: 1 }));
   });
 
   it("does not accept a model-created citation index", async () => {
@@ -162,14 +216,14 @@ describe("single diagnostic runtime", () => {
         toolName: "search_knowledge", status: "empty", parameterHash: "c".repeat(64), durationMs: 3,
         citationCount: 0, errorClass: null, resultSummary: "citations=0",
       });
-      context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, deferredToolCalls: 7, inputTokens: 12, outputTokens: 4 });
+      context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 7, inputTokens: 12, outputTokens: 4 });
       throw new ControlledHandoffError("no_evidence");
     } };
     const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
     expect(result.route).toBe("handoff");
     expect(result.diagnostic.handoffReason).toBe("no_evidence");
     expect(result.usage).toEqual(expect.objectContaining({
-      modelCalls: 2, toolCalls: 1, toolTurns: 1, deferredToolCalls: 7,
+      modelCalls: 2, toolCalls: 1, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 7,
       inputTokens: 12, outputTokens: 4, cancellationReason: null,
     }));
     expect(result.toolSummaries).toHaveLength(1);
@@ -203,7 +257,7 @@ describe("single diagnostic runtime", () => {
     const model: ModelRuntime = { run: async (context) => {
       expect(context.budget.commitToolCall()).toBe(true);
       context.recordToolSummary({ toolName: "search_knowledge", status: "timeout", parameterHash: "e".repeat(64), durationMs: 1, citationCount: 0, errorClass: "runtime_timeout", resultSummary: "runtime_timeout" });
-      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 1, deferredToolCalls: 0, inputTokens: 4, outputTokens: 1 });
+      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 4, outputTokens: 1 });
       controller.abort();
       throw new ControlledHandoffError("mcp_timeout");
     } };
@@ -218,7 +272,7 @@ describe("single diagnostic runtime", () => {
     const model: ModelRuntime = { run: async (context) => {
       expect(context.budget.commitToolCall()).toBe(true);
       context.recordToolSummary({ toolName: "search_knowledge", status: "timeout", parameterHash: "f".repeat(64), durationMs: 1, citationCount: 0, errorClass: "mcp_timeout", resultSummary: "mcp_timeout" });
-      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 1, deferredToolCalls: 0, inputTokens: 4, outputTokens: 1 });
+      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 4, outputTokens: 1 });
       throw new ControlledHandoffError("mcp_timeout");
     } };
 
@@ -233,7 +287,7 @@ describe("single diagnostic runtime", () => {
   it("does not let a no-evidence handoff win a concurrent request abort", async () => {
     const controller = new AbortController();
     const model: ModelRuntime = { run: async (context) => {
-      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 0, deferredToolCalls: 0, inputTokens: 2, outputTokens: 1 });
+      context.recordRuntimeStats({ modelCalls: 1, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 2, outputTokens: 1 });
       controller.abort();
       throw new ControlledHandoffError("no_evidence");
     } };
@@ -246,7 +300,7 @@ describe("single diagnostic runtime", () => {
 
   it("rejects a valid model result that arrives after the hard run deadline", async () => {
     const model: ModelRuntime = { run: async (context) => {
-      context.recordRuntimeStats({ modelCalls: 2, toolTurns: 0, deferredToolCalls: 0, inputTokens: 5, outputTokens: 1 });
+      context.recordRuntimeStats({ modelCalls: 2, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 5, outputTokens: 1 });
       await new Promise((resolve) => setTimeout(resolve, 25));
       return {
         summary: "迟到结果不能提交。", evidence: [], steps: ["停止操作。"], userSteps: [], professionalSteps: [], risks: [],

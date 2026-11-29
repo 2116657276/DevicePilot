@@ -18,6 +18,38 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
+// Defines values for AdminTaskKind.
+const (
+	AdminTaskKindDiagnosticAttachmentProcess AdminTaskKind = "diagnostic_attachment_process"
+	AdminTaskKindKnowledgeRevisionParse      AdminTaskKind = "knowledge_revision_parse"
+)
+
+// Defines values for AdminTaskState.
+const (
+	AdminTaskStateAvailable AdminTaskState = "available"
+	AdminTaskStateCancelled AdminTaskState = "cancelled"
+	AdminTaskStateCompleted AdminTaskState = "completed"
+	AdminTaskStateDiscarded AdminTaskState = "discarded"
+	AdminTaskStatePending   AdminTaskState = "pending"
+	AdminTaskStateRetryable AdminTaskState = "retryable"
+	AdminTaskStateRunning   AdminTaskState = "running"
+	AdminTaskStateScheduled AdminTaskState = "scheduled"
+)
+
+// Defines values for CapabilityReleaseCapabilityStatus.
+const (
+	CapabilityReleaseCapabilityStatusBoundary           CapabilityReleaseCapabilityStatus = "boundary"
+	CapabilityReleaseCapabilityStatusNeedsClarification CapabilityReleaseCapabilityStatus = "needs_clarification"
+	CapabilityReleaseCapabilityStatusSupported          CapabilityReleaseCapabilityStatus = "supported"
+)
+
+// Defines values for CapabilityReleaseSummaryStatus.
+const (
+	CapabilityReleaseSummaryStatusCandidate CapabilityReleaseSummaryStatus = "candidate"
+	CapabilityReleaseSummaryStatusPublished CapabilityReleaseSummaryStatus = "published"
+	CapabilityReleaseSummaryStatusRevoked   CapabilityReleaseSummaryStatus = "revoked"
+)
+
 // Defines values for CitationKnowledgeLayer.
 const (
 	CitationKnowledgeLayerExactModel        CitationKnowledgeLayer = "exact_model"
@@ -30,6 +62,27 @@ const (
 const (
 	CreateWorkOrderCommentRequestVisibilityCustomer CreateWorkOrderCommentRequestVisibility = "customer"
 	CreateWorkOrderCommentRequestVisibilityInternal CreateWorkOrderCommentRequestVisibility = "internal"
+)
+
+// Defines values for DiagnosticAttachmentMediaType.
+const (
+	DiagnosticAttachmentMediaTypeApplicationjson DiagnosticAttachmentMediaType = "application/json"
+	DiagnosticAttachmentMediaTypeApplicationyaml DiagnosticAttachmentMediaType = "application/yaml"
+	DiagnosticAttachmentMediaTypeTextmarkdown    DiagnosticAttachmentMediaType = "text/markdown"
+	DiagnosticAttachmentMediaTypeTextplain       DiagnosticAttachmentMediaType = "text/plain"
+	DiagnosticAttachmentMediaTypeTextxConfig     DiagnosticAttachmentMediaType = "text/x-config"
+	DiagnosticAttachmentMediaTypeTextxIni        DiagnosticAttachmentMediaType = "text/x-ini"
+	DiagnosticAttachmentMediaTypeTextxLog        DiagnosticAttachmentMediaType = "text/x-log"
+	DiagnosticAttachmentMediaTypeTextyaml        DiagnosticAttachmentMediaType = "text/yaml"
+)
+
+// Defines values for DiagnosticAttachmentStatus.
+const (
+	DiagnosticAttachmentStatusFailed     DiagnosticAttachmentStatus = "failed"
+	DiagnosticAttachmentStatusProcessing DiagnosticAttachmentStatus = "processing"
+	DiagnosticAttachmentStatusReady      DiagnosticAttachmentStatus = "ready"
+	DiagnosticAttachmentStatusRejected   DiagnosticAttachmentStatus = "rejected"
+	DiagnosticAttachmentStatusUploaded   DiagnosticAttachmentStatus = "uploaded"
 )
 
 // Defines values for DiagnosticCapabilityScopeKnowledgeLayer.
@@ -47,9 +100,9 @@ const (
 
 // Defines values for DiagnosticCapabilitySummaryStatus.
 const (
-	Boundary           DiagnosticCapabilitySummaryStatus = "boundary"
-	NeedsClarification DiagnosticCapabilitySummaryStatus = "needs_clarification"
-	Supported          DiagnosticCapabilitySummaryStatus = "supported"
+	DiagnosticCapabilitySummaryStatusBoundary           DiagnosticCapabilitySummaryStatus = "boundary"
+	DiagnosticCapabilitySummaryStatusNeedsClarification DiagnosticCapabilitySummaryStatus = "needs_clarification"
+	DiagnosticCapabilitySummaryStatusSupported          DiagnosticCapabilitySummaryStatus = "supported"
 )
 
 // Defines values for DiagnosticOutcome.
@@ -75,10 +128,10 @@ const (
 
 // Defines values for DiagnosticSessionStatus.
 const (
-	Active         DiagnosticSessionStatus = "active"
-	Completed      DiagnosticSessionStatus = "completed"
-	HumanHandoff   DiagnosticSessionStatus = "human_handoff"
-	WaitingForUser DiagnosticSessionStatus = "waiting_for_user"
+	DiagnosticSessionStatusActive         DiagnosticSessionStatus = "active"
+	DiagnosticSessionStatusCompleted      DiagnosticSessionStatus = "completed"
+	DiagnosticSessionStatusHumanHandoff   DiagnosticSessionStatus = "human_handoff"
+	DiagnosticSessionStatusWaitingForUser DiagnosticSessionStatus = "waiting_for_user"
 )
 
 // Defines values for EvidenceAssessmentSchemaVersion.
@@ -97,6 +150,25 @@ const (
 // Defines values for HealthStatusStatus.
 const (
 	HealthStatusStatusOk HealthStatusStatus = "ok"
+)
+
+// Defines values for KnowledgeFileMediaType.
+const (
+	KnowledgeFileMediaTypeApplicationini   KnowledgeFileMediaType = "application/ini"
+	KnowledgeFileMediaTypeApplicationpdf   KnowledgeFileMediaType = "application/pdf"
+	KnowledgeFileMediaTypeApplicationxC    KnowledgeFileMediaType = "application/x-c"
+	KnowledgeFileMediaTypeApplicationxYaml KnowledgeFileMediaType = "application/x-yaml"
+	KnowledgeFileMediaTypeApplicationyaml  KnowledgeFileMediaType = "application/yaml"
+	KnowledgeFileMediaTypeTexthtml         KnowledgeFileMediaType = "text/html"
+	KnowledgeFileMediaTypeTextini          KnowledgeFileMediaType = "text/ini"
+	KnowledgeFileMediaTypeTextmarkdown     KnowledgeFileMediaType = "text/markdown"
+	KnowledgeFileMediaTypeTextplain        KnowledgeFileMediaType = "text/plain"
+	KnowledgeFileMediaTypeTextxC           KnowledgeFileMediaType = "text/x-c"
+	KnowledgeFileMediaTypeTextxC1          KnowledgeFileMediaType = "text/x-c++"
+	KnowledgeFileMediaTypeTextxCpp         KnowledgeFileMediaType = "text/x-cpp"
+	KnowledgeFileMediaTypeTextxIni         KnowledgeFileMediaType = "text/x-ini"
+	KnowledgeFileMediaTypeTextxMarkdown    KnowledgeFileMediaType = "text/x-markdown"
+	KnowledgeFileMediaTypeTextyaml         KnowledgeFileMediaType = "text/yaml"
 )
 
 // Defines values for KnowledgeRevisionStatus.
@@ -138,7 +210,6 @@ const (
 	Configuration KnowledgeSourceManifestDocumentType = "configuration"
 	Faq           KnowledgeSourceManifestDocumentType = "faq"
 	FaultCode     KnowledgeSourceManifestDocumentType = "fault_code"
-	Image         KnowledgeSourceManifestDocumentType = "image"
 	Manual        KnowledgeSourceManifestDocumentType = "manual"
 	Safety        KnowledgeSourceManifestDocumentType = "safety"
 )
@@ -167,8 +238,8 @@ const (
 
 // Defines values for QualityReportAvailability.
 const (
-	Available   QualityReportAvailability = "available"
-	Unavailable QualityReportAvailability = "unavailable"
+	QualityReportAvailabilityAvailable   QualityReportAvailability = "available"
+	QualityReportAvailabilityUnavailable QualityReportAvailability = "unavailable"
 )
 
 // Defines values for ReadinessStatusChecks.
@@ -247,11 +318,66 @@ const (
 	WorkOrderDraftSuggestedPriorityUrgent WorkOrderDraftSuggestedPriority = "urgent"
 )
 
+// Defines values for WorkOrderRepairStatusBucketStatus.
+const (
+	WorkOrderRepairStatusBucketStatusAssigned   WorkOrderRepairStatusBucketStatus = "assigned"
+	WorkOrderRepairStatusBucketStatusCancelled  WorkOrderRepairStatusBucketStatus = "cancelled"
+	WorkOrderRepairStatusBucketStatusClosed     WorkOrderRepairStatusBucketStatus = "closed"
+	WorkOrderRepairStatusBucketStatusDraft      WorkOrderRepairStatusBucketStatus = "draft"
+	WorkOrderRepairStatusBucketStatusProcessing WorkOrderRepairStatusBucketStatus = "processing"
+	WorkOrderRepairStatusBucketStatusRejected   WorkOrderRepairStatusBucketStatus = "rejected"
+	WorkOrderRepairStatusBucketStatusReopened   WorkOrderRepairStatusBucketStatus = "reopened"
+	WorkOrderRepairStatusBucketStatusResolved   WorkOrderRepairStatusBucketStatus = "resolved"
+	WorkOrderRepairStatusBucketStatusSubmitted  WorkOrderRepairStatusBucketStatus = "submitted"
+)
+
+// Defines values for TaskKind.
+const (
+	TaskKindDiagnosticAttachmentProcess TaskKind = "diagnostic_attachment_process"
+	TaskKindKnowledgeRevisionParse      TaskKind = "knowledge_revision_parse"
+)
+
+// Defines values for TaskState.
+const (
+	TaskStateAvailable TaskState = "available"
+	TaskStateCancelled TaskState = "cancelled"
+	TaskStateCompleted TaskState = "completed"
+	TaskStateDiscarded TaskState = "discarded"
+	TaskStatePending   TaskState = "pending"
+	TaskStateRetryable TaskState = "retryable"
+	TaskStateRunning   TaskState = "running"
+	TaskStateScheduled TaskState = "scheduled"
+)
+
 // Defines values for WorkOrderQueue.
 const (
 	WorkOrderQueueAll        WorkOrderQueue = "all"
 	WorkOrderQueueMine       WorkOrderQueue = "mine"
 	WorkOrderQueueUnassigned WorkOrderQueue = "unassigned"
+)
+
+// Defines values for WorkOrderSort.
+const (
+	WorkOrderSortPriority WorkOrderSort = "priority"
+	WorkOrderSortRecent   WorkOrderSort = "recent"
+)
+
+// Defines values for ListAdminTasksParamsKind.
+const (
+	DiagnosticAttachmentProcess ListAdminTasksParamsKind = "diagnostic_attachment_process"
+	KnowledgeRevisionParse      ListAdminTasksParamsKind = "knowledge_revision_parse"
+)
+
+// Defines values for ListAdminTasksParamsState.
+const (
+	ListAdminTasksParamsStateAvailable ListAdminTasksParamsState = "available"
+	ListAdminTasksParamsStateCancelled ListAdminTasksParamsState = "cancelled"
+	ListAdminTasksParamsStateCompleted ListAdminTasksParamsState = "completed"
+	ListAdminTasksParamsStateDiscarded ListAdminTasksParamsState = "discarded"
+	ListAdminTasksParamsStatePending   ListAdminTasksParamsState = "pending"
+	ListAdminTasksParamsStateRetryable ListAdminTasksParamsState = "retryable"
+	ListAdminTasksParamsStateRunning   ListAdminTasksParamsState = "running"
+	ListAdminTasksParamsStateScheduled ListAdminTasksParamsState = "scheduled"
 )
 
 // Defines values for ListKnowledgeSourcesParamsReviewStatus.
@@ -290,10 +416,112 @@ const (
 	Urgent ListWorkOrdersParamsPriority = "urgent"
 )
 
+// Defines values for ListWorkOrdersParamsSort.
+const (
+	ListWorkOrdersParamsSortPriority ListWorkOrdersParamsSort = "priority"
+	ListWorkOrdersParamsSortRecent   ListWorkOrdersParamsSort = "recent"
+)
+
+// AdminTask defines model for AdminTask.
+type AdminTask struct {
+	Attempt     int            `json:"attempt"`
+	AttemptedAt *time.Time     `json:"attemptedAt"`
+	CreatedAt   time.Time      `json:"createdAt"`
+	ErrorClass  *string        `json:"errorClass"`
+	FinalizedAt *time.Time     `json:"finalizedAt"`
+	Id          int64          `json:"id"`
+	Kind        AdminTaskKind  `json:"kind"`
+	MaxAttempts int            `json:"maxAttempts"`
+	Retryable   bool           `json:"retryable"`
+	ScheduledAt *time.Time     `json:"scheduledAt"`
+	State       AdminTaskState `json:"state"`
+}
+
+// AdminTaskKind defines model for AdminTask.Kind.
+type AdminTaskKind string
+
+// AdminTaskState defines model for AdminTask.State.
+type AdminTaskState string
+
+// AdminTaskList defines model for AdminTaskList.
+type AdminTaskList struct {
+	Items      []AdminTask `json:"items"`
+	NextCursor string      `json:"nextCursor"`
+}
+
 // AssignWorkOrderRequest defines model for AssignWorkOrderRequest.
 type AssignWorkOrderRequest struct {
 	TechnicianId openapi_types.UUID `json:"technicianId"`
 }
+
+// CapabilityReleaseCapability defines model for CapabilityReleaseCapability.
+type CapabilityReleaseCapability struct {
+	Brand             string                            `json:"brand"`
+	CapabilityId      string                            `json:"capabilityId"`
+	EvaluationCaseIds []string                          `json:"evaluationCaseIds"`
+	Evidence          []CapabilityReleaseEvidence       `json:"evidence"`
+	FirmwareFamily    string                            `json:"firmwareFamily"`
+	HandoffPolicy     string                            `json:"handoffPolicy"`
+	Intent            string                            `json:"intent"`
+	KnowledgeLayer    string                            `json:"knowledgeLayer"`
+	Model             string                            `json:"model"`
+	RiskLevel         string                            `json:"riskLevel"`
+	Status            CapabilityReleaseCapabilityStatus `json:"status"`
+}
+
+// CapabilityReleaseCapabilityStatus defines model for CapabilityReleaseCapability.Status.
+type CapabilityReleaseCapabilityStatus string
+
+// CapabilityReleaseEvaluation defines model for CapabilityReleaseEvaluation.
+type CapabilityReleaseEvaluation struct {
+	BoundaryCaseAccuracy float64 `json:"boundaryCaseAccuracy"`
+	CaseCount            int     `json:"caseCount"`
+	CaseSetHash          string  `json:"caseSetHash"`
+	DatasetVersion       string  `json:"datasetVersion"`
+	PassedCount          int     `json:"passedCount"`
+	SchemaVersion        string  `json:"schemaVersion"`
+	StatusAccuracy       float64 `json:"statusAccuracy"`
+}
+
+// CapabilityReleaseEvidence defines model for CapabilityReleaseEvidence.
+type CapabilityReleaseEvidence struct {
+	CaseId       string  `json:"caseId"`
+	ChunkId      string  `json:"chunkId"`
+	ChunkSha256  string  `json:"chunkSha256"`
+	Revision     string  `json:"revision"`
+	SourceId     string  `json:"sourceId"`
+	SourceSha256 *string `json:"sourceSha256,omitempty"`
+}
+
+// CapabilityReleaseOverview defines model for CapabilityReleaseOverview.
+type CapabilityReleaseOverview struct {
+	Capabilities []CapabilityReleaseCapability `json:"capabilities"`
+	Evaluation   CapabilityReleaseEvaluation   `json:"evaluation"`
+	GeneratedAt  time.Time                     `json:"generatedAt"`
+	Release      CapabilityReleaseSummary      `json:"release"`
+}
+
+// CapabilityReleaseSummary defines model for CapabilityReleaseSummary.
+type CapabilityReleaseSummary struct {
+	ApprovedAt          *time.Time                     `json:"approvedAt"`
+	CaseSetHash         string                         `json:"caseSetHash"`
+	DatasetVersion      string                         `json:"datasetVersion"`
+	EmbeddingSnapshot   string                         `json:"embeddingSnapshot"`
+	ManifestContentHash string                         `json:"manifestContentHash"`
+	ManifestId          string                         `json:"manifestId"`
+	ModelVersion        string                         `json:"modelVersion"`
+	PromptVersion       string                         `json:"promptVersion"`
+	ReleaseId           string                         `json:"releaseId"`
+	ReviewSnapshot      string                         `json:"reviewSnapshot"`
+	RevocationReason    *string                        `json:"revocationReason,omitempty"`
+	RuntimeVersion      string                         `json:"runtimeVersion"`
+	SourceSnapshot      string                         `json:"sourceSnapshot"`
+	Status              CapabilityReleaseSummaryStatus `json:"status"`
+	ToolRegistryVersion string                         `json:"toolRegistryVersion"`
+}
+
+// CapabilityReleaseSummaryStatus defines model for CapabilityReleaseSummary.Status.
+type CapabilityReleaseSummaryStatus string
 
 // Citation defines model for Citation.
 type Citation struct {
@@ -341,7 +569,7 @@ type CreateDiagnosticSessionRequest struct {
 
 // CreateKnowledgeSourceRequest defines model for CreateKnowledgeSourceRequest.
 type CreateKnowledgeSourceRequest struct {
-	// File 原始文件，服务端限制为 100 MiB
+	// File 原始文件，服务端限制为 64 MiB
 	File openapi_types.File `json:"file"`
 
 	// Manifest JSON 编码的 KnowledgeSourceManifest
@@ -390,6 +618,43 @@ type DeviceList struct {
 	NextCursor string   `json:"nextCursor"`
 }
 
+// DiagnosticAttachment defines model for DiagnosticAttachment.
+type DiagnosticAttachment struct {
+	CreatedAt     time.Time `json:"createdAt"`
+	FailureReason *string   `json:"failureReason"`
+
+	// FileName 仅用于展示，不参与对象键。
+	FileName    string                        `json:"fileName"`
+	Id          openapi_types.UUID            `json:"id"`
+	MediaType   DiagnosticAttachmentMediaType `json:"mediaType"`
+	ProcessedAt *time.Time                    `json:"processedAt"`
+	SessionId   *openapi_types.UUID           `json:"sessionId"`
+	Sha256      string                        `json:"sha256"`
+	SizeBytes   int64                         `json:"sizeBytes"`
+	Status      DiagnosticAttachmentStatus    `json:"status"`
+	TaskId      *int64                        `json:"taskId"`
+	UpdatedAt   time.Time                     `json:"updatedAt"`
+	WorkOrderId *openapi_types.UUID           `json:"workOrderId"`
+}
+
+// DiagnosticAttachmentMediaType defines model for DiagnosticAttachment.MediaType.
+type DiagnosticAttachmentMediaType string
+
+// DiagnosticAttachmentStatus defines model for DiagnosticAttachment.Status.
+type DiagnosticAttachmentStatus string
+
+// DiagnosticAttachmentDownload defines model for DiagnosticAttachmentDownload.
+type DiagnosticAttachmentDownload struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Url       string    `json:"url"`
+}
+
+// DiagnosticAttachmentList defines model for DiagnosticAttachmentList.
+type DiagnosticAttachmentList struct {
+	Items      []DiagnosticAttachment `json:"items"`
+	NextCursor string                 `json:"nextCursor"`
+}
+
 // DiagnosticCapabilityScope defines model for DiagnosticCapabilityScope.
 type DiagnosticCapabilityScope struct {
 	Brand          string                                  `json:"brand"`
@@ -436,7 +701,7 @@ type DiagnosticMessage struct {
 
 // DiagnosticMessageRequest defines model for DiagnosticMessageRequest.
 type DiagnosticMessageRequest struct {
-	// AttachmentIds 当前版本保留字段，附件表和上传链路未实现，必须传空数组或省略。
+	// AttachmentIds 同一诊断会话中当前 actor 可见且已完成校验的附件 ID；附件正文不会自动注入 Agent。
 	AttachmentIds *[]openapi_types.UUID `json:"attachmentIds,omitempty"`
 	Content       string                `json:"content"`
 }
@@ -468,12 +733,15 @@ type DiagnosticOutcomeRequest struct {
 
 // DiagnosticOutcomeSummary defines model for DiagnosticOutcomeSummary.
 type DiagnosticOutcomeSummary struct {
-	Buckets                 []DiagnosticOutcomeBucket `json:"buckets"`
-	NeedsHandoffCount       int                       `json:"needsHandoffCount"`
-	Observational           bool                      `json:"observational"`
-	ResolvedCount           int                       `json:"resolvedCount"`
-	StillInvestigatingCount int                       `json:"stillInvestigatingCount"`
-	TotalCount              int                       `json:"totalCount"`
+	Buckets           []DiagnosticOutcomeBucket `json:"buckets"`
+	NeedsHandoffCount int                       `json:"needsHandoffCount"`
+	Observational     bool                      `json:"observational"`
+	ResolvedCount     int                       `json:"resolvedCount"`
+
+	// ReviewCandidateCount 需要人工复核的观察性候选数量，等于继续排查与需要人工两类反馈之和。
+	ReviewCandidateCount    *int `json:"reviewCandidateCount,omitempty"`
+	StillInvestigatingCount int  `json:"stillInvestigatingCount"`
+	TotalCount              int  `json:"totalCount"`
 }
 
 // DiagnosticResult defines model for DiagnosticResult.
@@ -565,12 +833,17 @@ type HealthStatus struct {
 // HealthStatusStatus defines model for HealthStatus.Status.
 type HealthStatusStatus string
 
+// KnowledgeFileMediaType 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+type KnowledgeFileMediaType string
+
 // KnowledgeRevision defines model for KnowledgeRevision.
 type KnowledgeRevision struct {
-	ContentSha256 string                  `json:"contentSha256"`
-	CreatedAt     time.Time               `json:"createdAt"`
-	FailureReason *string                 `json:"failureReason,omitempty"`
-	FileMediaType string                  `json:"fileMediaType"`
+	ContentSha256 string    `json:"contentSha256"`
+	CreatedAt     time.Time `json:"createdAt"`
+	FailureReason *string   `json:"failureReason,omitempty"`
+
+	// FileMediaType 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+	FileMediaType KnowledgeFileMediaType  `json:"fileMediaType"`
 	Id            openapi_types.UUID      `json:"id"`
 	IndexBatchId  *string                 `json:"indexBatchId,omitempty"`
 	ParserVersion string                  `json:"parserVersion"`
@@ -585,30 +858,32 @@ type KnowledgeRevisionStatus string
 
 // KnowledgeSource defines model for KnowledgeSource.
 type KnowledgeSource struct {
-	AllowExternalProcessing    *bool                          `json:"allowExternalProcessing,omitempty"`
-	AllowedUse                 string                         `json:"allowedUse"`
-	ApplicableBrands           *[]string                      `json:"applicableBrands,omitempty"`
-	ApplicableFirmwareFamilies *[]string                      `json:"applicableFirmwareFamilies,omitempty"`
-	ApplicableFirmwareVersions *[]string                      `json:"applicableFirmwareVersions,omitempty"`
-	ApplicableModels           *[]string                      `json:"applicableModels,omitempty"`
-	CanonicalUrl               string                         `json:"canonicalUrl"`
-	ContentSha256              string                         `json:"contentSha256"`
-	CreatedAt                  time.Time                      `json:"createdAt"`
-	FileMediaType              string                         `json:"fileMediaType"`
-	Id                         openapi_types.UUID             `json:"id"`
-	KnowledgeLayer             *KnowledgeSourceKnowledgeLayer `json:"knowledgeLayer,omitempty"`
-	License                    string                         `json:"license"`
-	Notes                      *string                        `json:"notes,omitempty"`
-	Publisher                  string                         `json:"publisher"`
-	ReviewStatus               KnowledgeSourceReviewStatus    `json:"reviewStatus"`
-	ReviewedAt                 *time.Time                     `json:"reviewedAt,omitempty"`
-	ReviewerId                 *openapi_types.UUID            `json:"reviewerId,omitempty"`
-	Revision                   string                         `json:"revision"`
-	Revisions                  *[]KnowledgeRevision           `json:"revisions,omitempty"`
-	SourceId                   string                         `json:"sourceId"`
-	TermsUrl                   *string                        `json:"termsUrl,omitempty"`
-	Title                      string                         `json:"title"`
-	Visibility                 KnowledgeSourceVisibility      `json:"visibility"`
+	AllowExternalProcessing    *bool     `json:"allowExternalProcessing,omitempty"`
+	AllowedUse                 string    `json:"allowedUse"`
+	ApplicableBrands           *[]string `json:"applicableBrands,omitempty"`
+	ApplicableFirmwareFamilies *[]string `json:"applicableFirmwareFamilies,omitempty"`
+	ApplicableFirmwareVersions *[]string `json:"applicableFirmwareVersions,omitempty"`
+	ApplicableModels           *[]string `json:"applicableModels,omitempty"`
+	CanonicalUrl               string    `json:"canonicalUrl"`
+	ContentSha256              string    `json:"contentSha256"`
+	CreatedAt                  time.Time `json:"createdAt"`
+
+	// FileMediaType 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+	FileMediaType  KnowledgeFileMediaType         `json:"fileMediaType"`
+	Id             openapi_types.UUID             `json:"id"`
+	KnowledgeLayer *KnowledgeSourceKnowledgeLayer `json:"knowledgeLayer,omitempty"`
+	License        string                         `json:"license"`
+	Notes          *string                        `json:"notes,omitempty"`
+	Publisher      string                         `json:"publisher"`
+	ReviewStatus   KnowledgeSourceReviewStatus    `json:"reviewStatus"`
+	ReviewedAt     *time.Time                     `json:"reviewedAt,omitempty"`
+	ReviewerId     *openapi_types.UUID            `json:"reviewerId,omitempty"`
+	Revision       string                         `json:"revision"`
+	Revisions      *[]KnowledgeRevision           `json:"revisions,omitempty"`
+	SourceId       string                         `json:"sourceId"`
+	TermsUrl       *string                        `json:"termsUrl,omitempty"`
+	Title          string                         `json:"title"`
+	Visibility     KnowledgeSourceVisibility      `json:"visibility"`
 }
 
 // KnowledgeSourceKnowledgeLayer defines model for KnowledgeSource.KnowledgeLayer.
@@ -638,8 +913,8 @@ type KnowledgeSourceManifest struct {
 	ContentSha256              string                              `json:"contentSha256"`
 	DocumentType               KnowledgeSourceManifestDocumentType `json:"documentType"`
 
-	// FileMediaType 受控原始资料媒体类型；当前支持 application/pdf、text/html、text/markdown、text/plain、YAML/INI/C 配置文本和受控图片类型。
-	FileMediaType  string                                 `json:"fileMediaType"`
+	// FileMediaType 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+	FileMediaType  KnowledgeFileMediaType                 `json:"fileMediaType"`
 	KnowledgeLayer *KnowledgeSourceManifestKnowledgeLayer `json:"knowledgeLayer,omitempty"`
 	Language       string                                 `json:"language"`
 	License        string                                 `json:"license"`
@@ -864,6 +1139,12 @@ type TransitionWorkOrderRequest struct {
 // TransitionWorkOrderRequestToStatus defines model for TransitionWorkOrderRequest.ToStatus.
 type TransitionWorkOrderRequestToStatus string
 
+// UploadDiagnosticAttachmentRequest defines model for UploadDiagnosticAttachmentRequest.
+type UploadDiagnosticAttachmentRequest struct {
+	// File 受控文本配置、日志或文档文件；默认不超过 10 MiB。
+	File openapi_types.File `json:"file"`
+}
+
 // User defines model for User.
 type User struct {
 	DisplayName string              `json:"displayName"`
@@ -924,7 +1205,7 @@ type WorkOrderCommentVisibility string
 
 // WorkOrderDraft defines model for WorkOrderDraft.
 type WorkOrderDraft struct {
-	// AttachmentIds 当前版本始终为空；正式附件能力进入后续阶段后才允许引用已授权对象。
+	// AttachmentIds 已由 Go 校验为当前对象可见且 ready 的附件引用；不包含附件正文。
 	AttachmentIds            *[]openapi_types.UUID           `json:"attachmentIds,omitempty"`
 	ConfirmationRequired     bool                            `json:"confirmationRequired"`
 	Description              string                          `json:"description"`
@@ -988,8 +1269,34 @@ type WorkOrderRepairResult struct {
 	WorkOrderId  openapi_types.UUID `json:"workOrderId"`
 }
 
+// WorkOrderRepairStatusBucket defines model for WorkOrderRepairStatusBucket.
+type WorkOrderRepairStatusBucket struct {
+	Count  int                               `json:"count"`
+	Status WorkOrderRepairStatusBucketStatus `json:"status"`
+}
+
+// WorkOrderRepairStatusBucketStatus defines model for WorkOrderRepairStatusBucket.Status.
+type WorkOrderRepairStatusBucketStatus string
+
+// WorkOrderRepairSummary defines model for WorkOrderRepairSummary.
+type WorkOrderRepairSummary struct {
+	ActiveCount    int                           `json:"activeCount"`
+	Buckets        []WorkOrderRepairStatusBucket `json:"buckets"`
+	Observational  bool                          `json:"observational"`
+	PartsUsedCount int                           `json:"partsUsedCount"`
+	ReopenedCount  int                           `json:"reopenedCount"`
+	ResolvedCount  int                           `json:"resolvedCount"`
+	TotalCount     int                           `json:"totalCount"`
+}
+
 // AfterSequence defines model for AfterSequence.
 type AfterSequence = int64
+
+// AttachmentId defines model for AttachmentId.
+type AttachmentId = openapi_types.UUID
+
+// BeforeTaskId defines model for BeforeTaskId.
+type BeforeTaskId = int64
 
 // Cursor defines model for Cursor.
 type Cursor = string
@@ -1015,11 +1322,29 @@ type SessionId = openapi_types.UUID
 // SourceId defines model for SourceId.
 type SourceId = string
 
+// TaskId defines model for TaskId.
+type TaskId = int64
+
+// TaskKind defines model for TaskKind.
+type TaskKind string
+
+// TaskPageSize defines model for TaskPageSize.
+type TaskPageSize = int
+
+// TaskState defines model for TaskState.
+type TaskState string
+
 // WorkOrderAssigneeId defines model for WorkOrderAssigneeId.
 type WorkOrderAssigneeId = openapi_types.UUID
 
+// WorkOrderId defines model for WorkOrderId.
+type WorkOrderId = openapi_types.UUID
+
 // WorkOrderQueue defines model for WorkOrderQueue.
 type WorkOrderQueue string
+
+// WorkOrderSort defines model for WorkOrderSort.
+type WorkOrderSort string
 
 // Conflict defines model for Conflict.
 type Conflict = Problem
@@ -1048,6 +1373,25 @@ type Unauthorized = Problem
 // ValidationError defines model for ValidationError.
 type ValidationError = Problem
 
+// ListAdminTasksParams defines parameters for ListAdminTasks.
+type ListAdminTasksParams struct {
+	Kind     *ListAdminTasksParamsKind  `form:"kind,omitempty" json:"kind,omitempty"`
+	State    *ListAdminTasksParamsState `form:"state,omitempty" json:"state,omitempty"`
+	PageSize *TaskPageSize              `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+	BeforeId *BeforeTaskId              `form:"beforeId,omitempty" json:"beforeId,omitempty"`
+}
+
+// ListAdminTasksParamsKind defines parameters for ListAdminTasks.
+type ListAdminTasksParamsKind string
+
+// ListAdminTasksParamsState defines parameters for ListAdminTasks.
+type ListAdminTasksParamsState string
+
+// RetryAdminTaskParams defines parameters for RetryAdminTask.
+type RetryAdminTaskParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
 // ListDevicesParams defines parameters for ListDevices.
 type ListDevicesParams struct {
 	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
@@ -1057,6 +1401,17 @@ type ListDevicesParams struct {
 // GetDiagnosticSessionHistoryParams defines parameters for GetDiagnosticSessionHistory.
 type GetDiagnosticSessionHistoryParams struct {
 	AfterSequence *AfterSequence `form:"afterSequence,omitempty" json:"afterSequence,omitempty"`
+}
+
+// ListDiagnosticSessionAttachmentsParams defines parameters for ListDiagnosticSessionAttachments.
+type ListDiagnosticSessionAttachmentsParams struct {
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+	Cursor   *Cursor   `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// UploadDiagnosticSessionAttachmentParams defines parameters for UploadDiagnosticSessionAttachment.
+type UploadDiagnosticSessionAttachmentParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // SendDiagnosticMessageParams defines parameters for SendDiagnosticMessage.
@@ -1108,6 +1463,7 @@ type ListWorkOrdersParams struct {
 	Queue      *ListWorkOrdersParamsQueue    `form:"queue,omitempty" json:"queue,omitempty"`
 	Status     *ListWorkOrdersParamsStatus   `form:"status,omitempty" json:"status,omitempty"`
 	Priority   *ListWorkOrdersParamsPriority `form:"priority,omitempty" json:"priority,omitempty"`
+	Sort       *ListWorkOrdersParamsSort     `form:"sort,omitempty" json:"sort,omitempty"`
 	AssigneeId *WorkOrderAssigneeId          `form:"assigneeId,omitempty" json:"assigneeId,omitempty"`
 }
 
@@ -1120,8 +1476,22 @@ type ListWorkOrdersParamsStatus string
 // ListWorkOrdersParamsPriority defines parameters for ListWorkOrders.
 type ListWorkOrdersParamsPriority string
 
+// ListWorkOrdersParamsSort defines parameters for ListWorkOrders.
+type ListWorkOrdersParamsSort string
+
 // AssignWorkOrderTechnicianParams defines parameters for AssignWorkOrderTechnician.
 type AssignWorkOrderTechnicianParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ListWorkOrderAttachmentsParams defines parameters for ListWorkOrderAttachments.
+type ListWorkOrderAttachmentsParams struct {
+	PageSize *PageSize `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+	Cursor   *Cursor   `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// UploadWorkOrderAttachmentParams defines parameters for UploadWorkOrderAttachment.
+type UploadWorkOrderAttachmentParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
@@ -1166,6 +1536,9 @@ type PutDiagnosticMessageOutcomeJSONRequestBody = DiagnosticOutcomeRequest
 // CreateDiagnosticSessionJSONRequestBody defines body for CreateDiagnosticSession for application/json ContentType.
 type CreateDiagnosticSessionJSONRequestBody = CreateDiagnosticSessionRequest
 
+// UploadDiagnosticSessionAttachmentMultipartRequestBody defines body for UploadDiagnosticSessionAttachment for multipart/form-data ContentType.
+type UploadDiagnosticSessionAttachmentMultipartRequestBody = UploadDiagnosticAttachmentRequest
+
 // SendDiagnosticMessageJSONRequestBody defines body for SendDiagnosticMessage for application/json ContentType.
 type SendDiagnosticMessageJSONRequestBody = DiagnosticMessageRequest
 
@@ -1174,6 +1547,9 @@ type CreateKnowledgeSourceMultipartRequestBody = CreateKnowledgeSourceRequest
 
 // AssignWorkOrderTechnicianJSONRequestBody defines body for AssignWorkOrderTechnician for application/json ContentType.
 type AssignWorkOrderTechnicianJSONRequestBody = AssignWorkOrderRequest
+
+// UploadWorkOrderAttachmentMultipartRequestBody defines body for UploadWorkOrderAttachment for multipart/form-data ContentType.
+type UploadWorkOrderAttachmentMultipartRequestBody = UploadDiagnosticAttachmentRequest
 
 // CreateWorkOrderCommentJSONRequestBody defines body for CreateWorkOrderComment for application/json ContentType.
 type CreateWorkOrderCommentJSONRequestBody = CreateWorkOrderCommentRequest
@@ -1198,6 +1574,15 @@ type ServerInterface interface {
 	// 服务依赖就绪检查
 	// (GET /readyz)
 	GetReadiness(w http.ResponseWriter, r *http.Request)
+	// 查询异步任务低敏状态
+	// (GET /v1/admin/tasks)
+	ListAdminTasks(w http.ResponseWriter, r *http.Request, params ListAdminTasksParams)
+	// 查询异步任务详情
+	// (GET /v1/admin/tasks/{taskId})
+	GetAdminTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	// 受控重试异步任务
+	// (POST /v1/admin/tasks/{taskId}/retry)
+	RetryAdminTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RetryAdminTaskParams)
 	// 本地账号登录
 	// (POST /v1/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -1216,6 +1601,12 @@ type ServerInterface interface {
 	// 查询设备当前可用的诊断能力
 	// (GET /v1/devices/{deviceId}/diagnostic-capabilities)
 	ListDeviceDiagnosticCapabilities(w http.ResponseWriter, r *http.Request, deviceId openapi_types.UUID)
+	// 查询诊断附件元数据
+	// (GET /v1/diagnostic-attachments/{attachmentId})
+	GetDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentId AttachmentId)
+	// 获取诊断附件短期下载地址
+	// (GET /v1/diagnostic-attachments/{attachmentId}/download)
+	DownloadDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentId AttachmentId)
 	// 提交或更正诊断结果反馈
 	// (PUT /v1/diagnostic-messages/{messageId}/outcome)
 	PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request, messageId openapi_types.UUID)
@@ -1225,6 +1616,12 @@ type ServerInterface interface {
 	// 查询诊断会话和消息历史
 	// (GET /v1/diagnostic-sessions/{sessionId})
 	GetDiagnosticSessionHistory(w http.ResponseWriter, r *http.Request, sessionId SessionId, params GetDiagnosticSessionHistoryParams)
+	// 查询诊断会话附件
+	// (GET /v1/diagnostic-sessions/{sessionId}/attachments)
+	ListDiagnosticSessionAttachments(w http.ResponseWriter, r *http.Request, sessionId SessionId, params ListDiagnosticSessionAttachmentsParams)
+	// 上传诊断会话附件
+	// (POST /v1/diagnostic-sessions/{sessionId}/attachments)
+	UploadDiagnosticSessionAttachment(w http.ResponseWriter, r *http.Request, sessionId SessionId, params UploadDiagnosticSessionAttachmentParams)
 	// 发送诊断消息并取得结构化建议
 	// (POST /v1/diagnostic-sessions/{sessionId}/messages)
 	SendDiagnosticMessage(w http.ResponseWriter, r *http.Request, sessionId SessionId, params SendDiagnosticMessageParams)
@@ -1252,6 +1649,12 @@ type ServerInterface interface {
 	// 查询本机质量与资料治理摘要
 	// (GET /v1/quality/overview)
 	GetQualityOverview(w http.ResponseWriter, r *http.Request)
+	// 查询当前 capability release 的只读追溯摘要
+	// (GET /v1/quality/release-provenance)
+	GetQualityReleaseProvenance(w http.ResponseWriter, r *http.Request)
+	// 查询聚合后的维修结果摘要
+	// (GET /v1/quality/repair-results)
+	GetWorkOrderRepairSummary(w http.ResponseWriter, r *http.Request)
 	// Agent 回答流式输出
 	// (GET /v1/realtime/diagnosis)
 	StreamDiagnosis(w http.ResponseWriter, r *http.Request, params StreamDiagnosisParams)
@@ -1267,6 +1670,12 @@ type ServerInterface interface {
 	// 分派工单给工程师
 	// (PUT /v1/work-orders/{workOrderId}/assignment)
 	AssignWorkOrderTechnician(w http.ResponseWriter, r *http.Request, workOrderId openapi_types.UUID, params AssignWorkOrderTechnicianParams)
+	// 查询工单附件
+	// (GET /v1/work-orders/{workOrderId}/attachments)
+	ListWorkOrderAttachments(w http.ResponseWriter, r *http.Request, workOrderId WorkOrderId, params ListWorkOrderAttachmentsParams)
+	// 上传工单附件
+	// (POST /v1/work-orders/{workOrderId}/attachments)
+	UploadWorkOrderAttachment(w http.ResponseWriter, r *http.Request, workOrderId WorkOrderId, params UploadWorkOrderAttachmentParams)
 	// 查询工单评论和备注
 	// (GET /v1/work-orders/{workOrderId}/comments)
 	ListWorkOrderComments(w http.ResponseWriter, r *http.Request, workOrderId openapi_types.UUID)
@@ -1312,6 +1721,24 @@ func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 查询异步任务低敏状态
+// (GET /v1/admin/tasks)
+func (_ Unimplemented) ListAdminTasks(w http.ResponseWriter, r *http.Request, params ListAdminTasksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 查询异步任务详情
+// (GET /v1/admin/tasks/{taskId})
+func (_ Unimplemented) GetAdminTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 受控重试异步任务
+// (POST /v1/admin/tasks/{taskId}/retry)
+func (_ Unimplemented) RetryAdminTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RetryAdminTaskParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // 本地账号登录
 // (POST /v1/auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
@@ -1348,6 +1775,18 @@ func (_ Unimplemented) ListDeviceDiagnosticCapabilities(w http.ResponseWriter, r
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 查询诊断附件元数据
+// (GET /v1/diagnostic-attachments/{attachmentId})
+func (_ Unimplemented) GetDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentId AttachmentId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 获取诊断附件短期下载地址
+// (GET /v1/diagnostic-attachments/{attachmentId}/download)
+func (_ Unimplemented) DownloadDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentId AttachmentId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // 提交或更正诊断结果反馈
 // (PUT /v1/diagnostic-messages/{messageId}/outcome)
 func (_ Unimplemented) PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request, messageId openapi_types.UUID) {
@@ -1363,6 +1802,18 @@ func (_ Unimplemented) CreateDiagnosticSession(w http.ResponseWriter, r *http.Re
 // 查询诊断会话和消息历史
 // (GET /v1/diagnostic-sessions/{sessionId})
 func (_ Unimplemented) GetDiagnosticSessionHistory(w http.ResponseWriter, r *http.Request, sessionId SessionId, params GetDiagnosticSessionHistoryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 查询诊断会话附件
+// (GET /v1/diagnostic-sessions/{sessionId}/attachments)
+func (_ Unimplemented) ListDiagnosticSessionAttachments(w http.ResponseWriter, r *http.Request, sessionId SessionId, params ListDiagnosticSessionAttachmentsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 上传诊断会话附件
+// (POST /v1/diagnostic-sessions/{sessionId}/attachments)
+func (_ Unimplemented) UploadDiagnosticSessionAttachment(w http.ResponseWriter, r *http.Request, sessionId SessionId, params UploadDiagnosticSessionAttachmentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1420,6 +1871,18 @@ func (_ Unimplemented) GetQualityOverview(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 查询当前 capability release 的只读追溯摘要
+// (GET /v1/quality/release-provenance)
+func (_ Unimplemented) GetQualityReleaseProvenance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 查询聚合后的维修结果摘要
+// (GET /v1/quality/repair-results)
+func (_ Unimplemented) GetWorkOrderRepairSummary(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Agent 回答流式输出
 // (GET /v1/realtime/diagnosis)
 func (_ Unimplemented) StreamDiagnosis(w http.ResponseWriter, r *http.Request, params StreamDiagnosisParams) {
@@ -1447,6 +1910,18 @@ func (_ Unimplemented) ListWorkOrders(w http.ResponseWriter, r *http.Request, pa
 // 分派工单给工程师
 // (PUT /v1/work-orders/{workOrderId}/assignment)
 func (_ Unimplemented) AssignWorkOrderTechnician(w http.ResponseWriter, r *http.Request, workOrderId openapi_types.UUID, params AssignWorkOrderTechnicianParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 查询工单附件
+// (GET /v1/work-orders/{workOrderId}/attachments)
+func (_ Unimplemented) ListWorkOrderAttachments(w http.ResponseWriter, r *http.Request, workOrderId WorkOrderId, params ListWorkOrderAttachmentsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 上传工单附件
+// (POST /v1/work-orders/{workOrderId}/attachments)
+func (_ Unimplemented) UploadWorkOrderAttachment(w http.ResponseWriter, r *http.Request, workOrderId WorkOrderId, params UploadWorkOrderAttachmentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1534,6 +2009,153 @@ func (siw *ServerInterfaceWrapper) GetReadiness(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReadiness(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminTasksParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "kind", r.URL.Query(), &params.Kind)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "state", r.URL.Query(), &params.State)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "pageSize", r.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "beforeId" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "beforeId", r.URL.Query(), &params.BeforeId)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "beforeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminTask operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", chi.URLParam(r, "taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminTask(w, r, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetryAdminTask operation middleware
+func (siw *ServerInterfaceWrapper) RetryAdminTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", chi.URLParam(r, "taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RetryAdminTaskParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryAdminTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1683,6 +2305,68 @@ func (siw *ServerInterfaceWrapper) ListDeviceDiagnosticCapabilities(w http.Respo
 	handler.ServeHTTP(w, r)
 }
 
+// GetDiagnosticAttachment operation middleware
+func (siw *ServerInterfaceWrapper) GetDiagnosticAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "attachmentId" -------------
+	var attachmentId AttachmentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "attachmentId", chi.URLParam(r, "attachmentId"), &attachmentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attachmentId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDiagnosticAttachment(w, r, attachmentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadDiagnosticAttachment operation middleware
+func (siw *ServerInterfaceWrapper) DownloadDiagnosticAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "attachmentId" -------------
+	var attachmentId AttachmentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "attachmentId", chi.URLParam(r, "attachmentId"), &attachmentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attachmentId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadDiagnosticAttachment(w, r, attachmentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PutDiagnosticMessageOutcome operation middleware
 func (siw *ServerInterfaceWrapper) PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request) {
 
@@ -1767,6 +2451,115 @@ func (siw *ServerInterfaceWrapper) GetDiagnosticSessionHistory(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDiagnosticSessionHistory(w, r, sessionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDiagnosticSessionAttachments operation middleware
+func (siw *ServerInterfaceWrapper) ListDiagnosticSessionAttachments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDiagnosticSessionAttachmentsParams
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "pageSize", r.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDiagnosticSessionAttachments(w, r, sessionId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadDiagnosticSessionAttachment operation middleware
+func (siw *ServerInterfaceWrapper) UploadDiagnosticSessionAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadDiagnosticSessionAttachmentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadDiagnosticSessionAttachment(w, r, sessionId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2154,6 +2947,46 @@ func (siw *ServerInterfaceWrapper) GetQualityOverview(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetQualityReleaseProvenance operation middleware
+func (siw *ServerInterfaceWrapper) GetQualityReleaseProvenance(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetQualityReleaseProvenance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkOrderRepairSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkOrderRepairSummary(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkOrderRepairSummary(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StreamDiagnosis operation middleware
 func (siw *ServerInterfaceWrapper) StreamDiagnosis(w http.ResponseWriter, r *http.Request) {
 
@@ -2350,6 +3183,14 @@ func (siw *ServerInterfaceWrapper) ListWorkOrders(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
 	// ------------- Optional query parameter "assigneeId" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "assigneeId", r.URL.Query(), &params.AssigneeId)
@@ -2419,6 +3260,115 @@ func (siw *ServerInterfaceWrapper) AssignWorkOrderTechnician(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AssignWorkOrderTechnician(w, r, workOrderId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkOrderAttachments operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkOrderAttachments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "workOrderId" -------------
+	var workOrderId WorkOrderId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workOrderId", chi.URLParam(r, "workOrderId"), &workOrderId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workOrderId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkOrderAttachmentsParams
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "pageSize", r.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pageSize", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "cursor", r.URL.Query(), &params.Cursor)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkOrderAttachments(w, r, workOrderId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadWorkOrderAttachment operation middleware
+func (siw *ServerInterfaceWrapper) UploadWorkOrderAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "workOrderId" -------------
+	var workOrderId WorkOrderId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workOrderId", chi.URLParam(r, "workOrderId"), &workOrderId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workOrderId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadWorkOrderAttachmentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadWorkOrderAttachment(w, r, workOrderId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2899,6 +3849,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/readyz", wrapper.GetReadiness)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/tasks", wrapper.ListAdminTasks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/tasks/{taskId}", wrapper.GetAdminTask)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/tasks/{taskId}/retry", wrapper.RetryAdminTask)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/auth/login", wrapper.Login)
 	})
 	r.Group(func(r chi.Router) {
@@ -2917,6 +3876,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/v1/devices/{deviceId}/diagnostic-capabilities", wrapper.ListDeviceDiagnosticCapabilities)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/diagnostic-attachments/{attachmentId}", wrapper.GetDiagnosticAttachment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/diagnostic-attachments/{attachmentId}/download", wrapper.DownloadDiagnosticAttachment)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/diagnostic-messages/{messageId}/outcome", wrapper.PutDiagnosticMessageOutcome)
 	})
 	r.Group(func(r chi.Router) {
@@ -2924,6 +3889,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/diagnostic-sessions/{sessionId}", wrapper.GetDiagnosticSessionHistory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/diagnostic-sessions/{sessionId}/attachments", wrapper.ListDiagnosticSessionAttachments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/diagnostic-sessions/{sessionId}/attachments", wrapper.UploadDiagnosticSessionAttachment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/diagnostic-sessions/{sessionId}/messages", wrapper.SendDiagnosticMessage)
@@ -2953,6 +3924,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/v1/quality/overview", wrapper.GetQualityOverview)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/quality/release-provenance", wrapper.GetQualityReleaseProvenance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/quality/repair-results", wrapper.GetWorkOrderRepairSummary)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/realtime/diagnosis", wrapper.StreamDiagnosis)
 	})
 	r.Group(func(r chi.Router) {
@@ -2966,6 +3943,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/work-orders/{workOrderId}/assignment", wrapper.AssignWorkOrderTechnician)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/work-orders/{workOrderId}/attachments", wrapper.ListWorkOrderAttachments)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/work-orders/{workOrderId}/attachments", wrapper.UploadWorkOrderAttachment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/work-orders/{workOrderId}/comments", wrapper.ListWorkOrderComments)

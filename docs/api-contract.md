@@ -1,6 +1,6 @@
 # API、内部服务与 MCP 契约
 
-当前公开 HTTP 已实现健康检查、Prometheus 指标、认证、设备、设备诊断能力目录、诊断创建/消息/结果反馈、诊断历史、管理员知识库来源管理、管理员质量快照与结果聚合、工单列表/确认/事件/状态转移，以及诊断和工单的 SSE 恢复。R4 Agent 通过内部 endpoint 联调，不加入公开 OpenAPI。R8.2 的工单实时通道使用有限时长 SSE、`Last-Event-ID` 和事件列表轮询补偿；不引入 WebSocket。R5.4 的统一 Problem、列表包装、指标和登录限流已完成。
+当前公开 HTTP 已实现健康检查、Prometheus 指标、认证、设备、设备诊断能力目录、诊断创建/消息/结果反馈、诊断历史、受控文本附件、管理员知识库来源管理、管理员质量快照、release provenance 与结果聚合、异步任务低敏查询/重试、工单列表/确认/事件/状态转移，以及诊断和工单的 SSE 恢复。R4 Agent 通过内部 endpoint 联调，不加入公开 OpenAPI。R8.2 的工单实时通道使用有限时长 SSE、`Last-Event-ID` 和事件列表轮询补偿；不引入 WebSocket。R5.4 的统一 Problem、列表包装、指标和登录限流已完成。附件与任务运营的范围以 [ADR 0014](adr/0014-diagnostic-attachments-and-task-operations.md) 为准。
 
 ## 契约优先和版本规则
 
@@ -68,13 +68,17 @@
 | `GET` | `/v1/devices/{deviceId}/diagnostic-capabilities` | 已登录且设备可见 | 否，只返回公开的已发布能力摘要 |
 | `POST` | `/v1/diagnostic-sessions` | 已登录 | 否 |
 | `POST` | `/v1/diagnostic-sessions/{sessionId}/messages` | 已登录 | 必须 `Idempotency-Key` |
+| `POST` | `/v1/diagnostic-sessions/{sessionId}/attachments` | 已登录且会话可见 | 必须 `Idempotency-Key`，multipart |
+| `GET` | `/v1/diagnostic-sessions/{sessionId}/attachments` | 已登录且会话可见 | 否，使用 `pageSize`/`cursor` |
+| `GET` | `/v1/diagnostic-attachments/{attachmentId}` | 上传者或关联对象可见 | 否 |
+| `GET` | `/v1/diagnostic-attachments/{attachmentId}/download` | 上传者或关联对象可见 | 短期预签名 URL |
 | `PUT` | `/v1/diagnostic-messages/{messageId}/outcome` | 消息所属用户 | 幂等更新当前三态结果 |
 
 `GET /v1/diagnostic-sessions/{sessionId}` 返回会话、按持久 `sequence` 排序的诊断消息、引用摘要、当前草稿摘要和 `nextCursor`。可用 `afterSequence` 请求增量历史；一次性确认 token 永不出现在历史和 SSE 响应中。它用于前端刷新和 SSE 断线恢复，不返回隐藏提示词。
 
 `PUT /v1/diagnostic-messages/{messageId}/outcome` 的请求只有 `outcome`：`resolved`、`still_investigating` 或 `needs_handoff`。Go 先验证消息可见性和所属用户，再以消息的持久 `resultHash` 写入/更新 `diagnostic_outcomes`；重复提交同一或新的三态都不创建第二条业务事实，但每次更正保留审计。成功响应为 `DiagnosticOutcomeFeedback`，不返回问题、回答、用户或引用正文。
 
-设备型号、品牌、序列号和备注均有长度限制；诊断消息限制 6,000 字符。设备响应可以包含由 Go 目录解析出的可选 `productModelId`，但历史自由文本设备允许为空。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 先执行现有对象级可见性校验，再按品牌与精确型号投影当前 manifest 中的 `supported` 条目，按 manifest 顺序返回 `capabilityId`、`intent`、`firmwareFamily`、`knowledgeLayer` 和 `riskLevel`；不可见设备统一返回 `404 not_found`。目录不返回来源正文、候选条目、evidence policy 或本轮诊断结论，也不保证用户当前问题、固件或证据足以进入 Agent。附件表和附件上传链路尚未实现，当前请求中的 `attachmentIds` 必须为空；未来启用附件后才允许引用已授权对象。Agent 不可直接调用上述公开 HTTP 接口。
+设备型号、品牌、序列号和备注均有长度限制；诊断消息限制 6,000 字符。设备响应可以包含由 Go 目录解析出的可选 `productModelId`，但历史自由文本设备允许为空。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 先执行现有对象级可见性校验，再按品牌与精确型号投影当前 manifest 中的 `supported` 条目，按 manifest 顺序返回 `capabilityId`、`intent`、`firmwareFamily`、`knowledgeLayer` 和 `riskLevel`；不可见设备统一返回 `404 not_found`。目录不返回来源正文、候选条目、evidence policy 或本轮诊断结论，也不保证用户当前问题、固件或证据足以进入 Agent。附件只接受 ADR 0014 规定的受控文本类型和大小；消息的 `attachmentIds` 必须来自同一会话、属于当前 actor 可见范围且已进入 `ready` 状态。附件正文不会自动注入 Agent、知识库或外部 Provider。Agent 不可直接调用上述公开 HTTP 接口。
 
 ### 工单
 
@@ -82,6 +86,8 @@
 | --- | --- | --- | --- |
 | `GET` | `/v1/work-orders` | 已登录 | 否，使用 `pageSize`/`cursor`；支持 `queue=all|mine|unassigned`、`status`、`priority`、`assigneeId` 筛选，并返回匹配范围摘要 |
 | `POST` | `/v1/work-orders/{workOrderId}/confirm` | `customer`/`support_agent`/`admin` | 必须 |
+| `POST` | `/v1/work-orders/{workOrderId}/attachments` | 关联用户/客服/工程师/admin | 必须 `Idempotency-Key`，multipart |
+| `GET` | `/v1/work-orders/{workOrderId}/attachments` | 关联用户/客服/工程师/admin | 否，使用 `pageSize`/`cursor` |
 | `GET` | `/v1/work-orders/{workOrderId}/events?afterSequence=...&limit=...` | 关联用户/客服/工程师/admin | 否，使用数值游标 |
 | `GET` | `/v1/realtime/work-orders?workOrderId=...` | 关联用户/客服/工程师/admin | 只读 SSE |
 | `POST` | `/v1/work-orders/{workOrderId}/transition` | 按状态和角色 | 必须 |
@@ -90,7 +96,7 @@
 
 状态转移只能使用 Go Domain 允许的转移；成功时同一事务写入当前状态、事件、审计和幂等结果。
 
-客服队列是只读的服务端分页视图，不新增业务事实或独立队列存储。`summary` 统计当前筛选范围内的工单总数、活跃数、紧急数和未分派数；`nextCursor` 继续使用 `createdAt + id` 稳定游标。`support_agent`/`admin` 可以查看全部和未分派工单，`technician` 只能查看自身可见工单并使用 `mine` 查看已分派给自己的工单；客户不能使用工作人员队列筛选。
+客服队列是只读的服务端分页视图，不新增业务事实或独立队列存储。`summary` 统计当前筛选范围内的工单总数、活跃数、紧急数和未分派数；默认 `sort=recent` 使用 `createdAt + id` 稳定游标，`sort=priority` 使用优先级、`updatedAt` 和 ID 组成稳定游标。`support_agent`/`admin` 可以查看全部和未分派工单，`technician` 只能查看自身可见工单并使用 `mine` 查看已分派给自己的工单；客户不能使用工作人员队列筛选。
 
 ### 知识库管理员接口
 
@@ -105,9 +111,19 @@
 | `POST` | `/v1/knowledge/revisions/{revisionId}/retry` | `admin` | 幂等地重新投递失败任务 |
 | `POST` | `/v1/knowledge/revisions/{revisionId}/revoke` | `admin` | 撤销活动 revision，停止新检索 |
 
-上传限制：单文件最多 100 MiB，manifest JSON 最多 1 MiB；允许 PDF、DOCX、TXT、Markdown、YAML、JSON、受控 HTML 和常见图片类型，压缩包、固件和未知类型拒绝；文件名不参与对象路径。manifest 必须包含 source/revision、canonical URL、许可证、用途、文件媒体类型、SHA-256、适用型号和外发开关。Go 先上传 MinIO 并校验 SHA-256，再在一个 PostgreSQL 事务中登记 source/revision 和 River 任务。数据库事务失败时保留可回收的孤儿对象，不执行隐式索引。
+上传限制：单文件最多 64 MiB，manifest JSON 最多 1 MiB；仅允许 `application/pdf`、HTML、Markdown、纯文本、INI、YAML 与 C/C++ 配置文本的受控媒体类型。manifest 必须使用该集合中的规范媒体类型值，不接受 `charset` 等参数。该集合是 Go 摄取入口与 Python Docling 解析器共同支持的交集；DOCX、JSON、图片、压缩包、固件和未知类型均在登记前拒绝，文件名不参与对象路径。manifest 必须包含 source/revision、canonical URL、许可证、用途、文件媒体类型、SHA-256、适用型号和外发开关。Go 先上传 MinIO 并校验 SHA-256，再在一个 PostgreSQL 事务中登记 source/revision 和 River 任务。数据库事务失败时保留可回收的孤儿对象，不执行隐式索引。
 
 来源列表和详情只返回可展示的治理元数据：适用品牌、型号、固件族/版本、知识层级、许可证、terms、内容哈希、审核状态、外发开关、审核人、审核时间和 notes。它们不返回原始正文、chunk、评测问题、模型响应、会话令牌或报告文件路径。
+
+### 异步任务运营接口
+
+这些接口只允许 `admin`，复用 River 的任务事实，不新增任务数据库。响应仅包含允许展示的 `id`、`kind`、`state`、尝试次数、时间、有限错误分类和是否可重试，不返回任务参数、附件正文、用户问题、Prompt、模型响应或密钥。
+
+| 方法 | 路径 | 角色 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/v1/admin/tasks` | `admin` | 按 `kind`、`state`、`pageSize`、`beforeId` 查询低敏任务 |
+| `GET` | `/v1/admin/tasks/{taskId}` | `admin` | 查询单个任务的低敏详情 |
+| `POST` | `/v1/admin/tasks/{taskId}/retry` | `admin` | 仅允许失败且属于可重试种类的任务；必须 `Idempotency-Key` |
 
 ### 质量概览（管理员只读）
 
@@ -115,7 +131,9 @@
 
 每个报告组独立返回 `available` 或 `unavailable` 状态。目录缺失、报告损坏或不存在时，接口保留其他可用组并如实标记该组不可用，而不是以旧报告或成功状态替代。响应仅包含状态、时间、计数、门禁和性能切片，不包含原始资料正文、chunk、评测问题、模型输出、报告路径、会话令牌或任何外发许可凭据。
 
-R12/R13 的 `portfolio` 分组只来自固定、版本化、可解析的 `portfolio-quality.v1` 报告。它只返回冻结旅程的聚合质量/性能字段，以及 `releaseId`、`manifestId`、`sourceSnapshot`、`toolRegistryVersion` 和 `reportHash` 等脱敏 provenance 摘要。`reportHash` 是不含自身字段的报告 payload SHA-256，不是报告正文、文件路径或下载凭据；字段缺失时旧报告仍可读。`GET /v1/quality/diagnostic-outcomes` 同样仅允许 `admin`，返回 `DiagnosticOutcomeSummary` 的反馈总量、三态计数、按能力/能力状态/证据状态的 bucket 以及 `observational` 标记。该接口不返回 actor、时间、message、问题、回答、维修文本或引用正文；样本不足不作质量结论。
+R12/R13 的 `portfolio` 分组只来自固定、版本化、可解析的 `portfolio-quality.v1` 报告。它只返回冻结旅程的聚合质量/性能字段，以及 `releaseId`、`manifestId`、`sourceSnapshot`、`toolRegistryVersion` 和 `reportHash` 等脱敏 provenance 摘要。`reportHash` 是不含自身字段的报告 payload SHA-256，不是报告正文、文件路径或下载凭据；字段缺失时旧报告仍可读。`GET /v1/quality/diagnostic-outcomes` 同样仅允许 `admin`，返回 `DiagnosticOutcomeSummary` 的反馈总量、三态计数、复核候选数、按能力/能力状态/证据状态的 bucket 以及 `observational` 标记。该接口不返回 actor、时间、message、问题、回答、维修文本或引用正文；样本不足不作质量结论。
+
+`GET /v1/quality/release-provenance` 只允许 `admin` 读取启动时已校验的活动 capability release。响应包含 release、manifest、评测 case 集、来源/审核/Embedding 快照、运行时和 tool registry 版本，以及每个能力切片的范围、风险、评测 case 和 evidence 的 source/revision/chunk/hash 摘要；不返回资料正文、评测问题、Prompt、模型回答或审核凭据。`GET /v1/quality/repair-results` 只返回维修记录数量、当前工单状态分布、活跃/已解决/重新打开和部件使用计数，并带 `observational` 标记；不返回维修文本、actor 或具体工单。
 
 ### 请求与响应字段矩阵
 
@@ -126,15 +144,18 @@ R12/R13 的 `portfolio` 分组只来自固定、版本化、可解析的 `portfo
 | 创建设备 | `brand`、`model` | `Device` | 品牌/型号最多 120，序列号最多 160，备注最多 2,000 |
 | 读取设备诊断能力目录 | 无 | `DeviceDiagnosticCapabilityList` | 仅可见设备；只含 exact-model `supported` 公共摘要，不是本轮诊断授权 |
 | 创建诊断会话 | `deviceId`，`initialQuestion` 可选 | `DiagnosticSession` | 问题最多 6,000 字符，设备必须对当前角色可见 |
-| 发送诊断消息 | `content` | `DiagnosticResult` | 内容 1—6,000 字符；`attachmentIds` 当前必须为空或省略；必须带 `Idempotency-Key` |
+| 发送诊断消息 | `content` | `DiagnosticResult` | 内容 1—6,000 字符；`attachmentIds` 最多 5 个，必须是同一会话的 ready 附件；必须带 `Idempotency-Key` |
+| 上传诊断附件 | multipart `file` | `DiagnosticAttachment`（202） | 受控文本媒体类型；默认 ≤10 MiB；必须带 `Idempotency-Key` |
 | 确认工单草稿 | `draftHash`、`confirmationToken` | `WorkOrder` | token 一次性、15 分钟有效；必须带 `Idempotency-Key` |
 | 状态转移 | `toStatus`、`note` 可选 | `WorkOrder` | 只能使用领域状态机允许的目标状态；必须带 `Idempotency-Key` |
-| 上传知识来源 | multipart `manifest`、`file` | `KnowledgeRevision`（202） | manifest ≤1 MiB，文件 ≤100 MiB；必须带 `Idempotency-Key` |
+| 上传知识来源 | multipart `manifest`、`file` | `KnowledgeRevision`（202） | manifest ≤1 MiB，文件 ≤64 MiB；必须带 `Idempotency-Key` |
 | 读取质量概览 | 无 | `QualityOverview` | 仅管理员；只返回固定报告分组的脱敏快照 |
+| 读取 release 追溯 | 无 | `CapabilityReleaseOverview` | 仅管理员；只返回启动时已校验的版本/哈希/evidence 摘要 |
+| 读取维修聚合 | 无 | `WorkOrderRepairSummary` | 仅管理员；只返回状态和数量统计 |
 | 提交诊断结果反馈 | `outcome` | `DiagnosticOutcomeFeedback` | 仅消息所属用户；三态枚举；幂等更新 |
 | 读取诊断结果聚合 | 无 | `DiagnosticOutcomeSummary` | 仅管理员；不返回用户/消息维度 |
 
-`DiagnosticResult` 的必填字段为 `schemaVersion`、`summary`、`evidence`、`steps`、`risks`、`uncertainty`、`shouldEscalate` 和 `citations`；`schemaVersion` 固定为 `agent.result.v1`。Go 持久化成功后才填充可选 `messageId`，用于结果反馈；历史消息也可带已保存的 `outcomeFeedback` 摘要。`WorkOrderDraft` 只能包含设备/型号、故障描述、故障码、排查步骤、建议服务类型、优先级、附件引用和知识引用；当前附件引用必须为空，正式创建仍只接受 Go 确认接口。首次发送诊断消息的响应可以包含一次性确认 token，token 只用于紧接着的确认请求；历史、SSE 和同一幂等键的重放响应都会去除 token。若客户端丢失首次响应，应重新发起新的诊断幂等键，不应把历史或重放结果当作 token 恢复渠道。
+`DiagnosticResult` 的必填字段为 `schemaVersion`、`summary`、`evidence`、`steps`、`risks`、`uncertainty`、`shouldEscalate` 和 `citations`；`schemaVersion` 固定为 `agent.result.v1`。Go 持久化成功后才填充可选 `messageId`，用于结果反馈；历史消息也可带已保存的 `outcomeFeedback` 摘要。`WorkOrderDraft` 只能包含设备/型号、故障描述、故障码、排查步骤、建议服务类型、优先级、附件引用和知识引用；附件引用必须已由 Go 校验为当前对象可见的 ready 附件，正式创建仍只接受 Go 确认接口。首次发送诊断消息的响应可以包含一次性确认 token，token 只用于紧接着的确认请求；历史、SSE 和同一幂等键的重放响应都会去除 token。若客户端丢失首次响应，应重新发起新的诊断幂等键，不应把历史或重放结果当作 token 恢复渠道。
 
 响应还可以包含 `capability` 和 `evidenceAssessment` 两个可选摘要。前者使用 `diagnostic-capability.v1` 表示当前型号/问题/固件是 `supported`、`needs_clarification` 还是 `boundary`，后者使用 `evidence-packet.v1` 表示引用是否充分、缺失或冲突。两者都是 Go 控制面生成的脱敏状态，不是 Agent 自行声明的权限；它们由当前 `agent.request.v3` 的受控会话上下文和 evidence policy 消费，而不是由 Pi 自行扩大范围。
 
@@ -158,7 +179,7 @@ cursor: 不透明字符串，默认空
 }
 ```
 
-默认按 `created_at DESC, id DESC` 稳定排序；客户端不能解析或自行构造 cursor。游标绑定资源类型，跨设备、工单和知识来源复用会返回 `validation_error`。工单事件使用 PostgreSQL `work_order_events.sequence`，列表请求的 `afterSequence` 必须不小于 0，`limit` 为 1—100（默认 50），响应为 `{events,nextSequence,hasMore}`。客户端保存 `nextSequence`，重复请求同一序列不会返回重复事件。
+默认按 `created_at DESC, id DESC` 稳定排序；工单可用 `sort=priority` 按优先级、`updated_at` 和 ID 排序。客户端不能解析或自行构造 cursor。游标绑定资源类型和工单排序方式，跨设备、工单、排序模式和知识来源复用会返回 `validation_error`。工单事件使用 PostgreSQL `work_order_events.sequence`，列表请求的 `afterSequence` 必须不小于 0，`limit` 为 1—100（默认 50），响应为 `{events,nextSequence,hasMore}`。客户端保存 `nextSequence`，重复请求同一序列不会返回重复事件。
 
 三类列表均返回 `{items,nextCursor}` 包装；`nextCursor` 为空表示没有下一页。
 
@@ -186,7 +207,7 @@ cursor: 不透明字符串，默认空
 
 ## SSE 和 WebSocket
 
-`GET /v1/realtime/diagnosis?sessionId=...` 使用 `text/event-stream`。连接先发送 `ready`，再按 `Last-Event-ID` 回放尚未确认的持久诊断消息；每条消息的 SSE `id` 等于诊断消息 `sequence`。历史接口的 `afterSequence` 是无 SSE 时的补偿路径。R6 前端和 R8 实时协作阶段再按以下契约增加增量事件：
+`GET /v1/realtime/diagnosis?sessionId=...` 使用 `text/event-stream`。连接先发送 `ready`，再按 `Last-Event-ID` 回放尚未确认的持久诊断消息；每条消息的 SSE `id` 等于诊断消息 `sequence`。历史接口的 `afterSequence` 是无 SSE 或断线后的补偿路径。诊断实时通道按以下事件类型传递已持久化或可安全展示的增量状态：
 
 ```text
 ready
@@ -208,13 +229,13 @@ done
 
 在线入口为 TypeScript Pi Runtime 的 `POST /internal/v3/agent/run`，不加入公开 OpenAPI。Go 以 `X-Internal-Shared-Secret` 认证 Pi，并以单独的 `X-Agent-Session-Token` 转发当前用户的 opaque session token；Pi 不将 token 写入请求体、日志或结果。跨进程 JSON 使用 `schemaVersion=agent.request.v3`、`agentRunId`、`sessionId`、`actorId`、经过权限过滤的设备上下文、用户问题、有界 `context`（轮次、已确认事实/意图/固件、能力状态和待补问题）、可选 `evidencePolicy`（manifest 与 source/revision/chunk/hash 选择器）、`toolRegistryVersion=knowledge.read.v1` 和截止时间。Python 服务不再提供 Agent endpoint。
 
-响应固定为 `agent.result.v3`，包含结构化 `DiagnosticResult`、工具摘要、带来源与 chunk provenance 的引用、错误分类和不含自身字段的 canonical `resultHash`。Agent 只能返回没有 Go 身份、状态、审批 token、草稿 hash 或已提交状态的 `WorkOrderDraft` 候选；Go 再校验 run/session/device 关系、哈希、字段长度、安全步骤、引用和草稿设备。不得返回思维过程、系统提示词、数据库凭据或完整内部日志。模型未配置返回 503；契约错误返回 422；所有失败都保留明确的人工接管路径。Runtime 仍可解码 v2 请求以运行旧契约测试，但当前 Go 不会走 `/internal/v2/agent/run`；旧 `/internal/v1/agent/run` 契约和 Python Runner 已从源码删除，历史报告只保留脱敏字段。
+响应固定为 `agent.result.v3`，包含结构化 `DiagnosticResult`、工具摘要、带来源与 chunk provenance 的引用、错误分类和不含自身字段的 canonical `resultHash`。用量中的 `toolCalls` 是实际 MCP 请求数，`cachedToolCalls` 是同一次运行内复用成功只读结果的次数，两者之和不得超过 `toolTurns`；Go 只持久化后者的聚合计数，不持久化缓存键或结果体。Agent 只能返回没有 Go 身份、状态、审批 token、草稿 hash 或已提交状态的 `WorkOrderDraft` 候选；Go 再校验 run/session/device 关系、哈希、字段长度、安全步骤、引用和草稿设备。不得返回思维过程、系统提示词、数据库凭据或完整内部日志。模型未配置返回 503；契约错误返回 422；所有失败都保留明确的人工接管路径。Runtime 仍可解码 v2 请求以运行旧契约测试，但当前 Go 不会走 `/internal/v2/agent/run`；旧 `/internal/v1/agent/run` 契约和 Python Runner 已从源码删除，历史报告只保留脱敏字段。
 
 ### `document.parse.v1`
 
 `POST /internal/v1/documents/parse` 必须携带 `X-Internal-Shared-Secret`，使用短时对象 URL，不接受本地路径、数据库凭据或任意外部 URL。Go 校验响应中的 revision、原件哈希、chunk 哈希、模型版本、1024 维向量、未知字段和响应大小；Python 只返回候选中间表示，Go 负责最终落库和状态切换。
 
-请求还必须携带登记来源中的 `fileMediaType`。Python 只把受控媒体类型映射为 Docling 可识别的文件名：`application/pdf` 使用 `.pdf`，Markdown 使用 `.md`，纯文本、INI、YAML、C/C++ 配置文本使用 `.txt`；ZIP、固件和未知类型直接拒绝。该字段只用于格式识别，不改变 Go 对来源哈希、许可证、适用型号和最终状态的控制。
+请求还必须携带登记来源中的 `fileMediaType`。Python 只把受控媒体类型映射为 Docling 可识别的文件名：`application/pdf` 使用 `.pdf`，HTML 使用 `.html`，Markdown 使用 `.md`，纯文本、INI、YAML、C/C++ 配置文本使用 `.txt`；DOCX、JSON、图片、ZIP、固件和未知类型直接拒绝。该字段只用于格式识别，不改变 Go 对来源哈希、许可证、适用型号和最终状态的控制。
 
 ```json
 {

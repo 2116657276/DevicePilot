@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 import { cleanupWithin } from "./run-budget.js";
-import { assertExactToolSet, type KnowledgeToolName } from "./security.js";
+import { assertExactToolSet, isLoopbackHost, type KnowledgeToolName } from "./security.js";
 
 interface ToolDescription {
   name: string;
@@ -34,13 +34,18 @@ class OfficialTransport implements McpTransport {
   constructor(endpoint: URL, sessionToken: string, externalEgress: boolean, internalSharedSecret: string) {
     if (externalEgress && !internalSharedSecret.trim()) throw new Error("external egress requires the internal shared secret");
     this.#transport = new StreamableHTTPClientTransport(endpoint, {
-      requestInit: { headers: {
-        Authorization: `Bearer ${sessionToken}`,
-        ...(externalEgress ? {
-          "X-DeviceCopilot-External-Egress": "approved-sources",
-          "X-Internal-Shared-Secret": internalSharedSecret,
-        } : {}),
-      } },
+      requestInit: {
+        // The local MCP request carries a session token; never let a local
+        // listener turn it into an outbound credential-bearing request.
+        redirect: "error",
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          ...(externalEgress ? {
+            "X-DeviceCopilot-External-Egress": "approved-sources",
+            "X-Internal-Shared-Secret": internalSharedSecret,
+          } : {}),
+        },
+      },
       reconnectionOptions: {
         maxReconnectionDelay: 1_000,
         initialReconnectionDelay: 100,
@@ -185,8 +190,8 @@ function withMcpPhaseDeadline(options: McpRequestOptions): McpRequestOptions {
 function validateEndpoint(value: string): URL {
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("MCP endpoint must be an HTTP URL"); }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error("MCP endpoint must be an HTTP URL without credentials, query or fragment");
+  if (url.protocol !== "http:" || url.username || url.password || url.search || url.hash || !isLoopbackHost(url.hostname)) {
+    throw new Error("MCP endpoint must be a loopback HTTP URL without credentials, query or fragment");
   }
   return url;
 }

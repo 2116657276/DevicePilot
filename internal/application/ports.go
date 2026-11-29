@@ -99,6 +99,7 @@ type AgentResult struct {
 	ModelCalls           int
 	ToolCalls            int
 	ToolTurns            int
+	CachedToolCalls      int
 	DeferredToolCalls    int
 	CancellationReason   string
 	InputTokens          int
@@ -116,12 +117,42 @@ type AgentRuntimeReporter interface {
 	RuntimeMetadata() (runtime, schemaVersion, orchestrationVersion string)
 }
 
+// AgentToolObservation is a bounded execution measurement. It deliberately
+// carries neither tool arguments nor tool output so telemetry cannot become a
+// second evidence store.
+type AgentToolObservation struct {
+	ToolName string
+	Outcome  string
+	Duration time.Duration
+}
+
+// AgentRunObservation captures only low-cardinality control-plane metadata
+// for a completed diagnostic run. Implementations must treat it as best-effort
+// observability: a metrics exporter must never affect a diagnosis result.
+type AgentRunObservation struct {
+	Provider               string
+	Outcome                string
+	HandoffReason          string
+	CapabilityGateDuration time.Duration
+	RuntimeDuration        time.Duration
+	ValidationDuration     time.Duration
+	PersistenceDuration    time.Duration
+	TotalDuration          time.Duration
+	CachedToolCalls        int
+	Tools                  []AgentToolObservation
+}
+
+type AgentRunObserver interface {
+	ObserveAgentRun(AgentRunObservation)
+}
+
 type DiagnosticRecord struct {
 	Actor          identity.User
 	MessageID      uuid.UUID
 	SessionID      uuid.UUID
 	DeviceID       uuid.UUID
 	Content        string
+	AttachmentIDs  []uuid.UUID
 	IdempotencyKey string
 	RequestHash    string
 	Result         diagnosis.Result
@@ -159,8 +190,26 @@ type DiagnosticOutcomeSummary struct {
 	ResolvedCount           int
 	StillInvestigatingCount int
 	NeedsHandoffCount       int
+	ReviewCandidateCount    int
 	Observational           bool
 	Buckets                 []DiagnosticOutcomeBucket
+}
+
+type WorkOrderRepairStatusBucket struct {
+	Status workorder.Status
+	Count  int
+}
+
+// WorkOrderRepairSummary is an admin-only, low-sensitivity read model. It
+// intentionally excludes repair text, actor IDs and individual work orders.
+type WorkOrderRepairSummary struct {
+	TotalCount     int
+	ActiveCount    int
+	ResolvedCount  int
+	ReopenedCount  int
+	PartsUsedCount int
+	Observational  bool
+	Buckets        []WorkOrderRepairStatusBucket
 }
 
 type DiagnosticSessionHistory struct {
@@ -203,6 +252,7 @@ type AgentRunRecord struct {
 	ModelCalls           int
 	ToolCalls            int
 	ToolTurns            int
+	CachedToolCalls      int
 	DeferredToolCalls    int
 	CancellationReason   string
 	InputTokens          int
@@ -266,37 +316,9 @@ type SaveWorkOrderRepairResultCommand struct {
 }
 
 type Store interface {
-	CreateUser(ctx context.Context, user identity.User, passwordHash string, auditEntry audit.Entry) error
-	FindUserByEmail(ctx context.Context, email string) (identity.User, string, error)
-	FindUserByID(ctx context.Context, id uuid.UUID) (identity.User, error)
-	CreateSession(ctx context.Context, session SessionRecord) error
-	FindSession(ctx context.Context, tokenHash []byte) (SessionRecord, identity.User, error)
-	RevokeSession(ctx context.Context, actor identity.User, tokenHash []byte, auditEntry audit.Entry) error
-
-	CreateDevice(ctx context.Context, value device.Device, auditEntry audit.Entry) error
-	ListDevices(ctx context.Context, actor identity.User) ([]device.Device, error)
-	ListDevicesPage(ctx context.Context, actor identity.User, query DeviceListQuery) (DeviceList, error)
-	GetDevice(ctx context.Context, actor identity.User, id uuid.UUID) (device.Device, error)
-
-	CreateDiagnosticSession(ctx context.Context, value diagnosis.Session, initialQuestion string, auditEntry audit.Entry) error
-	GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error)
-	GetDiagnosticSessionHistory(ctx context.Context, actor identity.User, id uuid.UUID, after, limit int64) (DiagnosticSessionHistory, error)
-	RecordDiagnostic(ctx context.Context, record DiagnosticRecord) (diagnosis.Result, error)
-	UpsertDiagnosticOutcome(ctx context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome, auditEntry audit.Entry) (diagnosis.OutcomeFeedback, error)
-	GetDiagnosticOutcomeSummary(ctx context.Context, actor identity.User) (DiagnosticOutcomeSummary, error)
-	ValidateCitations(ctx context.Context, actor identity.User, deviceID uuid.UUID, citations []diagnosis.Citation) error
-
-	ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error)
-	ListWorkOrdersPage(ctx context.Context, actor identity.User, query WorkOrderListQuery) (WorkOrderList, error)
-	ConfirmDraft(ctx context.Context, command ConfirmDraftCommand) (workorder.WorkOrder, bool, error)
-	TransitionWorkOrder(ctx context.Context, command TransitionCommand) (workorder.WorkOrder, bool, error)
-	ListWorkOrderEvents(ctx context.Context, actor identity.User, id uuid.UUID, query WorkOrderEventQuery) (WorkOrderEventPage, error)
-	ListWorkOrderCollaborators(ctx context.Context, actor identity.User) ([]identity.User, error)
-	AssignWorkOrder(ctx context.Context, command AssignWorkOrderCommand) (workorder.WorkOrder, bool, error)
-	ListWorkOrderComments(ctx context.Context, actor identity.User, id uuid.UUID) ([]workorder.Comment, error)
-	CreateWorkOrderComment(ctx context.Context, command CreateWorkOrderCommentCommand) (workorder.Comment, bool, error)
-	GetWorkOrderRepairResult(ctx context.Context, actor identity.User, id uuid.UUID) (workorder.RepairResult, error)
-	SaveWorkOrderRepairResult(ctx context.Context, command SaveWorkOrderRepairResultCommand) (workorder.RepairResult, bool, error)
-
-	Readiness(ctx context.Context) map[string]string
+	IdentityStore
+	DeviceStore
+	DiagnosisStore
+	WorkOrderStore
+	ReadinessStore
 }

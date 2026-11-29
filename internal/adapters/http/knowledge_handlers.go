@@ -136,17 +136,16 @@ func (s *Server) createKnowledgeSource(w http.ResponseWriter, r *http.Request, p
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	const maxKnowledgeUpload = int64(100 << 20)
-	r.Body = http.MaxBytesReader(w, r.Body, maxKnowledgeUpload+(1<<20))
-	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "too large") {
-			writeProblem(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "知识原始文件超过 100 MiB 限制")
+	r.Body = http.MaxBytesReader(w, r.Body, s.knowledgeUploadMaxBytes+s.knowledgeManifestMaxBytes+multipartRequestOverheadBytes)
+	if err := r.ParseMultipartForm(s.knowledgeManifestMaxBytes); err != nil {
+		if isRequestBodyTooLarge(err) {
+			writePayloadTooLarge(w, r, "知识原始文件超过配置大小限制")
 		} else {
 			writeAppError(w, r, domain.ErrValidation)
 		}
 		return
 	}
-	manifest, err := parseKnowledgeManifest(r.FormValue("manifest"))
+	manifest, err := parseKnowledgeManifest(r.FormValue("manifest"), s.knowledgeManifestMaxBytes)
 	if err != nil {
 		writeAppError(w, r, err)
 		return
@@ -157,17 +156,13 @@ func (s *Server) createKnowledgeSource(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, maxKnowledgeUpload+1))
+	content, err := io.ReadAll(io.LimitReader(file, s.knowledgeUploadMaxBytes+1))
 	if err != nil {
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	if int64(len(content)) > maxKnowledgeUpload {
-		writeProblem(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "知识原始文件超过 100 MiB 限制")
-		return
-	}
-	if !allowedKnowledgeMediaType(manifest.FileMediaType) {
-		writeAppError(w, r, domain.ErrValidation)
+	if int64(len(content)) > s.knowledgeUploadMaxBytes {
+		writePayloadTooLarge(w, r, "知识原始文件超过配置大小限制")
 		return
 	}
 	command := knowledgeRegisterCommandFromManifest(actor, manifest, content, params.IdempotencyKey)

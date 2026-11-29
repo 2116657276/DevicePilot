@@ -53,7 +53,7 @@ describe("agent.result.v2", () => {
       contributions: [],
       safetyDecision: { decision: "handoff", reasonCodes: ["no_evidence"], policyVersion: "device-safety.v1" },
       usage: {
-        modelCalls: 1, toolCalls: 0, toolTurns: 0, deferredToolCalls: 0, cancellationReason: null,
+        modelCalls: 1, toolCalls: 0, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, cancellationReason: null,
         orchestrationVersion: "pi-single.v2", safetyPolicyVersion: "device-safety.v1", inputTokens: 1, outputTokens: 1,
         estimatedCostUsd: 0, durationMs: 1,
       },
@@ -100,6 +100,7 @@ describe("agent.result.v2", () => {
         modelCalls: 10,
         toolCalls: 0,
         toolTurns: 8,
+        cachedToolCalls: 0,
         deferredToolCalls: 64,
         cancellationReason: null,
         orchestrationVersion: "pi-single.v2",
@@ -138,7 +139,7 @@ describe("agent.result.v2", () => {
       contributions: [],
       safetyDecision: { decision: "handoff", reasonCodes: ["runtime_timeout"], policyVersion: "device-safety.v1" },
       usage: {
-        modelCalls: 2, toolCalls: 1, toolTurns: 1, deferredToolCalls: 7,
+        modelCalls: 2, toolCalls: 1, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 7,
         cancellationReason: "runtime_timeout", orchestrationVersion: "pi-single.v2",
         safetyPolicyVersion: "device-safety.v1", inputTokens: 10, outputTokens: 2,
         estimatedCostUsd: 0, durationMs: 25,
@@ -152,6 +153,7 @@ describe("agent.result.v2", () => {
     value.resultHash = canonicalResultHash(value);
     expect(AgentResultV2Schema.parse(value).usage).toEqual(expect.objectContaining({
       toolTurns: 1,
+      cachedToolCalls: 0,
       deferredToolCalls: 7,
       cancellationReason: "runtime_timeout",
       orchestrationVersion: "pi-single.v2",

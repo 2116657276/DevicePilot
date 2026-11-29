@@ -36,17 +36,16 @@ class BGEM3Embedder:
 
     def _load(self) -> object:
         if self._model is None:
+            if self.model_path is None:
+                raise RuntimeError("EMBEDDING_MODEL_PATH is required for local BGE-M3 loading")
             try:
                 from sentence_transformers import SentenceTransformer
             except ImportError as exc:  # pragma: no cover - depends on deployment image
                 raise RuntimeError("sentence-transformers is not installed") from exc
-            if self.model_path:
-                # A project-local model directory must never fall back to a network
-                # request during an acceptance run. Missing or partial files fail
-                # loudly at the embedding boundary and trigger the normal 503 path.
-                self._model = SentenceTransformer(self.model_path, local_files_only=True)
-            else:
-                self._model = SentenceTransformer(self.model)
+            # A project-local model directory must never fall back to a network
+            # request during an acceptance run. Missing or partial files fail
+            # loudly at the embedding boundary and trigger the normal 503 path.
+            self._model = SentenceTransformer(self.model_path, local_files_only=True)
         return self._model
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:

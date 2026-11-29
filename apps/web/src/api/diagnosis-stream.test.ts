@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, setUnauthorizedHandler } from "./client";
+import { setUnauthorizedHandler } from "./client";
 import { streamDiagnosis } from "./diagnosis-stream";
 
 const message = {

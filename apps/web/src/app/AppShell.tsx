@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { Button, Layout, Menu, Space, Tag, Typography } from "antd";
+import { Alert, Button, Layout, Menu, Space, Tag, Typography } from "antd";
 import { AuditOutlined, CustomerServiceOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ToolOutlined } from "@ant-design/icons";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { AuthState } from "../App";
 
 const { Header, Content, Sider } = Layout;
+const isFixtureDemo = import.meta.env.VITE_DEMO_MODE === "true";
 
 function roleLabel(role: AuthState["user"]["role"]) {
   return { admin: "管理员", support_agent: "客服", technician: "工程师", customer: "用户" }[role] ?? role;
@@ -62,7 +63,18 @@ export function AppShell({ auth, children, onLogout }: { auth: AuthState; childr
             <Button icon={<LogoutOutlined />} onClick={() => void logout()} loading={busy}>退出</Button>
           </Space>
         </Header>
-        <Content className="product-content">{children}</Content>
+        <Content className="product-content">
+          {isFixtureDemo && (
+            <Alert
+              className="fixture-demo-notice"
+              type="info"
+              showIcon
+              message="本机 Fixture 演示"
+              description="当前页面使用固定的受控旅程与已审核证据验证工作流；它不代表生产模型质量、完整设备覆盖范围或 SLA。"
+            />
+          )}
+          {children}
+        </Content>
       </Layout>
     </Layout>
   );

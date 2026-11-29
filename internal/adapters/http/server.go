@@ -14,15 +14,21 @@ import (
 )
 
 type Server struct {
-	app                   *application.Service
-	knowledge             *application.KnowledgeService
-	quality               *application.QualityReportService
-	logger                *slog.Logger
-	metrics               *serverMetrics
-	loginLimiter          *loginRateLimiter
-	registrationLimiter   *loginRateLimiter
-	diagnosticLimiter     *loginRateLimiter
-	diagnosticConcurrency *actorConcurrencyLimiter
+	app                       *application.Service
+	knowledge                 *application.KnowledgeService
+	attachments               *application.AttachmentService
+	tasks                     *application.TaskService
+	quality                   *application.QualityReportService
+	releaseProvenance         *application.CapabilityReleaseProvenanceService
+	logger                    *slog.Logger
+	metrics                   *serverMetrics
+	loginLimiter              *loginRateLimiter
+	registrationLimiter       *loginRateLimiter
+	diagnosticLimiter         *loginRateLimiter
+	diagnosticConcurrency     *actorConcurrencyLimiter
+	knowledgeUploadMaxBytes   int64
+	knowledgeManifestMaxBytes int64
+	attachmentMaxBytes        int64
 }
 
 type ServerOptions struct {
@@ -30,7 +36,13 @@ type ServerOptions struct {
 	RegistrationRateLimitPerMinute int
 	DiagnosticRateLimitPerMinute   int
 	DiagnosticConcurrencyPerActor  int
+	KnowledgeUploadMaxBytes        int64
+	KnowledgeManifestMaxBytes      int64
 	QualityReports                 *application.QualityReportService
+	CapabilityReleaseProvenance    *application.CapabilityReleaseProvenanceService
+	Attachments                    *application.AttachmentService
+	AttachmentMaxBytes             int64
+	Tasks                          *application.TaskService
 }
 
 func NewServer(app *application.Service, logger *slog.Logger, internalHandlers ...http.Handler) (http.Handler, error) {
@@ -51,9 +63,28 @@ func NewServerWithOptions(app *application.Service, knowledge *application.Knowl
 	if logger == nil {
 		logger = slog.Default()
 	}
-	server := &Server{app: app, knowledge: knowledge, quality: options.QualityReports, logger: logger, metrics: newServerMetrics(), loginLimiter: newLoginRateLimiter(options.LoginRateLimitPerMinute), registrationLimiter: newRateLimiter(options.RegistrationRateLimitPerMinute, 5), diagnosticLimiter: newRateLimiter(options.DiagnosticRateLimitPerMinute, 10), diagnosticConcurrency: newActorConcurrencyLimiter(options.DiagnosticConcurrencyPerActor)}
+	knowledgeUploadMaxBytes := options.KnowledgeUploadMaxBytes
+	if knowledgeUploadMaxBytes <= 0 {
+		knowledgeUploadMaxBytes = defaultKnowledgeUploadMaxBytes
+	}
+	knowledgeManifestMaxBytes := options.KnowledgeManifestMaxBytes
+	if knowledgeManifestMaxBytes <= 0 {
+		knowledgeManifestMaxBytes = defaultKnowledgeManifestMaxBytes
+	}
+	attachmentMaxBytes := options.AttachmentMaxBytes
+	if attachmentMaxBytes <= 0 {
+		attachmentMaxBytes = defaultAttachmentMaxBytes
+	}
+	metrics := newServerMetrics()
+	app.SetAgentRunObserver(metrics)
+	server := &Server{
+		app: app, knowledge: knowledge, attachments: options.Attachments, tasks: options.Tasks, quality: options.QualityReports, releaseProvenance: options.CapabilityReleaseProvenance, logger: logger, metrics: metrics,
+		loginLimiter: newLoginRateLimiter(options.LoginRateLimitPerMinute), registrationLimiter: newRateLimiter(options.RegistrationRateLimitPerMinute, 5),
+		diagnosticLimiter: newRateLimiter(options.DiagnosticRateLimitPerMinute, 10), diagnosticConcurrency: newActorConcurrencyLimiter(options.DiagnosticConcurrencyPerActor),
+		knowledgeUploadMaxBytes: knowledgeUploadMaxBytes, knowledgeManifestMaxBytes: knowledgeManifestMaxBytes, attachmentMaxBytes: attachmentMaxBytes,
+	}
 	router := chi.NewRouter()
-	router.Use(server.recoverMiddleware, server.requestMiddleware, server.metricsMiddleware)
+	router.Use(server.requestMiddleware, server.recoverMiddleware, server.metricsMiddleware)
 	generatedHandler := HandlerWithOptions(&contractServer{server: server}, ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: generatedParameterError})
 	if len(internalHandlers) == 1 && internalHandlers[0] != nil {
 		router.Handle("/internal/mcp", internalHandlers[0])
@@ -161,6 +192,39 @@ func (s *contractServer) GetQualityOverview(w http.ResponseWriter, r *http.Reque
 }
 func (s *contractServer) GetDiagnosticOutcomeSummary(w http.ResponseWriter, r *http.Request) {
 	s.server.getDiagnosticOutcomeSummary(w, r)
+}
+func (s *contractServer) GetWorkOrderRepairSummary(w http.ResponseWriter, r *http.Request) {
+	s.server.getWorkOrderRepairSummary(w, r)
+}
+func (s *contractServer) GetQualityReleaseProvenance(w http.ResponseWriter, r *http.Request) {
+	s.server.getQualityReleaseProvenance(w, r)
+}
+func (s *contractServer) ListDiagnosticSessionAttachments(w http.ResponseWriter, r *http.Request, sessionID SessionId, params ListDiagnosticSessionAttachmentsParams) {
+	s.server.listDiagnosticSessionAttachments(w, r, sessionID, params)
+}
+func (s *contractServer) UploadDiagnosticSessionAttachment(w http.ResponseWriter, r *http.Request, sessionID SessionId, params UploadDiagnosticSessionAttachmentParams) {
+	s.server.uploadDiagnosticSessionAttachment(w, r, sessionID, params)
+}
+func (s *contractServer) GetDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentID AttachmentId) {
+	s.server.getDiagnosticAttachment(w, r, attachmentID)
+}
+func (s *contractServer) DownloadDiagnosticAttachment(w http.ResponseWriter, r *http.Request, attachmentID AttachmentId) {
+	s.server.downloadDiagnosticAttachment(w, r, attachmentID)
+}
+func (s *contractServer) ListWorkOrderAttachments(w http.ResponseWriter, r *http.Request, workOrderID WorkOrderId, params ListWorkOrderAttachmentsParams) {
+	s.server.listWorkOrderAttachments(w, r, workOrderID, params)
+}
+func (s *contractServer) UploadWorkOrderAttachment(w http.ResponseWriter, r *http.Request, workOrderID WorkOrderId, params UploadWorkOrderAttachmentParams) {
+	s.server.uploadWorkOrderAttachment(w, r, workOrderID, params)
+}
+func (s *contractServer) ListAdminTasks(w http.ResponseWriter, r *http.Request, params ListAdminTasksParams) {
+	s.server.listAdminTasks(w, r, params)
+}
+func (s *contractServer) GetAdminTask(w http.ResponseWriter, r *http.Request, taskID TaskId) {
+	s.server.getAdminTask(w, r, taskID)
+}
+func (s *contractServer) RetryAdminTask(w http.ResponseWriter, r *http.Request, taskID TaskId, params RetryAdminTaskParams) {
+	s.server.retryAdminTask(w, r, taskID, params)
 }
 
 var _ ServerInterface = (*contractServer)(nil)

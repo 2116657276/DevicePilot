@@ -1,12 +1,12 @@
 # PostgreSQL 数据模型与事务边界
 
-## 当前迁移状态（仓库 schema 为 0001—0016）
+## 当前迁移状态（仓库 schema 为 0001—0018）
 
-当前仓库包含 `0001`—`0016` 和 River migration。数据库实例是否已经应用到 `0016` 必须用迁移状态命令确认，不能从历史评测或文档反推。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。
+当前仓库包含 `0001`—`0018` 和 River migration。数据库实例是否已经应用到 `0018` 必须用迁移状态命令确认，不能从历史评测或文档反推。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。剩余 P2/P3 批次只增加基于既有表的管理员读模型和查询排序，不新增迁移。
 
-`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；历史约束可兼容旧 `team` 记录，但当前在线运行时只有单 Agent。`0016_diagnostic_outcomes.sql` 新增用户结果反馈表。它只保存消息、结果哈希、有限 capability/evidence 状态和三态结果，不成为知识事实。
+`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；`0016_diagnostic_outcomes.sql` 新增用户结果反馈表；`0017_pi_run_cache_observability.sql` 增加单次运行缓存命中观测；`0018_diagnostic_attachments.sql` 新增受控文本附件元数据和诊断消息关联表。它们只保存有限状态、哈希、关联和审计，不成为知识事实。
 
-PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存原始资料和未来附件；`tsvector`、pgvector、chunk 和 embedding 是可重建派生数据，但历史引用必须保留当时的 revision/chunk 标识。MySQL、Qdrant 永久排除；Redis 不在默认数据或任务平面。
+PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存原始资料和诊断附件；`tsvector`、pgvector、chunk 和 embedding 是可重建派生数据，但历史引用必须保留当时的 revision/chunk 标识。MySQL、Qdrant 永久排除；Redis 不在默认数据或任务平面。
 
 数据库通过 goose 追加迁移，生产环境不自动迁移。Go Application 是业务写入者，Python 不连接 PostgreSQL；领域层不依赖 pgx、MinIO、River 或具体 Agent 框架。所有时间以 UTC 存储。
 
@@ -20,15 +20,16 @@ PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存�
 | 文档派生 | `document_chunks`、`document_embeddings` | 无新增 | Go Worker | revision、chunk 哈希、模型维度一致 |
 | 诊断 | `diagnostic_sessions`、`diagnostic_messages`、`agent_runs`、`tool_executions`、`retrieval_citations` | 无（R5.1 已落地） | Go Application | run、工具、引用与消息关联 |
 | 结果反馈 | `diagnostic_outcomes` | 无 | Go Application | 每条诊断消息仅一条当前反馈；只能由消息所属 actor 更正 |
-| 工单 | `work_orders`、`work_order_events`、`work_order_assignments`、`work_order_comments`、`work_order_repairs` | `attachments`（R10 需要时） | Go Workorder | 状态机、对象 ACL、协作写入和事件不可绕过 |
+| 维修结果聚合 | `work_order_repairs` + `work_orders` | 无 | Go Application 只读聚合 | 只返回状态/数量/部件使用计数，不返回维修正文或操作者 |
+| 工单/诊断附件 | `diagnostic_attachments`（批次 A） | 无 | Go Attachment | 原始字节在 MinIO；元数据、状态、哈希和关联对象在 PostgreSQL；对象 ACL 不可绕过 |
 | 审批/审计 | `audit_logs`、`idempotency_records` | 不新增通用 `approvals` | Go Application | 草稿 token 一次消费，幂等键绑定请求哈希 |
-| 异步任务 | River 自有表 | 无新增 | Go Worker | 事务内唯一投递、可重试、可对账 |
+| 异步任务 | River 自有表 | 批次 B 查询/重试，不直接修改队列表 | Go Worker/Task Ops | 事务内唯一投递、可重试、低敏查询、可对账 |
 
 ## R5.1 三张运行记录表
 
 ### `agent_runs`（已实现）
 
-字段：`id uuid primary key`、`session_id`、`device_id`、`actor_id`、`provider`、`model`、`schema_version`、`input_hash`、`result_hash`、`status`、`handoff_reason`、`error_class`、`started_at`、`finished_at`、`created_at`。`session_id`、`device_id` 和 `actor_id` 使用外键校验；`status` 只能是 `running`、`succeeded`、`failed`、`safe_degraded`、`handed_off`。不保存 prompt、响应正文、token、附件正文或思维过程。
+字段：`id uuid primary key`、`session_id`、`device_id`、`actor_id`、`provider`、`model`、`schema_version`、`input_hash`、`result_hash`、`status`、`handoff_reason`、`error_class`、`runtime`、`route`、`model_calls`、`tool_calls`、`tool_turns`、`cached_tool_calls`、`deferred_tool_calls`、Token/成本摘要、`started_at`、`finished_at`、`created_at`。`session_id`、`device_id` 和 `actor_id` 使用外键校验；`status` 只能是 `running`、`succeeded`、`failed`、`safe_degraded`、`handed_off`。对于 Pi，实际调用与单次运行内缓存命中之和不能超过工具 turn；只持久化缓存命中数，不保存缓存键或内容。不保存 prompt、响应正文、token、附件正文或思维过程。
 
 ### `tool_executions`（已实现）
 
@@ -51,7 +52,7 @@ PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存�
 | `devices` | `id`、`owner_id`、`brand`、`model`、`serial_number`、购买日期、备注、创建时间 | owner 过滤；序列号组合唯一 |
 | `diagnostic_sessions` | `id`、`device_id`、`owner_id`、`status`、`created_at`、`updated_at` | owner 必须能访问 device；状态受领域规则限制 |
 | `diagnostic_messages` | `id`、`session_id`、`actor_id`、`content`、`result_json`、`result_hash`、`idempotency_key`、`created_at` | actor+action+key 幂等；内容按保留策略处理 |
-| `agent_runs` | `session_id`、`device_id`、`actor_id`、`runtime`、`route`、`model_calls`、`tool_calls`、`tool_turns`、Token/成本、`result_hash`、状态与时间 | 当前 Pi route 为 `single`；字段只记录有界摘要，不保存 prompt/正文/思维过程 |
+| `agent_runs` | `session_id`、`device_id`、`actor_id`、`runtime`、`route`、`model_calls`、`tool_calls`、`tool_turns`、`cached_tool_calls`、Token/成本、`result_hash`、状态与时间 | 当前 Pi route 为 `single`；字段只记录有界摘要，不保存 prompt/正文/缓存键或思维过程 |
 | `diagnostic_outcomes` | `diagnostic_message_id`、`actor_id`、`result_hash`、manifest/capability/证据状态、`outcome`、时间 | 每条消息唯一；所有权校验后 upsert；聚合索引只使用低基数状态 |
 | `work_orders` | `id`、`number`、`device_id`、`owner_id`、`status`、`description`、`priority`、草稿哈希、确认 token hash、有效期/消费时间 | 编号唯一；状态/优先级 CHECK；token 不保存原文 |
 | `work_order_events` | `sequence`、`work_order_id`、`type`、`actor_id`、前后状态、`data`、`created_at` | sequence 是事件补偿游标；只追加 |
@@ -119,7 +120,7 @@ product_models
 - 会话 token 只保留 hash；过期清理必须不破坏审计关联。
 - 已撤销 revision、chunk 和 embedding 默认保留，以便历史引用和对账；删除需要独立 retention 配置和审计。
 - MinIO 孤儿对象按 source/revision/hash、创建时间和数据库登记状态清理；清理前必须确认无 revision 关联。
-- 用户附件未来默认短期保留，删除前记录审计；未经许可的原始资料不进入公开报告。
+- 诊断附件默认短期保留，删除或撤销前记录审计；未经许可的原始资料不进入公开报告。附件首版仅支持受控文本配置/日志，不自动进入知识库或 Agent 上下文。
 
 ## 必须自动化验证
 
@@ -131,3 +132,4 @@ product_models
 6. 撤销 revision 后不能生成新 citation；历史诊断仍能展示脱敏引用摘要。
 7. 空库执行迁移、回滚和再次迁移结果一致；R5.1 迁移必须通过事务回滚、引用外键、撤销 revision 和幂等重放测试。
 8. 结果反馈必须校验消息所有权与结果哈希；重复写入更新同一行，管理员聚合不泄露 actor 或正文。
+9. 附件必须校验关联会话/工单的对象 ACL、大小、媒体类型、内容 SHA-256 和 River 任务状态；重复上传/重试不得生成第二条业务事实。

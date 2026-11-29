@@ -279,7 +279,7 @@ describe("runtime HTTP boundary", () => {
       run: async (context) => {
         expect(context.budget.reserveToolTurn()).toBe(true);
         expect(context.budget.commitToolCall()).toBe(true);
-        context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, deferredToolCalls: 3, inputTokens: 7, outputTokens: 2 });
+        context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 3, inputTokens: 7, outputTokens: 2 });
         started();
         await new Promise<void>(() => undefined);
         throw new Error("unreachable");
@@ -304,7 +304,7 @@ describe("runtime HTTP boundary", () => {
     expect(await response.json()).toEqual(expect.objectContaining({
       route: "handoff",
       usage: expect.objectContaining({
-        modelCalls: 2, toolCalls: 1, toolTurns: 1, deferredToolCalls: 3, inputTokens: 7, outputTokens: 2,
+        modelCalls: 2, toolCalls: 1, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 3, inputTokens: 7, outputTokens: 2,
         cancellationReason: "runtime_timeout",
       }),
     }));

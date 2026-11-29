@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isLoopbackHost } from "./security.js";
+
 export interface RuntimeConfig {
   provider: "deepseek" | "fixture";
   host: string;
@@ -29,9 +31,12 @@ export function loadConfig(environment: Record<string, string | undefined> = pro
   if (parsed.AGENT_PROVIDER === "deepseek" && parsed.DEEPSEEK_API_KEY.length === 0) {
     throw new Error("DEEPSEEK_API_KEY is required for the DeepSeek Pi provider");
   }
+  if (!isLoopbackHost(parsed.AGENT_RUNTIME_HOST)) {
+    throw new Error("AGENT_RUNTIME_HOST must be a loopback address");
+  }
   const endpoint = new URL(parsed.MCP_ENDPOINT);
-  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-    throw new Error("MCP endpoint must be an HTTP URL without credentials, query or fragment");
+  if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !isLoopbackHost(endpoint.hostname)) {
+    throw new Error("MCP endpoint must be a loopback HTTP URL without credentials, query or fragment");
   }
   return {
     provider: parsed.AGENT_PROVIDER,

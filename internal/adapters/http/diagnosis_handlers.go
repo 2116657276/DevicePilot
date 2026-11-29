@@ -121,10 +121,6 @@ func (s *Server) sendDiagnosticMessage(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &request) {
 		return
 	}
-	if len(request.AttachmentIDs) > 0 {
-		writeAppError(w, r, domain.ErrValidation)
-		return
-	}
 	sessionID, err := uuid.Parse(chi.URLParam(r, "sessionId"))
 	if err != nil {
 		writeAppError(w, r, domain.ErrValidation)
@@ -140,7 +136,16 @@ func (s *Server) sendDiagnosticMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.diagnosticConcurrency.Release(actor.ID)
-	value, err := s.app.SendDiagnosticMessage(r.Context(), application.SendDiagnosticMessageCommand{Actor: actor, SessionID: sessionID, Content: request.Content, IdempotencyKey: r.Header.Get("Idempotency-Key"), SessionToken: bearerToken(r)})
+	attachmentIDs := make([]uuid.UUID, 0, len(request.AttachmentIDs))
+	for _, rawID := range request.AttachmentIDs {
+		attachmentID, parseErr := uuid.Parse(strings.TrimSpace(rawID))
+		if parseErr != nil {
+			writeAppError(w, r, domain.ErrValidation)
+			return
+		}
+		attachmentIDs = append(attachmentIDs, attachmentID)
+	}
+	value, err := s.app.SendDiagnosticMessage(r.Context(), application.SendDiagnosticMessageCommand{Actor: actor, SessionID: sessionID, Content: request.Content, AttachmentIDs: attachmentIDs, IdempotencyKey: r.Header.Get("Idempotency-Key"), SessionToken: bearerToken(r)})
 	if err != nil {
 		writeAppError(w, r, err)
 		return

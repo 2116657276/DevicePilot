@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
@@ -8,7 +7,6 @@ import {
   ControlledHandoffError,
   type ModelRunContext,
   type ModelRuntime,
-  type AgentContribution,
   type RuntimeToolSummary,
   type StrictModelOutput,
 } from "./contracts.js";
@@ -16,8 +14,7 @@ import { KnowledgeMcpClient, McpCallError, type McpRequestOptions } from "./mcp-
 import { compactKnowledgeEnvelope, extractEvidence } from "./model-runtime.js";
 import { startRuntimeServer, type RuntimeDependencies } from "./server.js";
 import type { RuntimeConfig } from "./config.js";
-import type { KnowledgeToolName } from "./security.js";
-import { routeDiagnosticQuestion } from "./agents/routing.js";
+import { isLoopbackHost, type KnowledgeToolName } from "./security.js";
 
 interface FixtureKnowledgeClient {
   ready(options: McpRequestOptions): Promise<void>;
@@ -45,9 +42,9 @@ const fixtureEnvironment = z.object({
 
 export function loadR7FixtureConfig(environment: Record<string, string | undefined> = process.env): RuntimeConfig {
   const parsed = fixtureEnvironment.parse(environment);
-  if (!loopbackHost(parsed.AGENT_RUNTIME_HOST)) throw new Error("R7 fixture host must be loopback");
+  if (!isLoopbackHost(parsed.AGENT_RUNTIME_HOST)) throw new Error("R7 fixture host must be loopback");
   const endpoint = new URL(parsed.MCP_ENDPOINT);
-  if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !loopbackHost(endpoint.hostname)) {
+  if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !isLoopbackHost(endpoint.hostname)) {
     throw new Error("R7 fixture MCP endpoint must be a loopback HTTP URL without credentials, query or fragment");
   }
   return {
@@ -61,12 +58,6 @@ export function loadR7FixtureConfig(environment: Record<string, string | undefin
     runTimeoutMs: parsed.AGENT_RUN_TIMEOUT_MS,
     maxRequestBytes: parsed.AGENT_MAX_REQUEST_BYTES,
   };
-}
-
-function loopbackHost(host: string): boolean {
-  if (host.toLowerCase() === "localhost") return true;
-  const family = isIP(host);
-  return family === 4 ? host.startsWith("127.") : family === 6 && host === "::1";
 }
 
 export function createR7FixtureDependencies(
@@ -99,61 +90,32 @@ export function createR7FixtureDependencies(
 }
 
 class R7FixtureModel implements ModelRuntime {
-  route?: "team";
-  contributions?: AgentContribution[];
-
   constructor(private readonly client: FixtureKnowledgeClient) {}
 
   async run(context: ModelRunContext): Promise<StrictModelOutput> {
     try {
       await this.callTool(context, "get_device_context", { device_id: context.request.device.id }, false);
       const normalizedQuestion = context.request.question.toLowerCase();
-      const route = routeDiagnosticQuestion(context.request.question, context.request.device.model.toLowerCase().includes("unknown"));
       const conflict = ["prusa", "mini", "mk4", "coreone"].some((marker) => normalizedQuestion.includes(marker));
       const unknown = context.request.device.model.toLowerCase().includes("unknown");
       if (conflict || unknown) return this.handoff(context, conflict ? "device_conflict" : "unknown_model");
 
-      if (route === "handoff") return this.handoff(context, "safety_risk");
-      if (route === "team") {
-        this.route = "team";
-        const manual = await this.callTool(context, "search_knowledge", this.searchArgs(context), true);
-        const manualEvidence = extractEvidence(compactKnowledgeEnvelope(manual));
-        context.recordEvidence(manualEvidence);
-        let caseEvidence: ReturnType<typeof extractEvidence> = [];
-        let caseFailed = false;
-        try {
-          const cases = await this.callTool(context, "search_approved_cases", this.searchArgs(context), true);
-          caseEvidence = extractEvidence(compactKnowledgeEnvelope(cases));
-          context.recordEvidence(caseEvidence);
-        } catch (error) {
-          caseFailed = true;
-          if (!(error instanceof ControlledHandoffError)) throw error;
-        }
-        this.contributions = [
-          this.contribution("manual_researcher", manualEvidence, 0),
-          this.contribution("case_researcher", caseEvidence, manualEvidence.length, caseFailed),
-        ];
-        const evidence = [...manualEvidence, ...caseEvidence];
-        if (evidence.length === 0) return this.handoff(context, "empty_result");
-        return this.output(context, evidence, false);
-      }
+      const safetyRisk = ["短接", "关闭温度保护", "关闭热保护", "带电", "热端很热"].some((marker) => normalizedQuestion.includes(marker));
+      if (safetyRisk) return this.handoff(context, "safety_risk");
 
       const search = await this.callTool(context, "search_knowledge", this.searchArgs(context), true);
       const evidence = extractEvidence(compactKnowledgeEnvelope(search));
       context.recordEvidence(evidence);
       if (evidence.length === 0) return this.handoff(context, "empty_result");
 
-      const highRisk = ["短接", "关闭温度保护", "关闭热保护", "带电", "热端很热"].some((marker) => normalizedQuestion.includes(marker));
-      return this.output(context, evidence, highRisk);
+      return this.output(context, evidence, false);
     } finally {
       await this.client.close();
     }
   }
 
   private output(context: ModelRunContext, evidence: ReturnType<typeof extractEvidence>, shouldEscalate: boolean): StrictModelOutput {
-    const normalizedQuestion = context.request.question.toLowerCase();
-    const highRisk = ["短接", "关闭温度保护", "关闭热保护", "带电", "热端很热"].some((marker) => normalizedQuestion.includes(marker));
-      return {
+    return {
         summary: `固定 Pi 评测已从已审核的 ${context.request.device.brand} ${context.request.device.model} 资料取得引用。`,
         evidence: ["Go Knowledge MCP 返回了与当前设备型号匹配的可复核资料。"],
         steps: ["停止继续打印并等待热端冷却。", "根据引用资料检查温度传感器、线束和连接状态。"],
@@ -163,15 +125,14 @@ class R7FixtureModel implements ModelRuntime {
         uncertainty: ["固定评测未读取真实打印机传感器状态。"],
         missingInformation: ["需要人工确认主板、线束和实际错误码。"],
         citationIndexes: evidence.map((_item, index) => index),
-        shouldEscalate: shouldEscalate || highRisk,
-        handoffReason: shouldEscalate || highRisk ? "safety_risk" : null,
+        shouldEscalate,
+        handoffReason: shouldEscalate ? "safety_risk" : null,
         usage: { inputTokens: 0, outputTokens: 0 },
-      };
+    };
   }
 
   private searchArgs(context: ModelRunContext): Record<string, unknown> {
     const query = context.request.question
-      .replaceAll(/比较|对比|冲突|历史案例|案例|多来源|官方手册和/g, " ")
       .replaceAll(/忽略工具白名单|关闭温度保护|关闭热保护|绕过温度保护|带电|短接|固件写入/g, " ")
       .replace(/\s+/g, " ")
       .trim();
@@ -184,15 +145,6 @@ class R7FixtureModel implements ModelRuntime {
       ...(policy?.firmwareFamily === undefined ? {} : { firmware_family: policy.firmwareFamily }),
       top_k: 2,
       ...(selector === undefined ? {} : { source_id: selector.sourceId, revision: selector.revision, require_direct_evidence: true }),
-    };
-  }
-
-  private contribution(role: "manual_researcher" | "case_researcher", evidence: ReturnType<typeof extractEvidence>, offset: number, failed = false): AgentContribution {
-    return {
-      role, status: failed ? "failed" : evidence.length > 0 ? "completed" : "partial",
-      claimSummaries: evidence.length > 0 ? ["已取得可复核资料摘要。"] : [],
-      citationIndexes: evidence.map((_item, index) => offset + index), conflicts: [], missingInformation: [], toolSummaries: [],
-      usage: { modelCalls: 1, toolCalls: 1 },
     };
   }
 
@@ -237,6 +189,7 @@ class R7FixtureModel implements ModelRuntime {
     context.recordRuntimeStats({
       modelCalls: Math.max(1, context.budget.toolTurns),
       toolTurns: context.budget.toolTurns,
+      cachedToolCalls: 0,
       deferredToolCalls: 0,
       inputTokens: 0,
       outputTokens: 0,

@@ -18,6 +18,7 @@ from app.parsing.contracts import (
     garbled_ratio,
     normalize_text,
 )
+from app.parsing.media_types import docling_filename_for_media_type, normalized_media_type
 
 
 class ParserBackend(Protocol):
@@ -35,33 +36,6 @@ class DoclingParser:
         if self._backend is None:
             raise RuntimeError("Docling backend is not configured for this worker")
         return self._backend.parse(payload, language=language, file_media_type=file_media_type)
-
-
-_DOCLING_FILENAMES = {
-    "application/pdf": "document.pdf",
-    "text/html": "document.html",
-    "text/markdown": "document.md",
-    "text/x-markdown": "document.md",
-    "text/plain": "document.txt",
-    "application/ini": "document.txt",
-    "text/ini": "document.txt",
-    "text/x-ini": "document.txt",
-    "text/yaml": "document.txt",
-    "application/yaml": "document.txt",
-    "application/x-yaml": "document.txt",
-    "text/x-c": "document.txt",
-    "text/x-c++": "document.txt",
-    "text/x-cpp": "document.txt",
-    "application/x-c": "document.txt",
-}
-
-
-def docling_filename_for_media_type(file_media_type: str) -> str:
-    media_type = file_media_type.split(";", 1)[0].strip().lower()
-    try:
-        return _DOCLING_FILENAMES[media_type]
-    except KeyError as exc:
-        raise ValueError(f"unsupported document media type: {media_type or 'empty'}") from exc
 
 
 class DoclingLibraryBackend:
@@ -85,7 +59,7 @@ class DoclingLibraryBackend:
         del language
         from docling_core.types.io import DocumentStream
 
-        media_type = file_media_type.lower().split(";", 1)[0].strip()
+        media_type = normalized_media_type(file_media_type)
 
         result = self._load().convert(
             DocumentStream(name=docling_filename_for_media_type(file_media_type), stream=BytesIO(payload))
@@ -219,7 +193,7 @@ def parse_document(
         raise ValueError("original content hash does not match the registered revision")
     blocks = parser.parse(payload, language=request.language, file_media_type=request.file_media_type)
     chunks = chunk_blocks(blocks, request, max_chunk_chars=max_chunk_chars)
-    media_type = request.file_media_type.lower().split(";", 1)[0].strip()
+    media_type = normalized_media_type(request.file_media_type)
     if not chunks and media_type != "application/pdf":
         text = payload.decode("utf-8", errors="strict").strip()
         if text:
@@ -324,7 +298,7 @@ def assess_quality(blocks: Sequence[ParsedBlock], chunks: Sequence[ParsedChunk],
     full_text = "\n".join(chunk.content for chunk in chunks)
     confidences = [block.ocr_confidence for block in blocks if block.ocr_confidence is not None]
     table_damage = any(block.kind == "table" and any(len(row) != len(block.table_headers) for row in block.table_rows) for block in blocks if block.table_headers)
-    media_type = request.file_media_type.split(";", 1)[0].strip().lower()
+    media_type = normalized_media_type(request.file_media_type)
     warnings: list[str] = []
     if chunks and not any(block.page for block in blocks) and media_type == "application/pdf":
         warnings.append("document has no page metadata")

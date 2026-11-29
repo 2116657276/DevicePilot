@@ -186,7 +186,7 @@ type RegisteredKnowledge struct {
 }
 
 func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterKnowledgeSourceCommand) (RegisteredKnowledge, error) {
-	if !canManageKnowledge(command.Actor) || len(command.Content) == 0 || strings.TrimSpace(command.DocumentType) == "" || strings.TrimSpace(command.Language) == "" {
+	if !canManageKnowledge(command.Actor) || len(command.Content) == 0 || strings.TrimSpace(command.DocumentType) == "" || strings.TrimSpace(command.Language) == "" || !knowledge.IsSupportedFileMediaType(command.ContentType) {
 		return RegisteredKnowledge{}, domain.ErrValidation
 	}
 	if command.ReviewStatus == knowledge.ReviewApproved && (command.ReviewerID == nil || *command.ReviewerID != command.Actor.ID) {
@@ -529,11 +529,7 @@ func isKnowledgeAdmin(actor identity.User) bool {
 }
 
 func contentType(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "application/octet-stream"
-	}
-	return value
+	return strings.ToLower(strings.TrimSpace(value))
 }
 
 func objectSegment(value string) string {

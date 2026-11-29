@@ -20,13 +20,16 @@ import (
 )
 
 const (
-	defaultBaseURL = "http://127.0.0.1:18080"
-	defaultDataset = "eval/demo/r6-2-demo-v1.json"
+	defaultBaseURL               = "http://127.0.0.1:18080"
+	defaultDataset               = "eval/demo/r6-2-demo-v1.json"
+	currentDemoFixtureVersion    = "fixture-demo-v1"
+	historicalDemoFixtureVersion = "r6-2-demo-v1"
 )
 
 type dataset struct {
 	DatasetVersion string     `json:"dataset_version"`
 	Product        product    `json:"product"`
+	AgentBackend   string     `json:"agent_backend"`
 	Cases          []demoCase `json:"cases"`
 }
 
@@ -159,7 +162,7 @@ type report struct {
 
 func main() {
 	baseURL := flag.String("base-url", valueOr("R6_DEMO_API_BASE_URL", defaultBaseURL), "Go API base URL")
-	datasetPath := flag.String("dataset", defaultDataset, "fixed R6.2 demo dataset")
+	datasetPath := flag.String("dataset", defaultDataset, "fixed controlled demo dataset")
 	runID := flag.String("run-id", "", "report run ID")
 	outputRoot := flag.String("output", "", "report directory")
 	flag.Parse()
@@ -182,8 +185,8 @@ func run(rawBaseURL, datasetPath, requestedRunID, requestedOutput string) error 
 	if err := json.Unmarshal(data, &fixed); err != nil {
 		return fmt.Errorf("decode demo dataset: %w", err)
 	}
-	if fixed.DatasetVersion != "r6-2-demo-v1" || len(fixed.Cases) != 3 || fixed.Product.Brand == "" || fixed.Product.Model == "" {
-		return errors.New("R6.2 demo dataset is not the fixed three-case fixture")
+	if !validDemoFixture(fixed) {
+		return errors.New("demo dataset is not a registered three-case Fixture")
 	}
 	runID := strings.TrimSpace(requestedRunID)
 	if runID == "" {
@@ -239,6 +242,28 @@ func run(rawBaseURL, datasetPath, requestedRunID, requestedOutput string) error 
 	}
 	fmt.Printf("r6-demo-eval: passed; report=%s cases=%d\n", outputDir, len(caseReports))
 	return nil
+}
+
+func validDemoFixture(value dataset) bool {
+	if (value.DatasetVersion != historicalDemoFixtureVersion && value.DatasetVersion != currentDemoFixtureVersion) || strings.TrimSpace(value.AgentBackend) != "fixture" || len(value.Cases) != 3 || strings.TrimSpace(value.Product.Brand) == "" || strings.TrimSpace(value.Product.Model) == "" {
+		return false
+	}
+	expected := map[string]struct {
+		handoff bool
+		confirm bool
+	}{
+		"normal_evidence":     {handoff: false, confirm: false},
+		"no_result_handoff":   {handoff: true, confirm: false},
+		"safety_risk_handoff": {handoff: true, confirm: false},
+	}
+	for _, demo := range value.Cases {
+		want, ok := expected[demo.Category]
+		if !ok || strings.TrimSpace(demo.CaseID) == "" || strings.TrimSpace(demo.Question) == "" || demo.ExpectedHandoff != want.handoff || demo.ConfirmWorkOrder != want.confirm {
+			return false
+		}
+		delete(expected, demo.Category)
+	}
+	return len(expected) == 0
 }
 
 func (c *apiClient) register(ctx context.Context, email, password string) error {

@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Service) ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error) {
-	return s.store.ListWorkOrders(ctx, actor)
+	return s.workOrderStore.ListWorkOrders(ctx, actor)
 }
 
 func (s *Service) ListWorkOrdersPage(ctx context.Context, actor identity.User, query WorkOrderListQuery) (WorkOrderList, error) {
@@ -20,7 +20,7 @@ func (s *Service) ListWorkOrdersPage(ctx context.Context, actor identity.User, q
 	if err != nil {
 		return WorkOrderList{}, err
 	}
-	return s.store.ListWorkOrdersPage(ctx, actor, query)
+	return s.workOrderStore.ListWorkOrdersPage(ctx, actor, query)
 }
 
 type ConfirmWorkOrderCommand struct {
@@ -42,7 +42,7 @@ func (s *Service) ConfirmWorkOrder(ctx context.Context, command ConfirmWorkOrder
 		TokenHash   string    `json:"tokenHash"`
 	}{command.WorkOrderID, command.DraftHash, hashValue(command.ConfirmationToken)})
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "work_order", command.WorkOrderID, "confirm", now)
-	value, replay, err := s.store.ConfirmDraft(ctx, ConfirmDraftCommand{Actor: command.Actor, WorkOrderID: command.WorkOrderID, DraftHash: command.DraftHash, ConfirmationToken: command.ConfirmationToken, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
+	value, replay, err := s.workOrderStore.ConfirmDraft(ctx, ConfirmDraftCommand{Actor: command.Actor, WorkOrderID: command.WorkOrderID, DraftHash: command.DraftHash, ConfirmationToken: command.ConfirmationToken, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
 	if err != nil {
 		return workorder.WorkOrder{}, err
 	}
@@ -63,7 +63,7 @@ func (s *Service) TransitionWorkOrder(ctx context.Context, command TransitionCom
 		Note        string           `json:"note"`
 	}{command.WorkOrderID, command.ToStatus, command.Note})
 	command.Audit = newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "work_order", command.WorkOrderID, "transition", now)
-	value, _, err := s.store.TransitionWorkOrder(ctx, command)
+	value, _, err := s.workOrderStore.TransitionWorkOrder(ctx, command)
 	return value, err
 }
 
@@ -74,7 +74,7 @@ func (s *Service) ListWorkOrderEvents(ctx context.Context, actor identity.User, 
 	if query.Limit == 0 {
 		query.Limit = DefaultWorkOrderEventLimit
 	}
-	return s.store.ListWorkOrderEvents(ctx, actor, id, query)
+	return s.workOrderStore.ListWorkOrderEvents(ctx, actor, id, query)
 }
 
 type AssignWorkOrderRequest struct {
@@ -85,7 +85,7 @@ type AssignWorkOrderRequest struct {
 }
 
 func (s *Service) ListWorkOrderCollaborators(ctx context.Context, actor identity.User) ([]identity.User, error) {
-	return s.store.ListWorkOrderCollaborators(ctx, actor)
+	return s.workOrderStore.ListWorkOrderCollaborators(ctx, actor)
 }
 
 func (s *Service) AssignWorkOrder(ctx context.Context, command AssignWorkOrderRequest) (workorder.WorkOrder, error) {
@@ -98,7 +98,7 @@ func (s *Service) AssignWorkOrder(ctx context.Context, command AssignWorkOrderRe
 		TechnicianID uuid.UUID `json:"technicianId"`
 	}{command.WorkOrderID, command.TechnicianID})
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "work_order", command.WorkOrderID, "assign_technician", now)
-	value, _, err := s.store.AssignWorkOrder(ctx, AssignWorkOrderCommand{Actor: command.Actor, WorkOrderID: command.WorkOrderID, TechnicianID: command.TechnicianID, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
+	value, _, err := s.workOrderStore.AssignWorkOrder(ctx, AssignWorkOrderCommand{Actor: command.Actor, WorkOrderID: command.WorkOrderID, TechnicianID: command.TechnicianID, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
 	return value, err
 }
 
@@ -114,7 +114,7 @@ func (s *Service) ListWorkOrderComments(ctx context.Context, actor identity.User
 	if id == uuid.Nil {
 		return nil, domain.ErrValidation
 	}
-	return s.store.ListWorkOrderComments(ctx, actor, id)
+	return s.workOrderStore.ListWorkOrderComments(ctx, actor, id)
 }
 
 func (s *Service) AddWorkOrderComment(ctx context.Context, command AddWorkOrderCommentCommand) (workorder.Comment, error) {
@@ -132,7 +132,7 @@ func (s *Service) AddWorkOrderComment(ctx context.Context, command AddWorkOrderC
 		BodyHash    string    `json:"bodyHash"`
 	}{command.WorkOrderID, string(command.Visibility), hashValue(comment.Body)})
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "work_order", command.WorkOrderID, "add_comment", now)
-	value, _, err := s.store.CreateWorkOrderComment(ctx, CreateWorkOrderCommentCommand{Actor: command.Actor, Comment: comment, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
+	value, _, err := s.workOrderStore.CreateWorkOrderComment(ctx, CreateWorkOrderCommentCommand{Actor: command.Actor, Comment: comment, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
 	return value, err
 }
 
@@ -150,7 +150,7 @@ func (s *Service) GetWorkOrderRepairResult(ctx context.Context, actor identity.U
 	if id == uuid.Nil {
 		return workorder.RepairResult{}, domain.ErrValidation
 	}
-	return s.store.GetWorkOrderRepairResult(ctx, actor, id)
+	return s.workOrderStore.GetWorkOrderRepairResult(ctx, actor, id)
 }
 
 func (s *Service) SaveWorkOrderRepairResult(ctx context.Context, command SaveRepairResultCommand) (workorder.RepairResult, error) {
@@ -170,6 +170,13 @@ func (s *Service) SaveWorkOrderRepairResult(ctx context.Context, command SaveRep
 		PartsUsed    string    `json:"partsUsed"`
 	}{result.WorkOrderID, result.ActualFault, result.Resolution, result.Verification, result.PartsUsed})
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "work_order", command.WorkOrderID, "save_repair_result", now)
-	value, _, err := s.store.SaveWorkOrderRepairResult(ctx, SaveWorkOrderRepairResultCommand{Actor: command.Actor, Result: result, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
+	value, _, err := s.workOrderStore.SaveWorkOrderRepairResult(ctx, SaveWorkOrderRepairResultCommand{Actor: command.Actor, Result: result, IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Now: now, Audit: entry})
 	return value, err
+}
+
+func (s *Service) GetWorkOrderRepairSummary(ctx context.Context, actor identity.User) (WorkOrderRepairSummary, error) {
+	if actor.Role != identity.RoleAdmin {
+		return WorkOrderRepairSummary{}, domain.ErrForbidden
+	}
+	return s.workOrderStore.GetWorkOrderRepairSummary(ctx, actor)
 }

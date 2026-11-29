@@ -78,4 +78,23 @@ func TestListWorkOrdersPageKeepsSummaryAcrossCursorPages(t *testing.T) {
 	}
 }
 
+func TestListWorkOrdersPageSupportsPrioritySortWithStableCursor(t *testing.T) {
+	store := NewStore()
+	now := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
+	support := identity.User{ID: uuid.New(), Role: identity.RoleSupportAgent}
+	owner := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
+	low := workorder.WorkOrder{ID: uuid.New(), OwnerID: owner.ID, Status: workorder.StatusSubmitted, Priority: workorder.PriorityLow, CreatedAt: now, UpdatedAt: now}
+	urgent := workorder.WorkOrder{ID: uuid.New(), OwnerID: owner.ID, Status: workorder.StatusSubmitted, Priority: workorder.PriorityUrgent, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)}
+	store.workOrders[low.ID] = low
+	store.workOrders[urgent.ID] = urgent
+	page, err := store.ListWorkOrdersPage(context.Background(), support, application.WorkOrderListQuery{Sort: application.WorkOrderSortPriority, Limit: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != urgent.ID || page.NextCursor == nil || page.NextCursor.PriorityRank != 4 {
+		t.Fatalf("priority page = %#v, %v", page, err)
+	}
+	next, err := store.ListWorkOrdersPage(context.Background(), support, application.WorkOrderListQuery{Sort: application.WorkOrderSortPriority, After: page.NextCursor, Limit: 1})
+	if err != nil || len(next.Items) != 1 || next.Items[0].ID != low.ID || next.NextCursor != nil {
+		t.Fatalf("priority next page = %#v, %v", next, err)
+	}
+}
+
 func ptrUUID(value uuid.UUID) *uuid.UUID { return &value }

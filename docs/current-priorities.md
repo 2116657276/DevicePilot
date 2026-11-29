@@ -1,34 +1,29 @@
 # 当前工作优先级
 
-本文是短期执行队列，不重复已完成阶段的设计细节。完整阶段计划见 [当前开发计划](development-plan.md)，完成事实见 [进度审计](progress-audit.md)。
+完整阶段、进入/退出条件和验证命令见 [当前开发计划](development-plan.md)。本页记录最近完成的优先级批次与当前明确边界；当前没有排队中的业务批次。
 
-## P0：前端诊断主旅程
+## 已完成：P1 批次 A——受控诊断附件
 
-优先让首次体验者完整走通“选择已有设备或明确创建 → 发起诊断 → 补答缺失字段 → 理解范围/证据/下一步 → 提交三态反馈”。重点是 loading、empty、error、retry、已保存反馈、boundary handoff 和窄屏/键盘可达性；不变更 capability、资料、Go 业务决策或数据库结构。
+支持小型文本配置与日志上传，并关联诊断会话或工单。Go 负责权限、媒体类型、大小、哈希、状态和审计；MinIO 保存原始字节；River 执行有限校验。附件不会自动进入 Agent、知识库或外部 Provider。
 
-退出条件是主旅程不存在不可恢复的空白/失败状态，并有少量覆盖高价值交互的前端测试。
+退出条件：正常上传、幂等、越权、无效类型、超限、对象缺失、失败重试和前端多状态均有自动化测试。
 
-## P1：简历级可复现证据
+## 已完成：P1 批次 B——异步任务运营
 
-补一条 Voron 标杆的 mock browser flow，以及报告 → 质量 API → 管理员页的契约回归。展示控制面 P50/P95、工具数、Token 和成本时，必须连同 dataset、published release、运行环境和“Fixture 非 SLA”边界一起展示。依赖审计和 bundle 只在有明确回归验证时处理。
+复用 River 为管理员提供附件校验与知识处理任务的低敏状态查询、失败原因和受控重试。任务页面不能显示附件正文、用户问题、Prompt 或模型响应，也不能直接修改队列事实。
 
-## P2：观察性产品反馈
+退出条件：管理员可安全重试失败任务；非法、越权、重复和不可重试操作返回稳定 Problem；Worker 重启和重复投递不产生重复业务副作用。
 
-完善管理员对 `resolved`、`still_investigating`、`needs_handoff` 聚合的阅读体验和小样本提示。反馈只能形成人工 review 候选，不能自动写入知识库、评测集、manifest、来源 registry 或发布包；继续保持无 capability/user/message 等高基数 Prometheus 标签。
+## 已完成的 P2/P3 业务批次
 
-## 明确不做的事项
+- `GET /v1/quality/release-provenance` 提供 release、manifest、评测和 evidence 哈希的管理员只读追溯视图；资料正文、评测问题和审核凭据不出接口。
+- 诊断反馈增加复核候选聚合，维修结果增加管理员低敏摘要；两类结果都不会自动写回知识库、评测集或能力清单。
+- 工单队列支持服务端 `sort=priority` 稳定游标、未分派提醒、工程师个人待办和详情处理时间线；继续使用 PostgreSQL 事件表和 SSE/轮询补偿。
 
-- 不为清零 47 条 `coverage_gap` 而无目标扩资料；每个新增切片必须走独立发布流程。
-- 不上线 Team、GraphRAG、Redis、Qdrant、真实设备控制或自动维修；Team 的条件见 [ADR 0011](adr/0011-capability-aware-evidence-first-agentic-rag.md)。
-- 不把 Fixture、历史报告、少量真实调用或用户观察数据包装成生产准确率、SLA 或维修成功率。
+当前没有待执行的 P2/P3 业务批次；后续新增能力需先更新本页、开发计划和对应 ADR，再进入契约与测试门禁。
 
-## 每轮最低验证
+## 本轮不做
 
-前端改动先跑对应 Vitest/typecheck/build；跨契约或报告改动再跑：
-
-```bash
-make portfolio-quality
-make check-openapi
-make release-scan
-make check
-```
+- Docker/Compose、Redis、Kafka、RabbitMQ、Elasticsearch、Qdrant、WebSocket；
+- 图片分析、附件自动外发、自动知识写回、真实设备控制和自动维修；
+- 为清零 coverage gap 而无目标扩充资料。

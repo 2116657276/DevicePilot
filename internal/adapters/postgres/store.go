@@ -26,8 +26,9 @@ import (
 )
 
 type Store struct {
-	Pool                  *pgxpool.Pool
-	knowledgeTaskInserter KnowledgeTaskInserter
+	Pool                   *pgxpool.Pool
+	knowledgeTaskInserter  KnowledgeTaskInserter
+	attachmentTaskInserter AttachmentTaskInserter
 }
 
 // KnowledgeTaskInserter is implemented by the River adapter. It deliberately
@@ -35,6 +36,10 @@ type Store struct {
 // need to know the concrete database transaction type.
 type KnowledgeTaskInserter interface {
 	EnqueueKnowledgeRevisionParseTx(context.Context, pgx.Tx, application.ParseRevisionArgs) (application.EnqueuedTask, error)
+}
+
+type AttachmentTaskInserter interface {
+	EnqueueAttachmentProcessTx(context.Context, pgx.Tx, application.ProcessAttachmentArgs) (application.EnqueuedTask, error)
 }
 
 func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*Store, error) {
@@ -61,6 +66,15 @@ func (s *Store) WithKnowledgeTaskInserter(inserter KnowledgeTaskInserter) *Store
 	}
 	clone := *s
 	clone.knowledgeTaskInserter = inserter
+	return &clone
+}
+
+func (s *Store) WithAttachmentTaskInserter(inserter AttachmentTaskInserter) *Store {
+	if s == nil {
+		return nil
+	}
+	clone := *s
+	clone.attachmentTaskInserter = inserter
 	return &clone
 }
 
@@ -250,5 +264,13 @@ func fromPGTime(value pgtype.Timestamptz) time.Time {
 	return value.Time.UTC()
 }
 
-// Compile-time assertion keeps the PostgreSQL adapter aligned with the application boundary.
-var _ application.Store = (*Store)(nil)
+// Compile-time assertions keep the PostgreSQL adapter aligned with each
+// application port rather than only a monolithic aggregate interface.
+var (
+	_ application.IdentityStore  = (*Store)(nil)
+	_ application.DeviceStore    = (*Store)(nil)
+	_ application.DiagnosisStore = (*Store)(nil)
+	_ application.WorkOrderStore = (*Store)(nil)
+	_ application.ReadinessStore = (*Store)(nil)
+	_ application.Store          = (*Store)(nil)
+)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -50,7 +51,7 @@ type HTTPRunnerOptions struct {
 func NewPiHTTPRunner(options HTTPRunnerOptions) (*HTTPRunner, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(options.BaseURL), "/")
 	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Scheme != "http" || parsed.Host == "" || (parsed.Path != "" && parsed.Path != "/") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || !isLoopbackHost(parsed.Hostname()) {
 		return nil, fmt.Errorf("%w: invalid AI service URL", domain.ErrValidation)
 	}
 	if strings.TrimSpace(options.SharedSecret) == "" {
@@ -59,6 +60,14 @@ func NewPiHTTPRunner(options HTTPRunnerOptions) (*HTTPRunner, error) {
 	if options.Client == nil {
 		options.Client = &http.Client{}
 	}
+	// The request carries the internal shared secret and opaque session token.
+	// Never follow a redirect, even if the first hop is loopback: a local
+	// process could otherwise redirect those credentials to another origin.
+	client := *options.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	options.Client = &client
 	if options.Timeout <= 0 {
 		options.Timeout = defaultAgentTimeout
 	}
@@ -80,6 +89,14 @@ func NewPiHTTPRunner(options HTTPRunnerOptions) (*HTTPRunner, error) {
 		model = "unknown"
 	}
 	return &HTTPRunner{endpoint: baseURL + agentRunPath, sharedSecret: options.SharedSecret, provider: provider, model: model, client: options.Client, timeout: options.Timeout, maxResponseBytes: options.MaxResponseBytes}, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunRequest) (application.AgentResult, error) {
@@ -105,12 +122,12 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 		Question: request.Question,
 		Context: agentConversationWire{
 			Turn:                    request.Context.Turn,
-			ConfirmedFacts:          append([]string(nil), request.Context.ConfirmedFacts...),
+			ConfirmedFacts:          nonNilStrings(request.Context.ConfirmedFacts),
 			ConfirmedIntent:         request.Context.ConfirmedIntent,
 			ConfirmedFirmwareFamily: request.Context.ConfirmedFirmwareFamily,
 			CapabilityID:            request.Context.CapabilityID,
 			CapabilityStatus:        string(request.Context.CapabilityStatus),
-			OutstandingQuestions:    append([]string(nil), request.Context.OutstandingQuestions...),
+			OutstandingQuestions:    nonNilStrings(request.Context.OutstandingQuestions),
 		},
 		EvidencePolicy:      evidencePolicyWire(request.Evidence),
 		ToolRegistryVersion: AgentToolRegistryVersion,
@@ -166,6 +183,10 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 		}
 	}
 	return value, nil
+}
+
+func nonNilStrings(values []string) []string {
+	return append([]string{}, values...)
 }
 
 func (r *HTTPRunner) RuntimeMetadata() (runtime, schemaVersion, orchestrationVersion string) {

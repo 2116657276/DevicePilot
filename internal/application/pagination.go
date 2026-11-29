@@ -32,9 +32,19 @@ type DeviceList struct {
 }
 
 type WorkOrderCursor struct {
-	CreatedAt time.Time
-	ID        uuid.UUID
+	Sort         WorkOrderSort
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	PriorityRank int
+	ID           uuid.UUID
 }
+
+type WorkOrderSort string
+
+const (
+	WorkOrderSortRecent   WorkOrderSort = "recent"
+	WorkOrderSortPriority WorkOrderSort = "priority"
+)
 
 type WorkOrderQueue string
 
@@ -50,6 +60,7 @@ type WorkOrderListQuery struct {
 	Queue      WorkOrderQueue
 	Status     workorder.Status
 	Priority   workorder.Priority
+	Sort       WorkOrderSort
 	AssigneeID *uuid.UUID
 }
 
@@ -78,6 +89,22 @@ func NormalizeWorkOrderListQuery(actor identity.User, query WorkOrderListQuery) 
 	query.Limit = limit
 	if query.Queue == "" {
 		query.Queue = WorkOrderQueueAll
+	}
+	if query.Sort == "" {
+		query.Sort = WorkOrderSortRecent
+	}
+	switch query.Sort {
+	case WorkOrderSortRecent, WorkOrderSortPriority:
+	default:
+		return WorkOrderListQuery{}, domain.ErrValidation
+	}
+	if query.After != nil {
+		if query.After.Sort == "" {
+			query.After.Sort = query.Sort
+		}
+		if query.After.Sort != query.Sort {
+			return WorkOrderListQuery{}, domain.ErrValidation
+		}
 	}
 	switch query.Queue {
 	case WorkOrderQueueAll:

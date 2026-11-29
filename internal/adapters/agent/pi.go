@@ -21,7 +21,7 @@ type piAgentResultWire struct {
 	SessionID      uuid.UUID               `json:"sessionId"`
 	Route          string                  `json:"route"`
 	Diagnostic     piDiagnosticWire        `json:"diagnostic"`
-	Contributions  []piContributionWire    `json:"contributions"`
+	Contributions  []json.RawMessage       `json:"contributions"`
 	SafetyDecision piSafetyDecisionWire    `json:"safetyDecision"`
 	Usage          piUsageWire             `json:"usage"`
 	ToolSummaries  []diagnosis.ToolSummary `json:"toolSummaries"`
@@ -71,6 +71,7 @@ type piUsageWire struct {
 	ModelCalls           int     `json:"modelCalls"`
 	ToolCalls            int     `json:"toolCalls"`
 	ToolTurns            int     `json:"toolTurns"`
+	CachedToolCalls      int     `json:"cachedToolCalls"`
 	DeferredToolCalls    int     `json:"deferredToolCalls"`
 	CancellationReason   *string `json:"cancellationReason"`
 	OrchestrationVersion string  `json:"orchestrationVersion"`
@@ -79,22 +80,6 @@ type piUsageWire struct {
 	OutputTokens         int     `json:"outputTokens"`
 	EstimatedCostUSD     float64 `json:"estimatedCostUsd"`
 	DurationMS           int     `json:"durationMs"`
-}
-
-type piContributionWire struct {
-	Role               string                  `json:"role"`
-	Status             string                  `json:"status"`
-	ClaimSummaries     []string                `json:"claimSummaries"`
-	CitationIndexes    []int                   `json:"citationIndexes"`
-	Conflicts          []string                `json:"conflicts"`
-	MissingInformation []string                `json:"missingInformation"`
-	ToolSummaries      []diagnosis.ToolSummary `json:"toolSummaries"`
-	Usage              piContributionUsageWire `json:"usage"`
-}
-
-type piContributionUsageWire struct {
-	ModelCalls int `json:"modelCalls"`
-	ToolCalls  int `json:"toolCalls"`
 }
 
 func decodePiAgentResult(body []byte, request application.AgentRunRequest) (application.AgentResult, error) {
@@ -136,10 +121,10 @@ func decodePiAgentResult(body []byte, request application.AgentRunRequest) (appl
 	if (wire.SchemaVersion != "agent.result.v2" && wire.SchemaVersion != "agent.result.v3") || wire.AgentRunID != request.RunID || wire.SessionID != request.Session.ID {
 		return application.AgentResult{}, fmt.Errorf("%w: pi agent result correlation mismatch", domain.ErrConflict)
 	}
-	if !validPiRoute(wire.Route) || !validPiSafetyDecision(wire.SafetyDecision.Decision) || wire.SafetyDecision.PolicyVersion != "device-safety.v1" || wire.Usage.SafetyPolicyVersion != "device-safety.v1" || (wire.Route == "team" && wire.Usage.OrchestrationVersion != "pi-routed.v1") || (wire.Route != "team" && wire.Usage.OrchestrationVersion != "pi-single.v2") {
+	if !validPiRoute(wire.Route) || !validPiSafetyDecision(wire.SafetyDecision.Decision) || wire.SafetyDecision.PolicyVersion != "device-safety.v1" || wire.Usage.SafetyPolicyVersion != "device-safety.v1" || wire.Usage.OrchestrationVersion != "pi-single.v2" {
 		return application.AgentResult{}, fmt.Errorf("%w: invalid pi orchestration metadata", domain.ErrConflict)
 	}
-	if wire.Usage.ModelCalls < 0 || wire.Usage.ModelCalls > 10 || wire.Usage.ToolCalls < 0 || wire.Usage.ToolCalls > 10 || wire.Usage.ToolTurns < 0 || wire.Usage.ToolTurns > 10 || (wire.Route != "team" && wire.Usage.ToolTurns > 8) || wire.Usage.DeferredToolCalls < 0 || wire.Usage.DeferredToolCalls > 64 || wire.Usage.InputTokens < 0 || wire.Usage.OutputTokens < 0 || wire.Usage.EstimatedCostUSD < 0 || wire.Usage.DurationMS < 0 || (wire.Route != "team" && (wire.Usage.ToolCalls > wire.Usage.ToolTurns || wire.Usage.ToolTurns > wire.Usage.ModelCalls)) {
+	if wire.Usage.ModelCalls < 0 || wire.Usage.ModelCalls > 10 || wire.Usage.ToolCalls < 0 || wire.Usage.ToolCalls > 10 || wire.Usage.ToolTurns < 0 || wire.Usage.ToolTurns > 8 || wire.Usage.CachedToolCalls < 0 || wire.Usage.CachedToolCalls > 8 || wire.Usage.DeferredToolCalls < 0 || wire.Usage.DeferredToolCalls > 64 || wire.Usage.InputTokens < 0 || wire.Usage.OutputTokens < 0 || wire.Usage.EstimatedCostUSD < 0 || wire.Usage.DurationMS < 0 || wire.Usage.ToolCalls+wire.Usage.CachedToolCalls > wire.Usage.ToolTurns || wire.Usage.ToolTurns > wire.Usage.ModelCalls {
 		return application.AgentResult{}, fmt.Errorf("%w: invalid pi usage metadata", domain.ErrConflict)
 	}
 	cancellationReason := ""
@@ -156,18 +141,7 @@ func decodePiAgentResult(body []byte, request application.AgentRunRequest) (appl
 			return application.AgentResult{}, fmt.Errorf("%w: invalid pi handoff reason", domain.ErrConflict)
 		}
 	}
-	if wire.Route == "team" {
-		if len(wire.Contributions) == 0 || len(wire.Contributions) > 2 {
-			return application.AgentResult{}, fmt.Errorf("%w: pi team contributions must contain one or two fixed specialists", domain.ErrConflict)
-		}
-		seenRoles := map[string]bool{}
-		for _, contribution := range wire.Contributions {
-			if (contribution.Role != "manual_researcher" && contribution.Role != "case_researcher") || seenRoles[contribution.Role] || (contribution.Status != "completed" && contribution.Status != "partial" && contribution.Status != "failed") || contribution.Usage.ModelCalls < 0 || contribution.Usage.ModelCalls > 3 || contribution.Usage.ToolCalls < 0 || contribution.Usage.ToolCalls > 5 {
-				return application.AgentResult{}, fmt.Errorf("%w: invalid pi specialist contribution", domain.ErrConflict)
-			}
-			seenRoles[contribution.Role] = true
-		}
-	} else if len(wire.Contributions) != 0 {
+	if len(wire.Contributions) != 0 {
 		return application.AgentResult{}, fmt.Errorf("%w: pi single-runtime contributions must be empty", domain.ErrConflict)
 	}
 	if wire.Route == "handoff" {
@@ -220,7 +194,7 @@ func decodePiAgentResult(body []byte, request application.AgentRunRequest) (appl
 	return application.AgentResult{
 		Result: value, SchemaVersion: wire.SchemaVersion, Runtime: "pi", Route: wire.Route,
 		ModelCalls: wire.Usage.ModelCalls, ToolCalls: wire.Usage.ToolCalls, InputTokens: wire.Usage.InputTokens,
-		ToolTurns: wire.Usage.ToolTurns, DeferredToolCalls: wire.Usage.DeferredToolCalls, CancellationReason: cancellationReason,
+		ToolTurns: wire.Usage.ToolTurns, CachedToolCalls: wire.Usage.CachedToolCalls, DeferredToolCalls: wire.Usage.DeferredToolCalls, CancellationReason: cancellationReason,
 		OutputTokens: wire.Usage.OutputTokens, EstimatedCostUSD: wire.Usage.EstimatedCostUSD,
 		OrchestrationVersion: wire.Usage.OrchestrationVersion, SafetyPolicyVersion: wire.Usage.SafetyPolicyVersion,
 	}, nil
@@ -311,7 +285,7 @@ func validatePiResultRequiredFields(raw map[string]json.RawMessage) error {
 		return err
 	}
 	if err := requirePiFields(usage, "usage", []string{
-		"modelCalls", "toolCalls", "toolTurns", "deferredToolCalls", "cancellationReason", "orchestrationVersion",
+		"modelCalls", "toolCalls", "toolTurns", "cachedToolCalls", "deferredToolCalls", "cancellationReason", "orchestrationVersion",
 		"safetyPolicyVersion", "inputTokens", "outputTokens", "estimatedCostUsd", "durationMs",
 	}, map[string]bool{"cancellationReason": true}); err != nil {
 		return err
@@ -391,7 +365,7 @@ func containsString(values []string, expected string) bool {
 }
 
 func validPiRoute(value string) bool {
-	return value == "single" || value == "team" || value == "handoff"
+	return value == "single" || value == "handoff"
 }
 
 func validPiSafetyDecision(value string) bool {

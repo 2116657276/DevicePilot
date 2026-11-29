@@ -32,7 +32,7 @@ func (s *Service) Register(ctx context.Context, command RegisterCommand) (identi
 		return identity.User{}, fmt.Errorf("hash password: %w", err)
 	}
 	entry := newAudit(s.ids.New(), "", user.ID, user.Role, "user", user.ID, "register", now)
-	if err := s.store.CreateUser(ctx, user, passwordHash, entry); err != nil {
+	if err := s.identityStore.CreateUser(ctx, user, passwordHash, entry); err != nil {
 		return identity.User{}, err
 	}
 	return user, nil
@@ -54,7 +54,7 @@ func (s *Service) Login(ctx context.Context, command LoginCommand) (LoginResult,
 	if err != nil || command.Password == "" {
 		return LoginResult{}, domain.ErrUnauthorized
 	}
-	user, encoded, err := s.store.FindUserByEmail(ctx, email)
+	user, encoded, err := s.identityStore.FindUserByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return LoginResult{}, domain.ErrUnauthorized
@@ -73,7 +73,7 @@ func (s *Service) Login(ctx context.Context, command LoginCommand) (LoginResult,
 	}
 	now := s.clock.Now().UTC()
 	expiresAt := now.Add(s.sessionTTL)
-	if err := s.store.CreateSession(ctx, SessionRecord{ID: s.ids.New(), UserID: user.ID, TokenHash: digest, CreatedAt: now, ExpiresAt: expiresAt}); err != nil {
+	if err := s.identityStore.CreateSession(ctx, SessionRecord{ID: s.ids.New(), UserID: user.ID, TokenHash: digest, CreatedAt: now, ExpiresAt: expiresAt}); err != nil {
 		return LoginResult{}, err
 	}
 	return LoginResult{User: user, SessionToken: plain, SessionExpiresAt: expiresAt}, nil
@@ -84,7 +84,7 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (identity.U
 		return identity.User{}, domain.ErrUnauthorized
 	}
 	digest := sha256.Sum256([]byte(rawToken))
-	session, user, err := s.store.FindSession(ctx, digest[:])
+	session, user, err := s.identityStore.FindSession(ctx, digest[:])
 	if err != nil {
 		return identity.User{}, domain.ErrUnauthorized
 	}
@@ -101,5 +101,5 @@ func (s *Service) Logout(ctx context.Context, actor identity.User, rawToken stri
 	digest := sha256.Sum256([]byte(rawToken))
 	now := s.clock.Now().UTC()
 	entry := newAudit(s.ids.New(), "", actor.ID, actor.Role, "session", actor.ID, "logout", now)
-	return s.store.RevokeSession(ctx, actor, digest[:], entry)
+	return s.identityStore.RevokeSession(ctx, actor, digest[:], entry)
 }

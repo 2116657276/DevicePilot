@@ -12,31 +12,52 @@ export type DiagnosticResult = components["schemas"]["DiagnosticResult"];
 export type DiagnosticOutcome = components["schemas"]["DiagnosticOutcome"];
 export type DiagnosticOutcomeFeedback = components["schemas"]["DiagnosticOutcomeFeedback"];
 export type DiagnosticOutcomeSummary = components["schemas"]["DiagnosticOutcomeSummary"];
+export type DiagnosticAttachment = components["schemas"]["DiagnosticAttachment"];
+export type DiagnosticAttachmentList = components["schemas"]["DiagnosticAttachmentList"];
+export type DiagnosticAttachmentDownload = components["schemas"]["DiagnosticAttachmentDownload"];
+export type AdminTask = components["schemas"]["AdminTask"];
+export type AdminTaskList = components["schemas"]["AdminTaskList"];
 export type Citation = components["schemas"]["Citation"];
 export type WorkOrderDraft = components["schemas"]["WorkOrderDraft"];
 export type WorkOrder = components["schemas"]["WorkOrder"];
 export type WorkOrderList = components["schemas"]["WorkOrderList"];
 export type WorkOrderQueueSummary = components["schemas"]["WorkOrderQueueSummary"];
 export type WorkOrderQueue = components["parameters"]["WorkOrderQueue"];
+export type WorkOrderSort = components["parameters"]["WorkOrderSort"];
 export type WorkOrderEvent = components["schemas"]["WorkOrderEvent"];
 export type WorkOrderEventPage = components["schemas"]["WorkOrderEventPage"];
 export type WorkOrderCollaborator = components["schemas"]["WorkOrderCollaborator"];
 export type WorkOrderComment = components["schemas"]["WorkOrderComment"];
 export type WorkOrderRepairResult = components["schemas"]["WorkOrderRepairResult"];
+export type WorkOrderRepairSummary = components["schemas"]["WorkOrderRepairSummary"];
 export type KnowledgeSource = components["schemas"]["KnowledgeSource"];
 export type KnowledgeSourceList = components["schemas"]["KnowledgeSourceList"];
 export type KnowledgeRevision = components["schemas"]["KnowledgeRevision"];
 export type KnowledgeSourceManifest = components["schemas"]["KnowledgeSourceManifest"];
 export type QualityOverview = components["schemas"]["QualityOverview"];
+export type CapabilityReleaseOverview = components["schemas"]["CapabilityReleaseOverview"];
 export type Problem = components["schemas"]["Problem"];
 
 export type WorkOrderListOptions = {
   queue?: WorkOrderQueue;
   status?: WorkOrder["status"];
   priority?: WorkOrder["priority"];
+  sort?: components["parameters"]["WorkOrderSort"];
   assigneeId?: string;
   cursor?: string;
   pageSize?: number;
+};
+
+export type AttachmentListOptions = {
+  cursor?: string;
+  pageSize?: number;
+};
+
+export type AdminTaskListOptions = {
+  kind?: AdminTask["kind"];
+  state?: AdminTask["state"];
+  pageSize?: number;
+  beforeId?: number;
 };
 
 type CreateDeviceRequest = components["schemas"]["CreateDeviceRequest"];
@@ -90,7 +111,7 @@ function urlFor(path: string): string {
   return `${baseURL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-function idempotencyKey(): string {
+export function newIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
@@ -207,16 +228,36 @@ export const api = {
     const query = afterSequence && afterSequence > 0 ? `?afterSequence=${afterSequence}` : "";
     return request<DiagnosticSessionHistory>(`/v1/diagnostic-sessions/${sessionId}${query}`, {}, token);
   },
-  sendDiagnosticMessage(token: string, sessionId: string, content: string, key = idempotencyKey()) {
+  sendDiagnosticMessage(token: string, sessionId: string, content: string, attachmentIds: string[] = [], key = newIdempotencyKey()) {
     return request<DiagnosticResult>(
       `/v1/diagnostic-sessions/${sessionId}/messages`,
       {
         method: "POST",
         headers: { "Idempotency-Key": key },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) }),
       },
       token,
     );
+  },
+  listDiagnosticSessionAttachments(token: string, sessionId: string, options: AttachmentListOptions = {}) {
+    const params = new URLSearchParams({ pageSize: String(options.pageSize ?? 20) });
+    if (options.cursor) params.set("cursor", options.cursor);
+    return request<DiagnosticAttachmentList>(`/v1/diagnostic-sessions/${encodeURIComponent(sessionId)}/attachments?${params.toString()}`, {}, token);
+  },
+  uploadDiagnosticSessionAttachment(token: string, sessionId: string, file: File, key = newIdempotencyKey()) {
+    const body = new FormData();
+    body.set("file", file);
+    return request<DiagnosticAttachment>(
+      `/v1/diagnostic-sessions/${encodeURIComponent(sessionId)}/attachments`,
+      { method: "POST", headers: { "Idempotency-Key": key }, body },
+      token,
+    );
+  },
+  getDiagnosticAttachment(token: string, attachmentId: string) {
+    return request<DiagnosticAttachment>(`/v1/diagnostic-attachments/${encodeURIComponent(attachmentId)}`, {}, token);
+  },
+  downloadDiagnosticAttachment(token: string, attachmentId: string) {
+    return request<DiagnosticAttachmentDownload>(`/v1/diagnostic-attachments/${encodeURIComponent(attachmentId)}/download`, {}, token);
   },
   submitDiagnosticOutcome(token: string, messageId: string, outcome: DiagnosticOutcome) {
     return request<DiagnosticOutcomeFeedback>(
@@ -231,13 +272,14 @@ export const api = {
     if (options.queue && options.queue !== "all") params.set("queue", options.queue);
     if (options.status) params.set("status", options.status);
     if (options.priority) params.set("priority", options.priority);
+    if (options.sort) params.set("sort", options.sort);
     if (options.assigneeId) params.set("assigneeId", options.assigneeId);
     return request<WorkOrderList>(`/v1/work-orders?${params.toString()}`, {}, token);
   },
   listWorkOrderCollaborators(token: string) {
     return request<{ items: WorkOrderCollaborator[] }>("/v1/work-order-collaborators", {}, token);
   },
-  assignWorkOrderTechnician(token: string, workOrderId: string, technicianId: string, key = idempotencyKey()) {
+  assignWorkOrderTechnician(token: string, workOrderId: string, technicianId: string, key = newIdempotencyKey()) {
     return request<WorkOrder>(
       `/v1/work-orders/${workOrderId}/assignment`,
       { method: "PUT", headers: { "Idempotency-Key": key }, body: JSON.stringify({ technicianId }) },
@@ -247,7 +289,7 @@ export const api = {
   listWorkOrderComments(token: string, workOrderId: string) {
     return request<WorkOrderComment[]>(`/v1/work-orders/${workOrderId}/comments`, {}, token);
   },
-  createWorkOrderComment(token: string, workOrderId: string, visibility: "customer" | "internal", body: string, key = idempotencyKey()) {
+  createWorkOrderComment(token: string, workOrderId: string, visibility: "customer" | "internal", body: string, key = newIdempotencyKey()) {
     return request<WorkOrderComment>(
       `/v1/work-orders/${workOrderId}/comments`,
       { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ visibility, body }) },
@@ -261,7 +303,7 @@ export const api = {
     token: string,
     workOrderId: string,
     body: { actualFault: string; resolution: string; verification: string; partsUsed?: string },
-    key = idempotencyKey(),
+    key = newIdempotencyKey(),
   ) {
     return request<WorkOrderRepairResult>(
       `/v1/work-orders/${workOrderId}/repair-result`,
@@ -269,7 +311,7 @@ export const api = {
       token,
     );
   },
-  confirmWorkOrder(token: string, draft: WorkOrderDraft, confirmationToken: string, key = idempotencyKey()) {
+  confirmWorkOrder(token: string, draft: WorkOrderDraft, confirmationToken: string, key = newIdempotencyKey()) {
     return request<WorkOrder>(
       `/v1/work-orders/${draft.draftId}/confirm`,
       {
@@ -285,7 +327,21 @@ export const api = {
     if (afterSequence > 0) params.set("afterSequence", String(afterSequence));
     return request<WorkOrderEventPage>(`/v1/work-orders/${workOrderId}/events?${params.toString()}`, {}, token);
   },
-  transitionWorkOrder(token: string, workOrderId: string, toStatus: WorkOrder["status"], note = "", key = idempotencyKey()) {
+  listWorkOrderAttachments(token: string, workOrderId: string, options: AttachmentListOptions = {}) {
+    const params = new URLSearchParams({ pageSize: String(options.pageSize ?? 20) });
+    if (options.cursor) params.set("cursor", options.cursor);
+    return request<DiagnosticAttachmentList>(`/v1/work-orders/${encodeURIComponent(workOrderId)}/attachments?${params.toString()}`, {}, token);
+  },
+  uploadWorkOrderAttachment(token: string, workOrderId: string, file: File, key = newIdempotencyKey()) {
+    const body = new FormData();
+    body.set("file", file);
+    return request<DiagnosticAttachment>(
+      `/v1/work-orders/${encodeURIComponent(workOrderId)}/attachments`,
+      { method: "POST", headers: { "Idempotency-Key": key }, body },
+      token,
+    );
+  },
+  transitionWorkOrder(token: string, workOrderId: string, toStatus: WorkOrder["status"], note = "", key = newIdempotencyKey()) {
     return request<WorkOrder>(
       `/v1/work-orders/${workOrderId}/transition`,
       {
@@ -302,6 +358,12 @@ export const api = {
   getDiagnosticOutcomeSummary(token: string) {
     return request<DiagnosticOutcomeSummary>("/v1/quality/diagnostic-outcomes", {}, token);
   },
+  getWorkOrderRepairSummary(token: string) {
+    return request<WorkOrderRepairSummary>("/v1/quality/repair-results", {}, token);
+  },
+  getQualityReleaseProvenance(token: string) {
+    return request<CapabilityReleaseOverview>("/v1/quality/release-provenance", {}, token);
+  },
   listKnowledgeSources(token: string, options: { reviewStatus?: KnowledgeSource["reviewStatus"]; cursor?: string; pageSize?: number } = {}) {
     const query = new URLSearchParams({ pageSize: String(options.pageSize ?? 20) });
     if (options.reviewStatus) query.set("reviewStatus", options.reviewStatus);
@@ -311,7 +373,7 @@ export const api = {
   getKnowledgeSource(token: string, sourceId: string) {
     return request<KnowledgeSource>(`/v1/knowledge/sources/${encodeURIComponent(sourceId)}`, {}, token);
   },
-  createKnowledgeSource(token: string, manifest: KnowledgeSourceManifest, file: File, key = idempotencyKey()) {
+  createKnowledgeSource(token: string, manifest: KnowledgeSourceManifest, file: File, key = newIdempotencyKey()) {
     const body = new FormData();
     body.set("manifest", JSON.stringify(manifest));
     body.set("file", file);
@@ -321,16 +383,33 @@ export const api = {
       token,
     );
   },
-  retryKnowledgeRevision(token: string, revisionId: string, key = idempotencyKey()) {
+  retryKnowledgeRevision(token: string, revisionId: string, key = newIdempotencyKey()) {
     return request<KnowledgeRevision>(
       `/v1/knowledge/revisions/${encodeURIComponent(revisionId)}/retry`,
       { method: "POST", headers: { "Idempotency-Key": key } },
       token,
     );
   },
-  revokeKnowledgeRevision(token: string, revisionId: string, key = idempotencyKey()) {
+  revokeKnowledgeRevision(token: string, revisionId: string, key = newIdempotencyKey()) {
     return request<KnowledgeRevision>(
       `/v1/knowledge/revisions/${encodeURIComponent(revisionId)}/revoke`,
+      { method: "POST", headers: { "Idempotency-Key": key } },
+      token,
+    );
+  },
+  listAdminTasks(token: string, options: AdminTaskListOptions = {}) {
+    const params = new URLSearchParams({ pageSize: String(options.pageSize ?? 20) });
+    if (options.kind) params.set("kind", options.kind);
+    if (options.state) params.set("state", options.state);
+    if (typeof options.beforeId === "number") params.set("beforeId", String(options.beforeId));
+    return request<AdminTaskList>(`/v1/admin/tasks?${params.toString()}`, {}, token);
+  },
+  getAdminTask(token: string, taskId: number) {
+    return request<AdminTask>(`/v1/admin/tasks/${taskId}`, {}, token);
+  },
+  retryAdminTask(token: string, taskId: number, key = newIdempotencyKey()) {
+    return request<AdminTask>(
+      `/v1/admin/tasks/${taskId}/retry`,
       { method: "POST", headers: { "Idempotency-Key": key } },
       token,
     );

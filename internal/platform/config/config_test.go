@@ -31,6 +31,15 @@ func TestLoadUsesR2LocalHTTPDefaults(t *testing.T) {
 	if config.DiagnosticConcurrencyPerActor != 2 {
 		t.Fatalf("DiagnosticConcurrencyPerActor = %d, want 2", config.DiagnosticConcurrencyPerActor)
 	}
+	if config.KnowledgeUploadMaxBytes != 64<<20 {
+		t.Fatalf("KnowledgeUploadMaxBytes = %d, want 64 MiB", config.KnowledgeUploadMaxBytes)
+	}
+	if config.KnowledgeManifestMaxBytes != 1<<20 {
+		t.Fatalf("KnowledgeManifestMaxBytes = %d, want 1 MiB", config.KnowledgeManifestMaxBytes)
+	}
+	if config.AttachmentMaxBytes != 10<<20 {
+		t.Fatalf("AttachmentMaxBytes = %d, want 10 MiB", config.AttachmentMaxBytes)
+	}
 	if config.QualityReportsDir != "eval/reports/generated" {
 		t.Fatalf("QualityReportsDir = %q, want eval/reports/generated", config.QualityReportsDir)
 	}
@@ -130,5 +139,43 @@ func TestLoadHonorsLoginRateLimit(t *testing.T) {
 	}
 	if config.LoginRateLimitPerMinute != 7 {
 		t.Fatalf("LoginRateLimitPerMinute = %d, want 7", config.LoginRateLimitPerMinute)
+	}
+}
+
+func TestLoadValidatesKnowledgeUploadLimits(t *testing.T) {
+	tests := []struct {
+		name    string
+		nameEnv string
+		value   string
+		wantErr bool
+	}{
+		{name: "custom file limit", nameEnv: "KNOWLEDGE_UPLOAD_MAX_BYTES", value: "1048576"},
+		{name: "custom manifest limit", nameEnv: "KNOWLEDGE_JSON_MAX_BYTES", value: "1024"},
+		{name: "file limit exceeds parser contract", nameEnv: "KNOWLEDGE_UPLOAD_MAX_BYTES", value: "67108865", wantErr: true},
+		{name: "invalid file limit", nameEnv: "KNOWLEDGE_UPLOAD_MAX_BYTES", value: "not-a-number", wantErr: true},
+		{name: "manifest limit exceeds contract", nameEnv: "KNOWLEDGE_JSON_MAX_BYTES", value: "1048577", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv(test.nameEnv, test.value)
+			_, err := Load()
+			if test.wantErr && err == nil {
+				t.Fatal("Load accepted an invalid knowledge resource limit")
+			}
+			if !test.wantErr && err != nil {
+				t.Fatalf("Load rejected a valid knowledge resource limit: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidBooleanSettings(t *testing.T) {
+	for _, name := range []string{"DATABASE_AUTO_MIGRATE", "MINIO_USE_SSL", "AGENT_ENABLED", "MCP_ENABLED"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "not-a-boolean")
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load accepted invalid %s", name)
+			}
+		})
 	}
 }

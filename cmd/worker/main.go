@@ -39,8 +39,18 @@ func main() {
 	defer store.Close()
 
 	var handler application.KnowledgeRevisionJobHandler = application.UnavailableKnowledgeRevisionHandler{}
-	if cfg.WorkerActorID != uuid.Nil && cfg.AIServiceURL != "" && cfg.InternalSharedSecret != "" && cfg.MinIOEndpoint != "" && cfg.MinIOAccessKey != "" && cfg.MinIOSecretKey != "" {
-		objectStore, objectErr := minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+	var attachmentHandler application.AttachmentJobHandler = application.UnavailableAttachmentHandler{}
+	var objectStore *minio.Store
+	var objectErr error
+	if cfg.MinIOEndpoint != "" && cfg.MinIOAccessKey != "" && cfg.MinIOSecretKey != "" {
+		objectStore, objectErr = minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+		if objectErr != nil {
+			logger.Warn("object storage orchestration disabled", "error", objectErr)
+		}
+	} else {
+		logger.Warn("object storage orchestration disabled", "reason", "MinIO endpoint, access key, and secret key are required")
+	}
+	if objectStore != nil && cfg.WorkerActorID != uuid.Nil && cfg.AIServiceURL != "" && cfg.InternalSharedSecret != "" {
 		parser, parserErr := ai.NewDocumentParser(ai.DocumentParserOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: cfg.WorkerJobTimeout})
 		actor, actorErr := store.FindUserByID(ctx, cfg.WorkerActorID)
 		knowledgeService, serviceErr := application.NewKnowledgeService(application.KnowledgeServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}})
@@ -48,19 +58,29 @@ func main() {
 			handler = application.KnowledgeRevisionProcessor{Service: knowledgeService, Parser: parser, Actor: actor, ParserVersion: cfg.ParserVersion}
 			logger.Info("knowledge parser orchestration enabled", "actor_id", actor.ID, "parser_version", cfg.ParserVersion)
 		} else {
-			logger.Warn("knowledge parser orchestration disabled", "object_store_error", objectErr, "parser_error", parserErr, "actor_error", actorErr, "application_error", serviceErr)
+			logger.Warn("knowledge parser orchestration disabled", "parser_error", parserErr, "actor_error", actorErr, "application_error", serviceErr)
 		}
 	} else {
-		logger.Warn("knowledge parser orchestration disabled", "reason", "WORKER_ACTOR_ID, AI_SERVICE_URL, shared secret, and MinIO credentials are required")
+		logger.Warn("knowledge parser orchestration disabled", "reason", "WORKER_ACTOR_ID, AI_SERVICE_URL, shared secret, and MinIO client are required")
+	}
+	if objectStore != nil {
+		attachmentService, attachmentErr := application.NewAttachmentService(application.AttachmentServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes})
+		if attachmentErr != nil {
+			logger.Warn("attachment validation orchestration disabled", "error", attachmentErr)
+		} else {
+			attachmentHandler = application.AttachmentProcessor{Service: attachmentService}
+			logger.Info("diagnostic attachment validation enabled")
+		}
 	}
 
 	queue, err := riveradapter.New(riveradapter.Options{
-		Pool:        store.Pool,
-		Handler:     handler,
-		MaxWorkers:  cfg.RiverMaxWorkers,
-		JobTimeout:  cfg.WorkerJobTimeout,
-		MaxAttempts: cfg.WorkerMaxAttempts,
-		Logger:      logger,
+		Pool:              store.Pool,
+		Handler:           handler,
+		AttachmentHandler: attachmentHandler,
+		MaxWorkers:        cfg.RiverMaxWorkers,
+		JobTimeout:        cfg.WorkerJobTimeout,
+		MaxAttempts:       cfg.WorkerMaxAttempts,
+		Logger:            logger,
 	})
 	if err != nil {
 		logger.Error("build River client", "error", err)

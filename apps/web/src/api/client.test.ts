@@ -119,10 +119,53 @@ describe("API client", () => {
       queue: "mine",
       status: "processing",
       priority: "urgent",
+      sort: "priority",
       assigneeId: "tech-1",
     });
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/work-orders?pageSize=10&cursor=cursor-1&queue=mine&status=processing&priority=urgent&assigneeId=tech-1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/work-orders?pageSize=10&cursor=cursor-1&queue=mine&status=processing&priority=urgent&sort=priority&assigneeId=tech-1");
+  });
+
+  it("reads the low-sensitivity repair and release summaries", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ totalCount: 0, activeCount: 0, resolvedCount: 0, reopenedCount: 0, partsUsedCount: 0, observational: true, buckets: [] }), { status: 200 }),
+    );
+
+    await api.getWorkOrderRepairSummary("admin-session");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      generatedAt: "2026-08-24T00:00:00Z",
+      release: {
+        releaseId: "release-demo",
+        status: "published",
+        manifestId: "manifest-demo",
+        datasetVersion: "dataset-demo",
+        manifestContentHash: "a".repeat(64),
+        caseSetHash: "b".repeat(64),
+        sourceSnapshot: "c".repeat(64),
+        reviewSnapshot: "d".repeat(64),
+        embeddingSnapshot: "e".repeat(40),
+        runtimeVersion: "runtime-demo",
+        modelVersion: "deterministic",
+        promptVersion: "deterministic",
+        toolRegistryVersion: "knowledge.read.v1",
+        approvedAt: "2026-08-20T00:00:00Z",
+      },
+      evaluation: {
+        schemaVersion: "capability-release.v1",
+        datasetVersion: "dataset-demo",
+        caseSetHash: "b".repeat(64),
+        caseCount: 0,
+        passedCount: 0,
+        statusAccuracy: 1,
+        boundaryCaseAccuracy: 1,
+      },
+      capabilities: [],
+    }), { status: 200 }));
+    await api.getQualityReleaseProvenance("admin-session");
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/quality/repair-results");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/quality/release-provenance");
+    expect((fetchMock.mock.calls[1][1]?.headers as Headers).get("Authorization")).toBe("Bearer admin-session");
   });
 
   it("reads the admin quality snapshot with the current bearer token", async () => {
@@ -164,5 +207,22 @@ describe("API client", () => {
     expect(headers.get("Idempotency-Key")).toBe("upload-key");
     expect(headers.get("Content-Type")).toBeNull();
     expect(fetchMock.mock.calls[0][1]?.body).toBeInstanceOf(FormData);
+  });
+
+  it("uses the controlled attachment and task endpoints without exposing multipart boundaries", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: "attachment-1", sessionId: "session-1", workOrderId: null, fileName: "debug.log", mediaType: "text/x-log", sizeBytes: 5, sha256: "a".repeat(64), status: "uploaded", taskId: 7, failureReason: null, createdAt: "2026-08-24T00:00:00Z", updatedAt: "2026-08-24T00:00:00Z", processedAt: null }), { status: 202 }),
+    );
+    const file = new File(["debug"], "debug.log", { type: "text/x-log" });
+    await api.uploadDiagnosticSessionAttachment("customer-session", "session-1", file, "attachment-key-0001");
+    const attachmentHeaders = fetchMock.mock.calls[0][1]?.headers as Headers;
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/diagnostic-sessions/session-1/attachments");
+    expect(attachmentHeaders.get("Authorization")).toBe("Bearer customer-session");
+    expect(attachmentHeaders.get("Idempotency-Key")).toBe("attachment-key-0001");
+    expect(attachmentHeaders.get("Content-Type")).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor: "" }), { status: 200 }));
+    await api.listAdminTasks("admin-session", { kind: "diagnostic_attachment_process", state: "retryable", pageSize: 10, beforeId: 20 });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/admin/tasks?pageSize=10&kind=diagnostic_attachment_process&state=retryable&beforeId=20");
   });
 });

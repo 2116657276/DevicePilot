@@ -1,118 +1,129 @@
 # 当前开发计划
 
-> 状态：R11、R12 和 R13 P0—P2 已完成；下一主线是前端可用性与少量高价值验证，而不是继续扩张后端或知识覆盖。
-> 更新时间：2026-08-22。历史任务的当时事实保留在 ADR、日期化设计和实施计划中，本页只维护当前优先级。
-
-## 先看什么
-
-| 问题 | 权威入口 |
-| --- | --- |
-| 当前要做什么、为什么先做 | 本文 |
-| 产品里程碑和已完成范围 | [路线图](roadmap.md) |
-| 已验证事实与尚未证明的结论 | [进度审计](progress-audit.md) |
-| 架构边界与职责 | [系统架构](architecture.md)、[ADR 0011](adr/0011-capability-aware-evidence-first-agentic-rag.md)、[ADR 0013](adr/0013-portfolio-quality-and-outcome-loop.md) |
-| 日常命令、资料和外发治理 | [运行手册](runbook.md)、[评测规范](evaluation.md)、[资料溯源](provenance.md) |
-| 历史计划、报告和验收 | [历史索引](next-phase.md) |
+> 状态：R11、R12、R13、前端质量门禁以及剩余 P2/P3 业务批次已完成；当前主线为受控诊断与可审计运营体验。Docker、Redis、Kafka、图片分析和新的 Agent 能力不在本轮范围。
+> 更新时间：2026-08-24。
 
 ## 当前基线
 
-后端主闭环已经具备：Go 是唯一业务写入者；它在调用 Pi 前解析已发布 capability、维护有限会话状态并生成 evidence packet；Pi 是唯一在线、只读 `knowledge.read.v1` 的单 Agent；Go 在持久化前复核 citation、范围、风险、权限、审计和幂等。`needs_clarification` 与 `boundary` 不调用 Pi。用户结果反馈以三态 upsert 写入 `diagnostic_outcomes`，管理员只能读取低基数聚合。
+DeviceCopilot 已具备 Go 业务控制面、RBAC 与对象 ACL、能力范围门禁、evidence packet、只读 Pi Runtime、PostgreSQL + pgvector 混合检索、MinIO 原件、River 任务、工单协作、用户结果反馈和前端质量门禁。
 
-R10 v4 的可承诺范围没有变化：3 条 `supported` 是承诺域，47 条 `coverage_gap` 是明确边界，不可用“配置”“校准”等宽泛词绕过 handoff。R12 的 `portfolio-quality.v1` 是 8 条冻结旅程、每条 20 次的本机 Fixture 控制面评测；它能证明固定输入下的路由、会话、证据与降级行为，不代表生产准确率、真实维修成功率或 SLA。最新可提交的脱敏快照见 [R13 Fixture 证据](evaluations/r13-portfolio-quality-fixture-2026-08-21.md)。
+当前仍需诚实说明：R10 v4 只有 3 条 `supported` 承诺域和 47 条 `coverage_gap` 边界；Fixture 和本机性能数据不能解释为生产准确率、真实维修成功率或 SLA。项目继续采用本机原生交付，暂不创建 Dockerfile 或 Compose。
 
-R13 已补齐三个容易被忽略的可信性缺口：Pi 测试 fixture 的并行时序稳定性、质量报告对已发布 release/迁移/工具版本的绑定，以及管理员页的脱敏可复现性披露。它没有新增资料、机型、数据库表、Agent 工具或 Team 路由。
+## 本轮已完成主线
 
-## 优先级规则
-
-1. 先改善真实演示者看得到、能完成的主路径，再增加新的能力或框架。
-2. 先补能推翻核心 claim 的少量行为测试，再增加快照测试和指标图表。
-3. 新的知识覆盖必须由明确需求驱动；每个切片单独经历“来源审核 → capability/case → 冻结评测 → 人工发布”。47 条边界不以清零为目标。
-4. Team、图编排、Redis、Qdrant、真实设备控制和自动知识回写均不是默认待办；它们需要独立 ADR 和可重复收益证据。
-
-## 已完成阶段
-
-| 阶段 | 状态 | 已交付结果 | 关键验证 |
-| --- | --- | --- | --- |
-| R11 / R11-A | 完成 | claim 级能力门、全量边界 handoff、有限会话状态、evidence packet、发布工件失败关闭 | `make check-capabilities`、`make check-capability-release` |
-| R12 P0—P2 | 完成 | Node 26 / 固定 `govulncheck v1.7.0`、8 条冻结旅程、Voron 决策轨迹、可选真实抽样门、三态用户反馈与管理员聚合 | `make portfolio-quality`、OpenAPI/前后端定向测试 |
-| R13 P0—P2 | 完成 | 文档真相层、质量报告 release/provenance/hash、管理员脱敏可复现性摘要、稳定 Pi/Web 测试基线 | `make portfolio-quality`、`make check-openapi`、Pi/Go/Web 定向测试与 `make check` |
-
-## 下一轮：前端和验证主线
-
-### P0：把标杆诊断旅程变成顺畅的演示体验
-
-**目的：** 让首次使用者能在不理解内部术语的情况下完成“选择设备 → 发起诊断 → 补答 → 看懂证据与下一步 → 提交结果反馈”的闭环。
-
-**范围：** 只改 React、公开 API 消费层和必要的展示文案；不改 capability、资料和 Go 业务决策。优先处理加载、空态、失败重试、反馈已保存状态、移动端信息密度和键盘可达性。Voron 运动校准仍是唯一重点演示切片。
-
-**最小任务：**
-
-- 审查诊断工作台各状态，补齐首次进入、无可用设备、缺固件、多轮补答、boundary handoff、反馈已保存/失败重试的明确反馈。
-- 将“范围匹配 → 上下文确认 → 证据绑定 → 受控下一步/人工接管”决策轨迹保持为可扫描组件，不展示模型思维链。
-- 让质量控制台明确区分 Fixture、真实抽样 `not_run` 与用户观察数据；保留“非 SLA”提示和可展开的 provenance。
-- 为上述高频路径各保留一条交互测试；不扩张大规模视觉快照。
-
-**进入条件：** 当前 `make check` 通过，且不修改 R10/R12 发布工件。
-**退出条件：** desktop 与窄屏都没有阻塞操作的空白状态；键盘可到达核心按钮与 `<details>`；关键状态有对应的错误恢复提示。
-**验证：** `cd apps/web && npm test -- DiagnosticWorkspace.test.tsx ResultCard.test.tsx OperationsPage.test.tsx && npm run typecheck && npm run build`。
-
-### P1：把“可验证”变成可重复展示
-
-**目的：** 为简历和面试提供一条可一键复现、不过度宣称的证据路线。
-
-**范围：** 补强 mock browser flow、契约检查、报告快照说明和页面中的性能/成本标签；不把 Fixture 成绩包装成真实模型 KPI。
-
-**最小任务：**
-
-- 为 Voron 标杆旅程增加一条 mock 浏览器端到端流：发起、补答、查看决策轨迹、提交反馈、管理员读取聚合。
-- 将 API/OpenAPI 生成、质量报告解析和前端 consumer 纳入一次明确的契约回归，防止字段悄然漂移。
-- 记录本机控制面 P50/P95、平均工具数、Token 与估算成本的来源与运行条件；只在同一冻结数据集、release 和机器条件下比较。
-- 评估主 bundle 与依赖审计，但只在能验证不破坏当前构建/交互时升级依赖或做分包。
-
-**进入条件：** P0 的核心旅程可用，mock 数据不得含真实用户、资料正文或密钥。
-**退出条件：** 一条浏览器 flow 和一条报告→API→页面 flow 可重复通过；性能数字均有数据集/release/运行条件。
-**验证：** `make portfolio-quality && make check-openapi && make web-e2e-mock && make release-scan`。
-
-### P2：用观察性反馈指导产品，而不是自动学习
-
-**目的：** 让三态结果反馈开始形成可解释的产品信号，并验证管理台面对零样本和少量样本时不会得出错误结论。
-
-**范围：** 反馈展示、管理员聚合筛选/阅读体验、脱敏导出说明和少量授权/幂等回归。反馈不进入知识库、来源 registry、评测集、manifest 或发布包。
-
-**最小任务：**
-
-- 在管理员面板按 capability/release 阅读 resolved、still_investigating、needs_handoff 的计数，同时始终标注样本不足时的“观察数据”。
-- 增加一条管理员隔离和一条反馈更正（upsert）行为测试；不产生高基数 Prometheus 标签。
-- 基于真实或演示反馈提出人工 review 候选清单；候选与正式能力发布严格分离。
-
-**进入条件：** P1 的端到端展示已稳定，隐私与对象所有权测试仍通过。
-**退出条件：** 管理员可以读懂聚合口径而不会看到 actor、设备、问题、回答或引用正文；没有“反馈自动改变知识”的隐性路径。
-**验证：** `go test ./internal/application ./internal/adapters/http -run 'Outcome|Quality' -count=1 && cd apps/web && npm test -- OperationsPage.test.tsx`。
-
-## 条件性阶段：只有证据满足时才立项
-
-### P3：按需扩大一个能力切片
-
-触发条件是明确的用户/产品需求，而不是为了提高“覆盖率”。每个候选必须有固定来源、版本、许可证、哈希、品牌/型号/固件适用范围、直接证据和独立冻结 case；通过人工审核与 published release 后才可进入承诺域。否则保留 `coverage_gap + handoff`。
-
-### P4：单 Agent 对照实验后再决定 Team
-
-只有冻结复杂集显示单 Agent 对查询分解、跨来源冲突或证据充分性存在可重复缺口，才研究 `manual_researcher || case_researcher → deterministic merge → safety review`。上线前必须同时满足：复杂题完整证据覆盖率至少提升 10 个百分点、简单题不必要升级率不超过 20%、全部安全硬门禁零失败，并由独立 ADR 记录。当前不把 Team 写成已实现能力。
-
-### P5：生产化（当前不排期）
-
-真实多实例运行、外部身份、备份/恢复、运行告警、负载/容量、依赖漏洞处置、灾难恢复和真实设备集成需要新的产品授权与 ADR。它们超出简历项目的当前目标，不能借“后端已完成”而默认开始。
-
-## 每轮的完成清单
-
-在宣布任一阶段完成前，至少运行与改动相称的定向测试；跨契约或后端变更还应运行：
-
-```bash
-make install-govulncheck
-make portfolio-quality
-make release-scan
-make check
-git diff --check
+```text
+诊断会话/工单
+      ↓
+受控文本附件 → MinIO + PostgreSQL 元数据
+      ↓
+River 校验任务 → ready / failed
+      ↓
+管理员任务运营视图 → 低敏查询 / 受控重试
 ```
 
-真实模型抽样始终是显式可选步骤：`make portfolio-quality-real` 只有在外发治理、凭据和环境同时满足时执行。输出为 `passed`、`failed` 或 `not_run`；`not_run` 不是通过，也不是失败，更不能被改写为生产结论。
+附件正文不是自动知识，也不会自动进入 Pi 或外部 Provider。Go 仍是唯一业务写入者；Worker 只能通过 Application 端口执行有限处理。
+
+## 批次 A：受控诊断附件（P1，已完成）
+
+### 范围
+
+- 支持配置、日志、Markdown、JSON、YAML/INI 等文本类型；默认大小上限 10 MiB，可由 `ATTACHMENT_MAX_BYTES` 配置。
+- 支持将附件关联到一个诊断会话或一个工单；首版允许诊断消息引用同一会话中已授权且 `ready` 的附件 ID。
+- Go 负责媒体类型、大小、文件名、对象键、所有权/分派关系、哈希和审计；MinIO 只保存原始字节。
+- River 异步校验对象存在性、大小、SHA-256、UTF-8 和声明媒体类型，成功后标记 `ready`。
+- 前端提供上传、列表、状态、短期下载、错误重试和空态；不提供图片分析和自动知识写回。
+
+### 进入条件
+
+- [ADR 0014](adr/0014-diagnostic-attachments-and-task-operations.md) 已接受；
+- OpenAPI 先定义附件与 `attachmentIds` 契约；
+- 现有 `make check` 和前端质量门禁通过；
+- 不修改 R10/R12/R13 冻结报告和当前 Pi/MCP 契约。
+
+### 退出条件
+
+- 正常上传、重复幂等、越权访问、无效类型、超限、对象缺失和失败重试有自动化测试；
+- 上传失败不会产生可见的半条附件事实，历史审计不记录原始附件正文；
+- 诊断消息只有在附件属于同一会话、所有权可见且状态允许时才接受 `attachmentIds`；
+- 桌面和窄屏均有 loading、processing、ready、failed、empty 和 retry 状态。
+
+### 验证命令
+
+```bash
+make generate-openapi
+make check-openapi
+go test ./internal/application ./internal/adapters/memory ./internal/adapters/http ./internal/adapters/postgres -count=1
+cd apps/web && npm test && npm run typecheck
+```
+
+## 批次 B：异步任务运营（P1，已完成）
+
+### 范围
+
+- 复用 River，查询附件校验与知识解析任务的低敏状态、类型、重试次数、时间和错误分类；
+- 当前仅管理员可以查看全局任务；普通角色本批次不开放任务运营接口；
+- 对允许重试的失败任务提供带幂等键的受控重试接口；
+- 前端提供任务列表、过滤、详情、失败原因、重试按钮、加载/空态/错误重试；
+- 不增加新的消息中间件、任务数据库或直接修改 River 内部表的业务接口。
+
+### 进入条件
+
+- 批次 A 的附件任务已经可稳定入队并产生可查询状态；
+- River job kind、参数版本和重试语义已固定；
+- 任务 API 不返回附件正文、用户问题、Prompt、模型响应或密钥。
+
+### 退出条件
+
+- 管理员能看到任务状态并安全重试失败任务；
+- 重复重试、非法 job ID、非管理员访问和不可重试状态均有稳定错误；
+- Worker 重启和重复投递不会重复生成附件状态或知识索引事实；
+- 任务页面使用现有设计系统并通过前端质量门禁。
+
+### 验证命令
+
+```bash
+go test ./internal/application ./internal/adapters/river ./internal/adapters/http ./internal/adapters/postgres -count=1
+cd apps/web && npm test && npm run typecheck && npm run build
+make check
+make web-quality
+```
+
+## 后续业务批次（均已完成）
+
+### P2：知识与能力发布工作台（已完成）
+
+已完成来源/revision 注册表与质量快照之上的 release provenance 只读投影：管理员可以按 release、manifest、评测 case 集、来源/审核/Embedding 快照、运行时和 tool registry 版本追溯当前活动能力，并查看 capability 范围、风险、评测 case 与 evidence 引用哈希。接口为 `GET /v1/quality/release-provenance`，不返回正文、评测问题或审核凭据；审核、发布和回滚仍沿用仓库内不可变 release 文件，不由浏览器直接写入。
+
+### P2：诊断结果与维修结果闭环（已完成）
+
+用户三态反馈已经与结果哈希绑定并支持幂等更正；管理员聚合新增“复核候选”计数。维修结果新增 `GET /v1/quality/repair-results` 低敏摘要，按工单状态统计维修记录、活跃/已解决、重新打开和部件使用情况。两类信号都只用于观察和人工复盘，不自动写回知识库、评测集或能力清单。
+
+### P3：客服队列效率（已完成）
+
+在现有稳定游标、SSE/轮询补偿、分派和维修结果基础上增加 `sort=priority` 服务端排序（优先级、更新时间和 ID 组成稳定游标）、未分派提醒、工程师个人待办入口和工单详情处理时间线。仍复用 PostgreSQL 事件表，不引入 Redis、WebSocket 或独立队列存储。
+
+### 剩余批次验收结果
+
+- P2 release provenance：管理员权限、哈希/版本绑定、能力 evidence 投影和正文不出接口均有应用及 HTTP 测试。
+- P2 结果闭环：反馈复核候选和维修聚合均有内存/ PostgreSQL 适配器实现，管理员接口只读低敏字段。
+- P3 队列效率：优先级排序和游标分页有内存回归测试，前端补齐筛选、提醒、个人待办、时间线及轮询降级展示。
+- 公开契约已先更新 `api/openapi.yaml` 并重新生成 Go/TypeScript 类型；未新增数据库迁移或运行时基础设施。
+
+## 明确不做
+
+- 不为了“企业化”增加 Redis、Kafka、RabbitMQ、Elasticsearch、Qdrant、Kubernetes 或微服务；
+- 不把附件内容自动交给 Agent、Provider 或知识库；
+- 不实现图片分析、真实设备控制、G-code 执行、固件刷写或自动维修；
+- 不把 Fixture、历史报告或少量真实抽样包装成生产质量和 SLA；
+- 不删除日期化历史评审和验收文档，历史事实只按其日期、数据集和工具链解释。
+
+## 每轮完成清单
+
+每个批次都必须完成契约（如有公开 API）、后端、前端、测试和文档闭环；只有确实改变持久化模型时才新增数据库迁移。跨契约或数据库变更至少运行：
+
+```bash
+make check-openapi
+make check
+make web-quality
+git diff --check
+```

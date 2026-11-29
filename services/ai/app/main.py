@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -107,10 +108,15 @@ def build_default_service() -> DocumentParserService:
         parser = DoclingParser(DoclingLibraryBackend())
     embedder: EmbeddingProvider | None = None
     if embedding_backend == "bge-m3":
+        model_path = os.getenv("EMBEDDING_MODEL_PATH", "").strip()
+        if not model_path:
+            raise ValueError("EMBEDDING_MODEL_PATH is required when AI_EMBEDDING_BACKEND=bge-m3")
+        if not Path(model_path).is_dir():
+            raise ValueError("EMBEDDING_MODEL_PATH must reference a prepared local BGE-M3 directory")
         embedder = BGEM3Embedder(
             model_version=os.getenv("EMBEDDING_MODEL_VERSION", "BAAI/bge-m3"),
             batch_id=f"ai-{uuid4()}",
-            model_path=os.getenv("EMBEDDING_MODEL_PATH"),
+            model_path=model_path,
         )
     return DocumentParserService(parser=parser, embedder=embedder)
 

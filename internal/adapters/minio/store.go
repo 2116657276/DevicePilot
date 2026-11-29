@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"strings"
 	"time"
 
@@ -72,4 +73,46 @@ func (s *Store) PresignGet(ctx context.Context, key string, expiry time.Duration
 	return value.String(), nil
 }
 
+func (s *Store) ReadContent(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	if s == nil || s.client == nil || strings.TrimSpace(key) == "" || maxBytes <= 0 {
+		return nil, domain.ErrValidation
+	}
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		response := minio.ToErrorResponse(err)
+		if response.StatusCode == 404 || response.Code == "NoSuchKey" || response.Code == "NoSuchBucket" {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	if info.Size > maxBytes {
+		return nil, domain.ErrConflict
+	}
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer object.Close()
+	content, err := io.ReadAll(io.LimitReader(object, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(content)) > maxBytes {
+		return nil, domain.ErrConflict
+	}
+	return content, nil
+}
+
+func (s *Store) Delete(ctx context.Context, key string) error {
+	if s == nil || s.client == nil || strings.TrimSpace(key) == "" {
+		return domain.ErrValidation
+	}
+	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+		return err
+	}
+	return nil
+}
+
 var _ application.ObjectStore = (*Store)(nil)
+var _ application.AttachmentObjectReader = (*Store)(nil)
+var _ application.AttachmentObjectDeleter = (*Store)(nil)

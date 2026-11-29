@@ -12,10 +12,11 @@
 | make status | 查看托管服务状态 | 否 |
 | make restart | 停止后重新启动托管服务 | 不调用 DeepSeek；不发现或摄取资料 |
 | make down | 停止本项目启动的进程；只关闭本次脚本自动启动的 PostgreSQL | 否，不删除数据 |
-| make doctor | 检查命令、数据库、对象存储和服务状态 | 否 |
+| make doctor | 校验配置（不显示配置值），检查命令、数据库、对象存储和服务状态 | 否 |
 | make install-govulncheck | 将固定的 `govulncheck v1.7.0` 安装到被忽略的 `bin/` | 否 |
 | make check | Go、OpenAPI、迁移、Python、前端和数据集结构检查；缺少固定漏洞扫描工具时失败 | 否 |
-| make local-verify | 完整本机验证：迁移、race、PostgreSQL 集成、R8、发布扫描与 mock/真实 API E2E | 会生成脱敏报告，不调用 DeepSeek |
+| make local-verify | 完整本机验证：迁移、race、PostgreSQL 集成、R8、发布扫描与 mock/真实 API E2E | 自动使用确定性 Pi Fixture，生成脱敏报告，不调用 DeepSeek |
+| make clean | 清理 Python 测试缓存和 Playwright 临时工件 | 不删除原始资料、迁移或当前验收报告 |
 | make release-scan | 校验 manifest、许可证元数据、密钥模式与本机配置权限 | 否 |
 
 网页入口为 http://127.0.0.1:18100；Go API 为 18080，Python AI 为 18090，Pi Agent Runtime 为 18110，MinIO 控制台为 19001。运行日志位于被忽略的 data/local/runtime/logs/，评测报告位于 eval/reports/generated/。
@@ -71,7 +72,7 @@ make release-scan
 make local-verify
 ~~~
 
-它会临时停止托管 Worker，以避免它改变集成测试中的 revision 状态；随后启动必要服务并执行迁移、常规检查、race、PostgreSQL 集成、数据集检查、事件验收、发布扫描和前端 mock/真实 API E2E。报告保存在 eval/reports/generated/r9-local/。
+它会临时停止托管 Worker，以避免它改变集成测试中的 revision 状态；随后以确定性 Pi Fixture 启动必要服务，执行迁移、常规检查、race、PostgreSQL 集成、数据集检查、事件验收、发布扫描和前端 mock/真实 API E2E，并在真实附件 E2E 前再启动 Worker。报告保存在 eval/reports/generated/r9-local/。若端口上已有未受本脚本管理的服务，命令会明确失败，避免复用错误的运行模式得到假阳性结果。
 
 R10、Sovol、RRF 与严格 DeepSeek 是相互独立的显式入口：
 

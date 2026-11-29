@@ -388,7 +388,7 @@ func TestHTTPVerticalSlice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(metricsBody, []byte("http_requests_total")) || !bytes.Contains(metricsBody, []byte("login_attempts_total")) || !bytes.Contains(metricsBody, []byte("diagnostic_outcomes_total")) || !bytes.Contains(metricsBody, []byte(`capability_status="unscoped"`)) || bytes.Contains(metricsBody, []byte("customer@example.com")) || bytes.Contains(metricsBody, []byte("无法确认的故障")) {
+	if !bytes.Contains(metricsBody, []byte("http_requests_total")) || !bytes.Contains(metricsBody, []byte("login_attempts_total")) || !bytes.Contains(metricsBody, []byte("diagnostic_outcomes_total")) || !bytes.Contains(metricsBody, []byte("agent_runs_total")) || !bytes.Contains(metricsBody, []byte(`capability_status="unscoped"`)) || bytes.Contains(metricsBody, []byte("customer@example.com")) || bytes.Contains(metricsBody, []byte("无法确认的故障")) {
 		t.Fatalf("unexpected metrics body = %s", metricsBody)
 	}
 }

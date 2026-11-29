@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Divider, List, Space, Tag, Typography } from "antd";
+import { Alert, Button, Card, Divider, Space, Tag, Typography } from "antd";
 import { LinkOutlined, SafetyOutlined } from "@ant-design/icons";
 import type { DiagnosticOutcome, DiagnosticResult } from "../../api/client";
 import { diagnosticStages } from "./diagnosticStages";
@@ -47,7 +47,7 @@ function ResultList({ title, values, empty }: { title: string; values?: string[]
   return (
     <section className="result-list-section">
       <Text className="section-kicker">{title}</Text>
-      {values && values.length > 0 ? <List size="small" dataSource={values} renderItem={(item) => <List.Item>{item}</List.Item>} /> : <Text type="secondary">{empty}</Text>}
+      {values && values.length > 0 ? <ul className="result-list">{values.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul> : <Text type="secondary">{empty}</Text>}
     </section>
   );
 }
@@ -70,7 +70,7 @@ export function ResultCard({ result, messageId, outcome, onOutcome }: { result: 
         </div>
         {result.shouldEscalate ? <Tag color="gold" icon={<SafetyOutlined />}>建议人工接管</Tag> : <Tag color="green">已给出受控建议</Tag>}
       </div>
-      <Space direction="vertical" size="large" className="full-width">
+      <Space orientation="vertical" size="large" className="full-width">
         {stages.length > 0 && <ol className="diagnostic-stages" aria-label="诊断阶段">
           {stages.map((stage) => <li key={stage.id} data-status={stage.status}><span className="stage-marker" aria-hidden="true" />{stage.label}</li>)}
         </ol>}
@@ -81,18 +81,18 @@ export function ResultCard({ result, messageId, outcome, onOutcome }: { result: 
           </ol>
         </section>}
         <Paragraph className="diagnostic-summary">{result.summary}</Paragraph>
-        {result.shouldEscalate && <Alert showIcon type="warning" message={`建议转人工${result.handoffReason ? `：${result.handoffReason}` : ""}`} />}
+        {result.shouldEscalate && <Alert showIcon type="warning" title={`建议转人工${result.handoffReason ? `：${result.handoffReason}` : ""}`} />}
         {result.errorClass && <Tag color="orange">错误分类：{result.errorClass}</Tag>}
         {result.capability && <Alert
           showIcon
           type={result.capability.status === "supported" ? "success" : result.capability.status === "needs_clarification" ? "warning" : "error"}
-          message={<Space><Tag color={capabilityStatusColor(result.capability.status)}>{capabilityStatusLabel(result.capability.status)}</Tag>{result.capability.capabilityId && <Text>{result.capability.capabilityId}</Text>}</Space>}
-          description={<Space direction="vertical" size={2}><Text>{result.capability.reason}</Text>{result.capability.scope && <Text type="secondary">范围：{result.capability.scope.brand} · {result.capability.scope.model} · {result.capability.scope.firmwareFamily}</Text>}</Space>}
+          title={<Space><Tag color={capabilityStatusColor(result.capability.status)}>{capabilityStatusLabel(result.capability.status)}</Tag>{result.capability.capabilityId && <Text>{result.capability.capabilityId}</Text>}</Space>}
+          description={<Space orientation="vertical" size={2}><Text>{result.capability.reason}</Text>{result.capability.scope && <Text type="secondary">范围：{result.capability.scope.brand} · {result.capability.scope.model} · {result.capability.scope.firmwareFamily}</Text>}</Space>}
         />}
         {result.evidenceAssessment && <Alert
           showIcon
           type={result.evidenceAssessment.status === "sufficient" ? "success" : result.evidenceAssessment.status === "not_applicable" ? "info" : "warning"}
-          message={`${evidenceStatusLabel(result.evidenceAssessment.status)} · ${result.evidenceAssessment.citationCount}/${result.evidenceAssessment.requiredCitationCount} 条引用`}
+          title={`${evidenceStatusLabel(result.evidenceAssessment.status)} · ${result.evidenceAssessment.citationCount}/${result.evidenceAssessment.requiredCitationCount} 条引用`}
           description={result.evidenceAssessment.reason}
         />}
         <div className="result-two-column">
@@ -102,22 +102,20 @@ export function ResultCard({ result, messageId, outcome, onOutcome }: { result: 
           <ResultList title="本轮已确认" values={result.confirmedInformation} empty="暂无结构化确认事实。" />
           <ResultList title="下一步追问" values={result.nextQuestions?.length ? result.nextQuestions : result.missingInformation?.length ? result.missingInformation : result.uncertainty} empty="暂无额外确认项。" />
         </div>
-        <Divider orientation="left">引用</Divider>
+        <Divider titlePlacement="start">引用</Divider>
         {result.citations.length > 0 ? (
-          <List
-            className="citation-list"
-            dataSource={result.citations}
-            renderItem={(citation) => (
-              <List.Item>
+          <ul className="citation-list">
+            {result.citations.map((citation, index) => (
+              <li key={`${citation.documentId}:${citation.revisionId}:${citation.section}:${index}`}>
                 <div className="citation-item">
                   <div className="citation-heading"><Text strong>{citation.title}</Text><Tag>{layerLabel(citation.knowledgeLayer)}</Tag></div>
                   <Text type="secondary">{citation.section}{citation.page ? ` · 第 ${citation.page} 页` : ""}</Text>
                   <Text>{citation.excerpt}</Text>
                   <a href={citation.sourceUrl} target="_blank" rel="noreferrer"><LinkOutlined /> 打开来源</a>
                 </div>
-              </List.Item>
-            )}
-          />
+              </li>
+            ))}
+          </ul>
         ) : <Text type="secondary">当前结果没有可验证引用，建议继续人工确认。</Text>}
         {messageId && onOutcome && <section className="diagnostic-outcome-feedback" aria-label="诊断结果反馈">
           <Text className="section-kicker">结果反馈</Text>
@@ -129,7 +127,7 @@ export function ResultCard({ result, messageId, outcome, onOutcome }: { result: 
         {result.toolSummaries && result.toolSummaries.length > 0 && (
           <details className="tool-summary-details">
             <summary>查看工具摘要</summary>
-            <List size="small" dataSource={result.toolSummaries} renderItem={(item) => <List.Item><Tag>{item.status}</Tag><Text>{item.toolName}</Text><Text type="secondary">{item.resultSummary || ""}</Text></List.Item>} />
+            <ul className="tool-summary-list">{result.toolSummaries.map((item, index) => <li key={`${item.toolName}:${index}`}><Tag>{item.status}</Tag><Text>{item.toolName}</Text><Text type="secondary">{item.resultSummary || ""}</Text></li>)}</ul>
           </details>
         )}
       </Space>

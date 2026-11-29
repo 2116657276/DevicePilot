@@ -628,6 +628,36 @@ func (s *ObjectStore) Read(key string) ([]byte, bool) {
 	return append([]byte(nil), value...), ok
 }
 
+func (s *ObjectStore) ReadContent(_ context.Context, key string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, domain.ErrValidation
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.objects[key]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	if int64(len(value)) > maxBytes {
+		return nil, domain.ErrConflict
+	}
+	return append([]byte(nil), value...), nil
+}
+
+func (s *ObjectStore) Delete(_ context.Context, key string) error {
+	if strings.TrimSpace(key) == "" {
+		return domain.ErrValidation
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.infos[key]; !ok {
+		return domain.ErrNotFound
+	}
+	delete(s.objects, key)
+	delete(s.infos, key)
+	return nil
+}
+
 func knowledgeAccessible(source knowledge.SourceRegistration, actor identity.User) bool {
 	if source.ReviewStatus != knowledge.ReviewApproved {
 		return false
@@ -795,3 +825,4 @@ func firmwareScopePartMatches(values []string, family string) bool {
 
 var _ application.KnowledgeStore = (*Store)(nil)
 var _ application.ObjectStore = (*ObjectStore)(nil)
+var _ application.AttachmentObjectDeleter = (*ObjectStore)(nil)

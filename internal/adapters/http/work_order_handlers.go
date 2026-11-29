@@ -21,20 +21,24 @@ const (
 )
 
 func (s *Server) listWorkOrders(w http.ResponseWriter, r *http.Request, params ListWorkOrdersParams) {
-	cursor, err := decodePageCursor(pointerString(params.Cursor), "work_orders")
+	sortMode := application.WorkOrderSortRecent
+	if params.Sort != nil {
+		sortMode = application.WorkOrderSort(*params.Sort)
+	}
+	cursor, err := decodeWorkOrderCursor(pointerString(params.Cursor), sortMode)
 	if err != nil {
 		writeAppError(w, r, err)
 		return
 	}
 	var after *application.WorkOrderCursor
 	if cursor != nil {
-		after = &application.WorkOrderCursor{CreatedAt: cursor.CreatedAt, ID: cursor.ID}
+		after = cursor
 	}
 	limit := int64(0)
 	if params.PageSize != nil {
 		limit = int64(*params.PageSize)
 	}
-	query := application.WorkOrderListQuery{After: after, Limit: limit}
+	query := application.WorkOrderListQuery{After: after, Limit: limit, Sort: sortMode}
 	if params.Queue != nil {
 		query.Queue = application.WorkOrderQueue(*params.Queue)
 	}
@@ -58,7 +62,7 @@ func (s *Server) listWorkOrders(w http.ResponseWriter, r *http.Request, params L
 		response.Items = append(response.Items, workOrderResponseFromDomain(value))
 	}
 	if page.NextCursor != nil {
-		response.NextCursor = encodePageCursor("work_orders", page.NextCursor.CreatedAt, page.NextCursor.ID)
+		response.NextCursor = encodeWorkOrderCursor(*page.NextCursor)
 	}
 	writeJSON(w, http.StatusOK, response)
 }

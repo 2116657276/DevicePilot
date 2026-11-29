@@ -34,21 +34,21 @@ func (s *Service) CreateDevice(ctx context.Context, command CreateDeviceCommand)
 	// Model registration is additive: a device may still be recorded when a
 	// user enters an unknown or ambiguous model, but an exact catalog match is
 	// persisted so later retrieval can use normalized scope IDs.
-	if catalogStore, ok := s.store.(ProductModelCatalog); ok {
+	if catalogStore, ok := s.deviceStore.(ProductModelCatalog); ok {
 		resolution, resolveErr := ResolveModel(ctx, catalogStore, value.Brand, value.Model, false)
 		if resolveErr == nil && resolution.Status == ModelResolutionResolved && len(resolution.Candidates) == 1 {
 			value.ProductModelID = &resolution.Candidates[0].ID
 		}
 	}
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "device", value.ID, "create", s.clock.Now())
-	if err := s.store.CreateDevice(ctx, value, entry); err != nil {
+	if err := s.deviceStore.CreateDevice(ctx, value, entry); err != nil {
 		return device.Device{}, err
 	}
 	return value, nil
 }
 
 func (s *Service) ListDevices(ctx context.Context, actor identity.User) ([]device.Device, error) {
-	return s.store.ListDevices(ctx, actor)
+	return s.deviceStore.ListDevices(ctx, actor)
 }
 
 func (s *Service) ListDevicesPage(ctx context.Context, actor identity.User, query DeviceListQuery) (DeviceList, error) {
@@ -57,13 +57,13 @@ func (s *Service) ListDevicesPage(ctx context.Context, actor identity.User, quer
 		return DeviceList{}, err
 	}
 	query.Limit = limit
-	return s.store.ListDevicesPage(ctx, actor, query)
+	return s.deviceStore.ListDevicesPage(ctx, actor, query)
 }
 
 // ListDeviceDiagnosticCapabilities first resolves device visibility through
 // the store, then returns the safe capability catalogue for that exact device.
 func (s *Service) ListDeviceDiagnosticCapabilities(ctx context.Context, actor identity.User, deviceID uuid.UUID) ([]DeviceDiagnosticCapability, error) {
-	value, err := s.store.GetDevice(ctx, actor, deviceID)
+	value, err := s.deviceStore.GetDevice(ctx, actor, deviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -83,27 +83,27 @@ func (s *Service) CreateDiagnosticSession(ctx context.Context, command CreateDia
 	if strings.TrimSpace(command.InitialQuestion) != "" && len([]rune(command.InitialQuestion)) > 6000 {
 		return diagnosis.Session{}, domain.ErrValidation
 	}
-	if _, err := s.store.GetDevice(ctx, command.Actor, command.DeviceID); err != nil {
+	if _, err := s.deviceStore.GetDevice(ctx, command.Actor, command.DeviceID); err != nil {
 		return diagnosis.Session{}, err
 	}
 	now := s.clock.Now().UTC()
 	session := diagnosis.NewSession(s.ids.New(), command.DeviceID, command.Actor.ID, now)
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "diagnostic_session", session.ID, "create", now)
-	if err := s.store.CreateDiagnosticSession(ctx, session, strings.TrimSpace(command.InitialQuestion), entry); err != nil {
+	if err := s.diagnosisStore.CreateDiagnosticSession(ctx, session, strings.TrimSpace(command.InitialQuestion), entry); err != nil {
 		return diagnosis.Session{}, err
 	}
 	return session, nil
 }
 
 func (s *Service) GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error) {
-	return s.store.GetDiagnosticSession(ctx, actor, id)
+	return s.diagnosisStore.GetDiagnosticSession(ctx, actor, id)
 }
 
 func (s *Service) GetDiagnosticSessionHistory(ctx context.Context, actor identity.User, id uuid.UUID, after, limit int64) (DiagnosticSessionHistory, error) {
 	if id == uuid.Nil || after < 0 || limit < 1 || limit > 100 {
 		return DiagnosticSessionHistory{}, domain.ErrValidation
 	}
-	history, err := s.store.GetDiagnosticSessionHistory(ctx, actor, id, after, limit)
+	history, err := s.diagnosisStore.GetDiagnosticSessionHistory(ctx, actor, id, after, limit)
 	if err != nil {
 		return DiagnosticSessionHistory{}, err
 	}
@@ -158,6 +158,7 @@ type SendDiagnosticMessageCommand struct {
 	Actor          identity.User
 	SessionID      uuid.UUID
 	Content        string
+	AttachmentIDs  []uuid.UUID
 	IdempotencyKey string
 	SessionToken   string
 }
@@ -167,20 +168,43 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	if content == "" || len([]rune(content)) > 6000 || len(strings.TrimSpace(command.IdempotencyKey)) < 16 || len(command.IdempotencyKey) > 128 {
 		return diagnosis.Result{}, domain.ErrValidation
 	}
-	session, err := s.store.GetDiagnosticSession(ctx, command.Actor, command.SessionID)
+	executionStarted := time.Now()
+	session, err := s.diagnosisStore.GetDiagnosticSession(ctx, command.Actor, command.SessionID)
 	if err != nil {
 		return diagnosis.Result{}, err
 	}
-	dev, err := s.store.GetDevice(ctx, command.Actor, session.DeviceID)
+	if len(command.AttachmentIDs) > 0 {
+		if s.attachments == nil {
+			return diagnosis.Result{}, domain.ErrDependency
+		}
+		if len(command.AttachmentIDs) > 5 {
+			return diagnosis.Result{}, domain.ErrValidation
+		}
+		seenAttachments := make(map[uuid.UUID]struct{}, len(command.AttachmentIDs))
+		for _, attachmentID := range command.AttachmentIDs {
+			if attachmentID == uuid.Nil {
+				return diagnosis.Result{}, domain.ErrValidation
+			}
+			if _, exists := seenAttachments[attachmentID]; exists {
+				return diagnosis.Result{}, domain.ErrValidation
+			}
+			seenAttachments[attachmentID] = struct{}{}
+		}
+		if err := s.attachments.ValidateDiagnosticAttachments(ctx, command.Actor, session.ID, command.AttachmentIDs); err != nil {
+			return diagnosis.Result{}, err
+		}
+	}
+	dev, err := s.deviceStore.GetDevice(ctx, command.Actor, session.DeviceID)
 	if err != nil {
 		return diagnosis.Result{}, err
 	}
 	now := s.clock.Now().UTC()
 	conversationContext := s.loadCapabilityDecisionContext(ctx, command.Actor, session.ID)
 	requestHash := hashValue(struct {
-		SessionID uuid.UUID `json:"sessionId"`
-		Content   string    `json:"content"`
-	}{session.ID, content})
+		SessionID     uuid.UUID   `json:"sessionId"`
+		Content       string      `json:"content"`
+		AttachmentIDs []uuid.UUID `json:"attachmentIds"`
+	}{session.ID, content, append([]uuid.UUID(nil), command.AttachmentIDs...)})
 	runID := s.ids.New()
 	messageID := s.ids.New()
 	startedAt := now
@@ -194,12 +218,14 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 			evidencePolicy = &policy
 		}
 	}
+	capabilityGateDuration := time.Since(executionStarted)
 	// The externally observed diagnostic budget is 30 seconds. Give Pi 29
 	// seconds and reserve the final second for HTTP decoding, Go safety/citation
 	// gates and atomic persistence instead of letting model time consume the
 	// entire request budget.
 	var agentResult AgentResult
 	var agentErr error
+	var runtimeDuration time.Duration
 	if capabilityResolution != nil && capabilityResolution.Summary.Status != capability.StatusSupported {
 		gateRoute := "single"
 		if capabilityResolution.Summary.Status == capability.StatusBoundary {
@@ -209,7 +235,9 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	} else {
 		agentContext, cancelAgent := context.WithTimeout(ctx, 30*time.Second)
 		defer cancelAgent()
+		runtimeStarted := time.Now()
 		agentResult, agentErr = s.agent.Run(agentContext, AgentRunRequest{RunID: runID, Actor: command.Actor, Session: session, Device: dev, Question: content, Context: conversationContext, Evidence: evidencePolicy, Deadline: now.Add(29 * time.Second), SessionToken: command.SessionToken})
+		runtimeDuration = time.Since(runtimeStarted)
 		if agentErr != nil {
 			runtime, schemaVersion, orchestrationVersion := "pi", "agent.result.v2", "pi-single.v2"
 			if reporter, ok := s.agent.(AgentRuntimeReporter); ok {
@@ -218,6 +246,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 			agentResult = AgentResult{Result: humanHandoffResult(agentErr), Provider: "unavailable", Model: "unavailable", Runtime: runtime, SchemaVersion: schemaVersion, Route: "handoff", OrchestrationVersion: orchestrationVersion, SafetyPolicyVersion: "device-safety.v1"}
 		}
 	}
+	validationStarted := time.Now()
 	result := agentResult.Result
 	if len(result.NextQuestions) == 0 {
 		result.NextQuestions = append([]string(nil), result.MissingInformation...)
@@ -241,7 +270,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		}
 	}
 	if len(result.Citations) > 0 {
-		if err := s.store.ValidateCitations(ctx, command.Actor, session.DeviceID, result.Citations); err != nil {
+		if err := s.diagnosisStore.ValidateCitations(ctx, command.Actor, session.DeviceID, result.Citations); err != nil {
 			result = humanHandoffResult(fmt.Errorf("citation validation failed: %w", err))
 			result.HandoffReason = "citation_validation_failed"
 			assessment = assessEvidence(capabilityResolution, nil)
@@ -326,19 +355,55 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	finishedAt := s.clock.Now().UTC()
 	record := DiagnosticRecord{
 		Actor: command.Actor, MessageID: messageID, SessionID: session.ID, DeviceID: session.DeviceID, Content: content,
+		AttachmentIDs:  append([]uuid.UUID(nil), command.AttachmentIDs...),
 		IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Result: result, Draft: draft,
 		Agent: AgentRunRecord{
 			ID: runID, Provider: provider, Model: model, SchemaVersion: valueOrAgentMetadata(agentResult.SchemaVersion, "agent.result.v2"), InputHash: requestHash,
 			Status: status, HandoffReason: result.HandoffReason, ErrorClass: result.ErrorClass,
 			Runtime: valueOrAgentMetadata(agentResult.Runtime, "pi"), Route: valueOrAgentMetadata(agentResult.Route, map[bool]string{true: "handoff", false: "single"}[result.ShouldEscalate]),
 			ModelCalls: agentResult.ModelCalls, ToolCalls: agentResult.ToolCalls, InputTokens: agentResult.InputTokens, OutputTokens: agentResult.OutputTokens,
-			ToolTurns: agentResult.ToolTurns, DeferredToolCalls: agentResult.DeferredToolCalls, CancellationReason: agentResult.CancellationReason,
+			ToolTurns: agentResult.ToolTurns, CachedToolCalls: agentResult.CachedToolCalls, DeferredToolCalls: agentResult.DeferredToolCalls, CancellationReason: agentResult.CancellationReason,
 			EstimatedCostUSD: agentResult.EstimatedCostUSD, OrchestrationVersion: valueOrAgentMetadata(agentResult.OrchestrationVersion, "pi-single.v2"), SafetyPolicyVersion: valueOrAgentMetadata(agentResult.SafetyPolicyVersion, "device-safety.v1"),
 			StartedAt: startedAt, FinishedAt: finishedAt, CreatedAt: now,
 		},
 		CreatedAt: now, Audit: entry,
 	}
-	return s.store.RecordDiagnostic(ctx, record)
+	persistenceStarted := time.Now()
+	persisted, recordErr := s.diagnosisStore.RecordDiagnostic(ctx, record)
+	observation := AgentRunObservation{
+		Provider:               provider,
+		Outcome:                status,
+		HandoffReason:          result.HandoffReason,
+		CapabilityGateDuration: capabilityGateDuration,
+		RuntimeDuration:        runtimeDuration,
+		ValidationDuration:     time.Since(validationStarted),
+		PersistenceDuration:    time.Since(persistenceStarted),
+		TotalDuration:          time.Since(executionStarted),
+		CachedToolCalls:        agentResult.CachedToolCalls,
+		Tools:                  agentToolObservations(result.ToolSummaries),
+	}
+	if recordErr != nil {
+		observation.Outcome = "persistence_failed"
+		s.observeAgentRun(observation)
+		return diagnosis.Result{}, recordErr
+	}
+	s.observeAgentRun(observation)
+	return persisted, nil
+}
+
+func agentToolObservations(summaries []diagnosis.ToolSummary) []AgentToolObservation {
+	if len(summaries) == 0 {
+		return nil
+	}
+	observations := make([]AgentToolObservation, 0, len(summaries))
+	for _, summary := range summaries {
+		duration := time.Duration(summary.DurationMS) * time.Millisecond
+		if duration < 0 {
+			duration = 0
+		}
+		observations = append(observations, AgentToolObservation{ToolName: summary.ToolName, Outcome: summary.Status, Duration: duration})
+	}
+	return observations
 }
 
 func (s *Service) SubmitDiagnosticOutcome(ctx context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome) (diagnosis.OutcomeFeedback, error) {
@@ -347,14 +412,14 @@ func (s *Service) SubmitDiagnosticOutcome(ctx context.Context, actor identity.Us
 	}
 	now := s.clock.Now().UTC()
 	entry := newAudit(s.ids.New(), "", actor.ID, actor.Role, "diagnostic_message", messageID, "outcome_update", now)
-	return s.store.UpsertDiagnosticOutcome(ctx, actor, messageID, outcome, entry)
+	return s.diagnosisStore.UpsertDiagnosticOutcome(ctx, actor, messageID, outcome, entry)
 }
 
 func (s *Service) GetDiagnosticOutcomeSummary(ctx context.Context, actor identity.User) (DiagnosticOutcomeSummary, error) {
 	if actor.Role != identity.RoleAdmin {
 		return DiagnosticOutcomeSummary{}, domain.ErrForbidden
 	}
-	return s.store.GetDiagnosticOutcomeSummary(ctx, actor)
+	return s.diagnosisStore.GetDiagnosticOutcomeSummary(ctx, actor)
 }
 
 func buildEvidencePolicy(manifest capability.Manifest, resolution CapabilityResolution) EvidencePolicy {
@@ -401,7 +466,7 @@ func containsFoldString(values []string, target string) bool {
 }
 
 func (s *Service) loadCapabilityDecisionContext(ctx context.Context, actor identity.User, sessionID uuid.UUID) ConversationContext {
-	history, err := s.store.GetDiagnosticSessionHistory(ctx, actor, sessionID, 0, 8)
+	history, err := s.diagnosisStore.GetDiagnosticSessionHistory(ctx, actor, sessionID, 0, 8)
 	if err != nil {
 		return ConversationContext{}
 	}

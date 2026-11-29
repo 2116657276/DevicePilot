@@ -73,7 +73,7 @@ describe("DiagnosticWorkspace", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "开始受控诊断" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "开始受控诊断" }));
     await waitFor(() => expect(api.createDiagnosticSession).toHaveBeenCalledWith("session-token", device.id));
-    await waitFor(() => expect(send).toHaveBeenCalledWith("session-token", "session-1", expect.any(String)));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("session-token", "session-1", expect.any(String), [], expect.any(String)));
 
     fireEvent.click(await screen.findByRole("button", { name: "请确认屏幕显示的实际错误码。" }));
     expect(screen.getByLabelText("诊断问题")).toHaveValue("请确认屏幕显示的实际错误码。");

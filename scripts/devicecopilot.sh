@@ -9,7 +9,8 @@ cd "$DEVICECOPILOT_ROOT"
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/devicecopilot.sh {api|ai|worker|migrate|ingest|retry-job|eval|validate-capabilities|capability-release-eval|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|integration-knowledge|prepare-model} [args...]' \
+    'usage: scripts/devicecopilot.sh {config-check|api|ai|worker|migrate|ingest|retry-job|eval|validate-capabilities|capability-release-eval|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|integration-knowledge|prepare-model} [args...]' \
+    '  config-check           validate local configuration without printing values' \
     '  api                    start Go API on HTTP_ADDR' \
     '  ai                     start Python AI on AI_HTTP_ADDR' \
     '  worker                 start the River worker' \
@@ -36,6 +37,9 @@ if [[ $# -gt 0 ]]; then
 fi
 
 case "$command" in
+  config-check)
+    exec go run ./cmd/configcheck "$@"
+    ;;
   api)
     exec go run ./cmd/api "$@"
     ;;

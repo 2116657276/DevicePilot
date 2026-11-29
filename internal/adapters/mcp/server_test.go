@@ -73,7 +73,7 @@ func newFixture(t *testing.T) fixture {
 		CanonicalURL: "https://example.test/mcp-fixture", RetrievedAt: now, Revision: "v1", License: "CC BY",
 		AllowedUse: "index and cite", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Creality"},
 		ApplicableModels: []string{"Ender-3 V2"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic,
-		ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, Content: content,
+		ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
 	})
 	if err != nil {
 		t.Fatalf("register source: %v", err)

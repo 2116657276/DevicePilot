@@ -30,6 +30,22 @@ func TestSourceValidationRequiresTraceableProvenance(t *testing.T) {
 	}
 }
 
+func TestDocumentValidationUsesSupportedParserMediaTypes(t *testing.T) {
+	now := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
+	for _, mediaType := range []string{"application/pdf", "text/html", "text/markdown", "text/plain", "text/yaml", "application/ini", "text/x-c++"} {
+		document := knowledge.Document{ID: uuid.New(), SourceID: uuid.New(), DocumentType: "manual", FileMediaType: mediaType, Language: "en", CreatedAt: now}
+		if err := document.Validate(); err != nil {
+			t.Fatalf("supported media type %q rejected: %v", mediaType, err)
+		}
+	}
+	for _, mediaType := range []string{"application/json", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "text/plain; charset=utf-8", "text/plain; charset=utf-8; malformed"} {
+		document := knowledge.Document{ID: uuid.New(), SourceID: uuid.New(), DocumentType: "manual", FileMediaType: mediaType, Language: "en", CreatedAt: now}
+		if !errors.Is(document.Validate(), domain.ErrValidation) {
+			t.Fatalf("unsupported media type %q was accepted", mediaType)
+		}
+	}
+}
+
 func TestRevisionStateMachineAndParsedShape(t *testing.T) {
 	now := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
 	revision := knowledge.DocumentRevision{ID: uuid.New(), DocumentID: uuid.New(), Revision: "v1", ContentSHA256: hash("source"), ObjectKey: "knowledge/source/v1/hash", Status: knowledge.RevisionPending, CreatedAt: now, UpdatedAt: now}

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 export const EXPECTED_KNOWLEDGE_TOOLS = [
   "get_device_context",
   "lookup_fault_code",
@@ -9,6 +11,14 @@ export const EXPECTED_KNOWLEDGE_TOOLS = [
 ] as const;
 
 export type KnowledgeToolName = (typeof EXPECTED_KNOWLEDGE_TOOLS)[number];
+
+/** The production Pi process only talks to the co-located Go control plane. */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (normalized.toLowerCase() === "localhost") return true;
+  const family = isIP(normalized);
+  return family === 4 ? normalized.startsWith("127.") : family === 6 && normalized === "::1";
+}
 
 export function assertExactToolSet(actual: readonly string[]): void {
   const expected = new Set<string>(EXPECTED_KNOWLEDGE_TOOLS);

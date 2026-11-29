@@ -2,7 +2,7 @@
 
 ## 当前实现状态
 
-当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟和登录结果指标；本轮还接入经 Go 校验后的诊断结果计数。Agent、工具、检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
+当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟、登录结果和经 Go 校验后的诊断结果计数；Pi 路径现已接入 Agent run、分阶段耗时、受控 handoff、实际远程知识工具执行、工具延迟和单次运行内缓存命中计数。检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
 
 ## 2026-08-21 R12 质量与结果信号
 
@@ -18,12 +18,11 @@ Go 使用 `log/slog` 输出结构化日志，Python 使用等价的 JSON 字段�
 
 ## 指标
 
-R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标覆盖 HTTP 请求、请求延迟、登录结果和经 Go 校验的诊断结果。Agent、工具、检索、River、解析/Embedding、引用校验、幂等冲突和实时连接指标是后续业务接入时的目标，不应从名称出现在规格中推断为已经导出。目标指标集合如下：
+R5 只接入一个成熟 Prometheus 客户端。当前可查询的指标覆盖 HTTP 请求、请求延迟、登录结果、经 Go 校验的诊断结果，以及 Pi Agent 的受限执行信号。检索、River、解析/Embedding、引用校验、幂等冲突和实时连接指标是后续业务接入时的目标，不应从名称出现在规格中推断为已经导出。目标指标集合如下：
 
-- 当前已导出：HTTP 请求量、状态码和延迟分位数；登录成功、失败和限流结果；诊断执行结果的能力状态、证据状态和是否转人工的有限枚举计数；
+- 当前已导出：HTTP 请求量、状态码和延迟分位数；登录成功、失败和限流结果；诊断执行结果的能力状态、证据状态和是否转人工的有限枚举计数；Pi run 的 provider/outcome、capability gate/runtime/validation/persistence/total 耗时、受控 handoff 原因、实际远程工具执行及其延迟、单次运行内缓存命中数；
 - 后续目标：SSE/WebSocket 连接数、重连数和补偿事件数；
-- 后续目标：Agent run 数量、成功率、平均耗时、最大步数命中和人工接管率；
-- 后续目标：工具调用成功率、超时率、参数拒绝数和每工具延迟；
+- 后续目标：最大步数命中、跨 run 质量趋势和基于固定评测集的成本/质量对比；
 - 后续目标：PostgreSQL 连接池、事务回滚、慢查询和 pgvector 查询延迟；
 - 后续目标：River 任务积压、重试、超时和最终失败数；
 - 后续目标：文档解析/OCR/Embedding 成功率、低质量文档数和索引对账差异；
@@ -33,7 +32,7 @@ R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标覆盖 H
 
 ## 指标名称和标签白名单
 
-实现时使用稳定 snake_case 名称，标签只允许以下低基数字段。当前可查询的指标为前四项，其余名称是后续接入规格：
+实现时使用稳定 snake_case 名称，标签只允许以下低基数字段。表中 `agent_*` 前缀的 Pi 指标现已导出，其余名称仍是后续接入规格：
 
 | 指标 | 允许标签 |
 | --- | --- |
@@ -42,9 +41,11 @@ R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标覆盖 H
 | `login_attempts_total` | `outcome` |
 | `diagnostic_outcomes_total` | `capability_status`、`evidence_status`、`escalated` |
 | `agent_runs_total` | `provider`、`outcome` |
+| `agent_run_duration_seconds` | `phase` |
 | `agent_handoffs_total` | `reason` |
-| `tool_executions_total` | `tool`、`outcome` |
-| `tool_execution_duration_seconds` | `tool` |
+| `agent_tool_executions_total` | `tool`、`outcome` |
+| `agent_tool_execution_duration_seconds` | `tool` |
+| `agent_cached_tool_calls_total` | `provider` |
 | `knowledge_retrieval_duration_seconds` | `path`、`outcome` |
 | `river_jobs_pending` | `kind` |
 | `river_jobs_retry_total` | `kind`、`reason` |
@@ -53,7 +54,7 @@ R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标覆盖 H
 | `citation_validation_failures_total` | `reason` |
 | `workorder_idempotency_conflicts_total` | `action` |
 
-`diagnostic_outcomes_total` 名称是历史兼容的“Go 已验证诊断执行结果”计数，不是 `diagnostic_outcomes` 用户反馈表的指标。用户反馈只通过管理员数据库聚合接口读取，绝不以 capability、user 或 message 作为 Prometheus 标签。禁止把 user ID、设备 ID、会话 ID、设备序列号、source URL、query、token、agent run ID、citation、模型输出、原始 handoff 原因或原始错误内容作为指标标签。
+`diagnostic_outcomes_total` 名称是历史兼容的“Go 已验证诊断执行结果”计数，不是 `diagnostic_outcomes` 用户反馈表的指标。用户反馈只通过管理员数据库聚合接口读取，绝不以 capability、user 或 message 作为 Prometheus 标签。Pi 指标会把未知 provider、tool、outcome 和 handoff 原因统一折叠为 `other`，不会将原始模型字段作为标签。禁止把 user ID、设备 ID、会话 ID、设备序列号、source URL、query、token、agent run ID、citation、模型输出、原始 handoff 原因或原始错误内容作为指标标签。
 
 ## Trace 和 Span 命名
 

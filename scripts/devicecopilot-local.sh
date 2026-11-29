@@ -15,7 +15,9 @@ LOG_DIR="$STATE_DIR/logs"
 PID_DIR="$STATE_DIR/pids"
 WEB_PORT="${WEB_PORT:-18100}"
 MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT:-19001}"
-LOCAL_MC_ALIAS="${DEVICECOPILOT_MC_ALIAS:-devicecopilot-local}"
+# 演示与常规本机启动必须使用同一个 MinIO 别名。优先采用项目配置中的
+# MINIO_MC_ALIAS，仍兼容早期 DEVICECOPILOT_MC_ALIAS。
+LOCAL_MC_ALIAS="${MINIO_MC_ALIAS:-${DEVICECOPILOT_MC_ALIAS:-devicecopilot-local}}"
 GO_CACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}"
 GO_PATH="${GOPATH:-/tmp/devicecopilot-gopath}"
 POSTGRES_STATE_FILE="$STATE_DIR/postgres.formula"
@@ -27,8 +29,9 @@ mkdir -p "$MC_CONFIG_DIR"
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/devicecopilot-local.sh {preflight|up|start|start-quality|stop|down|status|verify}' \
+    'usage: scripts/devicecopilot-local.sh {preflight|deps-up|up|start|start-quality|stop|down|status|verify}' \
     '  preflight  检查本机依赖、PostgreSQL、MinIO 和已运行服务' \
+    '  deps-up    仅确保本机 PostgreSQL、MinIO 和审计 bucket 可用' \
     '  up         检查并启动本机依赖、服务和前端，然后打开浏览器' \
     '  start      启动 MinIO、Python AI、Go API、Worker 和前端；启用 Agent 时启动 Pi Runtime' \
     '  start-quality  重启 Go/Python AI/Pi Runtime 并显式启动受保护的 DeepSeek 严格质量链路（本地验收请使用 AGENT_PROVIDER=fixture start）' \
@@ -36,6 +39,10 @@ usage() {
     '  down       停止本脚本启动的进程，并关闭本次自动启动的 PostgreSQL' \
     '  status     显示服务状态，不显示密钥和完整日志' \
     '  verify     执行完整本机门禁并生成脱敏报告（含前端 real API E2E）'
+}
+
+config_check() {
+  "$DEVICECOPILOT_ROOT/scripts/devicecopilot.sh" config-check
 }
 
 pid_file() {
@@ -155,6 +162,20 @@ init_bucket() {
   mc mb --ignore-existing "$LOCAL_MC_ALIAS/$MINIO_BUCKET" >/dev/null
 }
 
+deps_up() {
+  config_check
+  for command in psql mc curl; do
+    command -v "$command" >/dev/null 2>&1 || {
+      printf '缺少 %s 命令，无法准备本机依赖。\n' "$command" >&2
+      return 1
+    }
+  done
+  ensure_postgres
+  start_minio
+  init_bucket
+  printf '%s\n' '本机依赖已就绪：PostgreSQL、MinIO 和审计 bucket。'
+}
+
 build_go_runtime() {
   mkdir -p "$BIN_DIR"
   GOCACHE="$GO_CACHE" GOPATH="$GO_PATH" go build -o "$BIN_DIR/devicecopilot-api" ./cmd/api
@@ -239,10 +260,13 @@ start_worker() {
   local worker_actor
   worker_actor="$(psql "$DATABASE_URL" -Atqc "select id from users where role = 'admin' order by created_at, id limit 1")"
   if [[ -z "$worker_actor" ]]; then
-    printf '%s\n' '没有管理员账号，跳过 Worker；API 和查询验证仍可继续。' >&2
-    return 0
+    # 附件校验不依赖管理员；只有资料解析任务需要 WORKER_ACTOR_ID。不能因
+    # 尚未创建管理员而让上传文件永久停在 uploaded 状态。
+    printf '%s\n' '没有管理员账号；Worker 将只处理附件，资料解析任务保持禁用。' >&2
+    WORKER_ACTOR_ID="" nohup "$BIN_DIR/devicecopilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
+  else
+    WORKER_ACTOR_ID="$worker_actor" nohup "$BIN_DIR/devicecopilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
   fi
-  WORKER_ACTOR_ID="$worker_actor" nohup "$BIN_DIR/devicecopilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
   echo "$!" > "$(pid_file worker)"
 }
 
@@ -269,10 +293,8 @@ start_web() {
 }
 
 start_all() {
-  ensure_postgres
+  deps_up
   scripts/devicecopilot.sh migrate
-  start_minio
-  init_bucket
   start_ai
   build_go_runtime
   start_agent_runtime
@@ -360,13 +382,10 @@ open_web() {
 }
 
 up() {
-  # 先做一次只读检查；若仅 PostgreSQL 未启动，尝试启动已安装的本机
-  # Homebrew 服务。其他依赖仍要求用户明确安装，避免隐式联网下载。
-  if ! preflight; then
-    ensure_postgres
-  fi
-  preflight
+  # 只有 PostgreSQL 未启动时才尝试拉起已安装的本机 Homebrew 服务；其余
+  # 依赖始终要求用户明确安装，避免隐式联网下载。
   start_all
+  preflight
   open_web
 }
 
@@ -399,6 +418,12 @@ status_all() {
 
 preflight() {
   local failed=0
+	if config_check; then
+		printf '%s\n' 'configuration valid'
+	else
+		printf '%s\n' 'configuration invalid'
+		failed=1
+	fi
   for command in go uv psql curl; do
     if command -v "$command" >/dev/null 2>&1; then
       printf 'dependency %-8s ok\n' "$command"
@@ -432,12 +457,39 @@ verify_all() {
   mkdir -p "$report_dir"
   : > "$steps_file"
 
+  # 综合验证使用与 make demo 相同的确定性 Pi Fixture，确保真实 API E2E
+  # 可独立执行而无需 DeepSeek 凭据，也不会把 Fixture 结果误称为模型质量。
+  export AGENT_ENABLED=true
+  export AGENT_PROVIDER=fixture
+  export DEEPSEEK_MODEL=r6-2-fixture
+  export MCP_ENABLED=true
+  export MCP_ALLOWED_ORIGINS=
+  export AGENT_RUNTIME_HOST=127.0.0.1
+  export AGENT_RUNTIME_PORT="${PI_AGENT_SERVICE_URL##*:}"
+  export MCP_ENDPOINT="http://127.0.0.1:${HTTP_ADDR##*:}/internal/mcp"
+
   # Worker 不参与代码门禁期间的共享测试数据库，避免它消费集成测试刚入队的
   # knowledge revision 任务，改变测试预期的 pending -> processing 状态。
   # `LOCAL_START_WORKER=false` 只能阻止 start_all 新起 Worker；如果调用者
   # 已经通过 `local-start` 启动了托管 Worker，必须先停止它，否则仍会与
   # PostgreSQL 集成测试竞争同一 revision 的状态流转。
   stop_one worker
+  stop_one web
+  stop_one api
+  stop_one agent-runtime
+  stop_one ai
+  local service label url
+  for service in \
+    "前端开发服务器|http://127.0.0.1:${WEB_PORT}" \
+    "Go API|http://127.0.0.1:${HTTP_ADDR##*:}/healthz" \
+    "Pi Runtime|${PI_AGENT_SERVICE_URL%/}/healthz"; do
+    label="${service%%|*}"
+    url="${service#*|}"
+    if http_ready "$url"; then
+      printf '本机验证无法复用未受管的%s；请先停止占用端口的进程后重试。\n' "$label" >&2
+      return 1
+    fi
+  done
   LOCAL_START_WORKER=false start_all
 
   run_step() {
@@ -467,7 +519,8 @@ verify_all() {
   run_step dataset-check make open-firmware-dataset-check
   run_step events make r8-events-eval
   run_step release-scan make release-scan
-  run_step frontend-e2e-mock make web-e2e-mock
+  run_step frontend-quality make web-quality
+  start_worker
   run_step frontend-e2e-real make web-e2e-real
 
   local r8_report=""
@@ -491,6 +544,9 @@ command="${1:-}"
 case "$command" in
   preflight)
     preflight
+    ;;
+  deps-up)
+    deps_up
     ;;
   up)
     up

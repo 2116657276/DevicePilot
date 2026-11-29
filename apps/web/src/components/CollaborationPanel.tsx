@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Input, List, Modal, Select, Space, Spin, Tag, Typography } from "antd";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Button, Card, Empty, Input, Modal, Select, Skeleton, Space, Tag, Timeline, Typography } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, displayApiError, type User, type WorkOrder } from "../api/client";
+import { api, ApiError, displayApiError, newIdempotencyKey, type User, type WorkOrder, type WorkOrderEvent } from "../api/client";
+import { useWorkOrderEvents, type WorkOrderStreamState } from "../features/workspace/useWorkOrderEvents";
 
 const { Text } = Typography;
 
@@ -9,6 +10,7 @@ type CollaborationPanelProps = {
   token: string;
   user: User;
   order: WorkOrder;
+  eventFeed?: { events: WorkOrderEvent[]; streamState: WorkOrderStreamState };
 };
 
 function statusLabel(status: WorkOrder["status"]): string {
@@ -65,7 +67,18 @@ function requiresTransitionConfirmation(status: WorkOrder["status"]): boolean {
   return status === "cancelled" || status === "rejected" || status === "closed";
 }
 
-export function CollaborationPanel({ token, user, order }: CollaborationPanelProps) {
+function eventLabel(type: string): string {
+  const labels: Record<string, string> = {
+    work_order_created: "工单已创建",
+    work_order_assigned: "已分派工程师",
+    work_order_status_changed: "状态已更新",
+    work_order_comment_added: "新增协作记录",
+    work_order_repair_result_recorded: "已记录维修结果",
+  };
+  return labels[type] ?? "工单发生更新";
+}
+
+export function CollaborationPanel({ token, user, order, eventFeed }: CollaborationPanelProps) {
   const queryClient = useQueryClient();
   const isStaff = user.role !== "customer";
   const canAssign = user.role === "support_agent" || user.role === "admin";
@@ -79,6 +92,9 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [pendingTransition, setPendingTransition] = useState<WorkOrder["status"]>();
+  const pendingActionKeys = useRef(new Map<string, string>());
+  const localEventFeed = useWorkOrderEvents(token, eventFeed ? undefined : order.id);
+  const { events, streamState } = eventFeed ?? localEventFeed;
 
   const commentsQuery = useQuery({
     queryKey: ["work-order-comments", order.id],
@@ -102,11 +118,14 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
   );
   const repairResultMissing = repairQuery.error instanceof ApiError && repairQuery.error.code === "not_found";
 
-  async function run(action: string, operation: () => Promise<unknown>) {
+  async function run(action: string, intent: string, operation: (key: string) => Promise<unknown>) {
     setBusy(action);
     setError("");
+    const key = pendingActionKeys.current.get(intent) ?? newIdempotencyKey();
+    pendingActionKeys.current.set(intent, key);
     try {
-      await operation();
+      await operation(key);
+      pendingActionKeys.current.delete(intent);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["work-orders"] }),
         queryClient.invalidateQueries({ queryKey: ["work-order-events", order.id] }),
@@ -133,7 +152,7 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
     setVerification("");
     setPartsUsed("");
     setPendingTransition(undefined);
-  }, [order.id]);
+  }, [order.assignedTechnicianId, order.id]);
 
   useEffect(() => {
     if (!repairQuery.data || repairQuery.data.workOrderId !== order.id) return;
@@ -141,11 +160,11 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
     setResolution(repairQuery.data.resolution);
     setVerification(repairQuery.data.verification);
     setPartsUsed(repairQuery.data.partsUsed ?? "");
-  }, [order.id, repairQuery.data?.updatedAt]);
+  }, [order.id, repairQuery.data]);
 
   async function transition(status: WorkOrder["status"]) {
     setPendingTransition(undefined);
-    await run(`transition:${status}`, () => api.transitionWorkOrder(token, order.id, status));
+    await run(`transition:${status}`, `transition:${order.id}:${status}`, (key) => api.transitionWorkOrder(token, order.id, status, "", key));
   }
 
   function requestTransition(status: WorkOrder["status"]) {
@@ -158,7 +177,7 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
 
   return (
     <Card title="协作与维修记录" className="card-gap" data-testid="collaboration-panel">
-      <Space direction="vertical" size="middle" className="full-width">
+      <Space orientation="vertical" size="middle" className="full-width">
         <Space wrap>
           <Tag color={isStaff ? "blue" : "green"}>{isStaff ? "协作账号" : "客户视图"}</Tag>
           <Text type="secondary">当前状态：{statusLabel(order.status)}</Text>
@@ -185,11 +204,16 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
           </div>
         )}
 
-        {error && <Alert showIcon type="error" message={error} />}
+        {error && <Alert showIcon type="error" title={error} />}
+
+        <div className="work-order-timeline" aria-label="工单处理时间线">
+          <Space align="center" size="small"><Text strong>处理时间线</Text><Tag color={streamState === "connected" ? "green" : streamState === "fallback" ? "gold" : "default"}>{streamState === "connected" ? "实时连接" : streamState === "fallback" ? "轮询补偿" : "等待事件"}</Tag></Space>
+          {events.length > 0 ? <Timeline items={events.slice(-8).reverse().map((event) => ({ key: String(event.sequence), children: <Space orientation="vertical" size={0}><Text>{eventLabel(event.type)}</Text><Text type="secondary">{new Date(event.createdAt).toLocaleString()}</Text></Space> }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理事件" />}
+        </div>
 
         {canAssign && (
           <Space wrap>
-            {collaboratorsQuery.error && <Alert type="error" showIcon message="工程师列表暂时不可用" action={<Button size="small" onClick={() => void collaboratorsQuery.refetch()}>重试工程师列表</Button>} />}
+            {collaboratorsQuery.error && <Alert type="error" showIcon title="工程师列表暂时不可用" action={<Button size="small" onClick={() => void collaboratorsQuery.refetch()}>重试工程师列表</Button>} />}
             <Select
               aria-label="选择工程师"
               placeholder="选择工程师"
@@ -204,7 +228,7 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
               type="primary"
               disabled={Boolean(collaboratorsQuery.error) || !technicianId || !["submitted", "assigned", "reopened"].includes(order.status)}
               loading={busy === "assign"}
-              onClick={() => void run("assign", () => api.assignWorkOrderTechnician(token, order.id, technicianId))}
+              onClick={() => void run("assign", `assign:${order.id}:${technicianId}`, (key) => api.assignWorkOrderTechnician(token, order.id, technicianId, key))}
             >
               分派工程师
             </Button>
@@ -213,23 +237,21 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
 
         <div>
           <Text strong>评论与备注</Text>
-          {commentsQuery.isLoading ? <Spin size="small" /> : commentsQuery.error ? <Alert type="error" showIcon message="评论暂时不可用" description={displayApiError(commentsQuery.error)} action={<Button size="small" onClick={() => void commentsQuery.refetch()}>重试评论</Button>} /> : commentsQuery.data && commentsQuery.data.length > 0 ? (
-            <List
-              size="small"
-              dataSource={commentsQuery.data}
-              renderItem={(value) => (
-                <List.Item>
-                  <Space direction="vertical" size={0}>
+          {commentsQuery.isLoading ? <Skeleton active title={{ width: "32%" }} paragraph={{ rows: 3, width: ["100%", "88%", "72%"] }} /> : commentsQuery.error ? <Alert type="error" showIcon title="评论暂时不可用" description={displayApiError(commentsQuery.error)} action={<Button size="small" onClick={() => void commentsQuery.refetch()}>重试评论</Button>} /> : commentsQuery.data && commentsQuery.data.length > 0 ? (
+            <ul className="collaboration-comment-list">
+              {commentsQuery.data.map((value) => (
+                <li key={value.id}>
+                  <Space orientation="vertical" size={0}>
                     <Space size="small">
                       <Tag color={value.visibility === "internal" ? "orange" : "green"}>{value.visibility === "internal" ? "内部" : "客户可见"}</Tag>
                       <Text type="secondary">{new Date(value.createdAt).toLocaleString()}</Text>
                     </Space>
                     <Text>{value.body}</Text>
                   </Space>
-                </List.Item>
-              )}
-            />
-          ) : <Text type="secondary">暂无评论或备注</Text>}
+                </li>
+              ))}
+            </ul>
+          ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无评论或备注" />}
         </div>
 
         <Input.TextArea
@@ -255,7 +277,7 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
             type="primary"
             disabled={!comment.trim()}
             loading={busy === "comment"}
-            onClick={() => void run("comment", () => api.createWorkOrderComment(token, order.id, visibility, comment.trim()))}
+            onClick={() => void run("comment", `comment:${order.id}:${visibility}:${comment.trim()}`, (key) => api.createWorkOrderComment(token, order.id, visibility, comment.trim(), key))}
           >
             添加{isStaff && visibility === "internal" ? "内部备注" : "评论"}
           </Button>
@@ -264,20 +286,25 @@ export function CollaborationPanel({ token, user, order }: CollaborationPanelPro
         {canRecordRepair && (
           <div className="collaboration-repair-form">
             <Text strong>维修结果</Text>
-            {repairQuery.error && !repairResultMissing && <Alert type="error" showIcon message="维修记录暂时不可用" description={displayApiError(repairQuery.error)} action={<Button size="small" onClick={() => void repairQuery.refetch()}>重试维修记录</Button>} />}
-            {repairQuery.data && <Alert type="info" showIcon message={`最近记录：${new Date(repairQuery.data.updatedAt).toLocaleString()}`} />}
-            <Input aria-label="实际故障" placeholder="实际故障" value={actualFault} onChange={(event) => setActualFault(event.target.value)} />
-            <Input.TextArea aria-label="处理方案" placeholder="处理方案" rows={2} value={resolution} onChange={(event) => setResolution(event.target.value)} />
-            <Input.TextArea aria-label="验证结果" placeholder="验证结果" rows={2} value={verification} onChange={(event) => setVerification(event.target.value)} />
-            <Input aria-label="使用部件" placeholder="使用部件（可选）" value={partsUsed} onChange={(event) => setPartsUsed(event.target.value)} />
-            <Button
-              type="primary"
-              disabled={!actualFault.trim() || !resolution.trim() || !verification.trim()}
-              loading={busy === "repair"}
-              onClick={() => void run("repair", () => api.saveWorkOrderRepairResult(token, order.id, { actualFault: actualFault.trim(), resolution: resolution.trim(), verification: verification.trim(), partsUsed: partsUsed.trim() }))}
-            >
-              保存维修结果
-            </Button>
+            {repairQuery.isLoading ? <Skeleton active title={{ width: "30%" }} paragraph={{ rows: 4 }} /> : <>
+              {repairQuery.error && !repairResultMissing && <Alert type="error" showIcon title="维修记录暂时不可用" description={displayApiError(repairQuery.error)} action={<Button size="small" onClick={() => void repairQuery.refetch()}>重试维修记录</Button>} />}
+              {repairQuery.data && <Alert type="info" showIcon title={`最近记录：${new Date(repairQuery.data.updatedAt).toLocaleString()}`} />}
+              <Input aria-label="实际故障" placeholder="实际故障" value={actualFault} onChange={(event) => setActualFault(event.target.value)} />
+              <Input.TextArea aria-label="处理方案" placeholder="处理方案" rows={2} value={resolution} onChange={(event) => setResolution(event.target.value)} />
+              <Input.TextArea aria-label="验证结果" placeholder="验证结果" rows={2} value={verification} onChange={(event) => setVerification(event.target.value)} />
+              <Input aria-label="使用部件" placeholder="使用部件（可选）" value={partsUsed} onChange={(event) => setPartsUsed(event.target.value)} />
+              <Button
+                type="primary"
+                disabled={!actualFault.trim() || !resolution.trim() || !verification.trim()}
+                loading={busy === "repair"}
+                onClick={() => {
+                  const body = { actualFault: actualFault.trim(), resolution: resolution.trim(), verification: verification.trim(), partsUsed: partsUsed.trim() };
+                  void run("repair", `repair:${order.id}:${JSON.stringify(body)}`, (key) => api.saveWorkOrderRepairResult(token, order.id, body, key));
+                }}
+              >
+                保存维修结果
+              </Button>
+            </>}
           </div>
         )}
       </Space>

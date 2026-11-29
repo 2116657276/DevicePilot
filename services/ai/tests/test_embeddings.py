@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from app.embeddings.service import BGEM3Embedder
 
 
@@ -32,3 +34,10 @@ def test_local_model_path_is_loaded_offline(monkeypatch) -> None:
     assert len(vectors) == 1
     assert len(vectors[0]) == 1024
     assert calls == [("/tmp/bge-m3", {"local_files_only": True})]
+
+
+def test_bge_embedder_rejects_missing_local_model_path_without_importing_runtime() -> None:
+    embedder = BGEM3Embedder(model_version="test", batch_id="batch")
+
+    with pytest.raises(RuntimeError, match="EMBEDDING_MODEL_PATH is required"):
+        embedder.embed(["query"])

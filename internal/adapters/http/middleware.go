@@ -106,6 +106,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		if isRequestBodyTooLarge(err) {
+			writePayloadTooLarge(w, r, "请求体超过大小限制")
+			return false
+		}
 		writeAppError(w, r, domain.ErrValidation)
 		return false
 	}
@@ -115,6 +119,11 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 		return false
 	}
 	return true
+}
+
+func isRequestBodyTooLarge(err error) bool {
+	var maxBytesError *http.MaxBytesError
+	return errors.As(err, &maxBytesError)
 }
 
 func writeAppError(w http.ResponseWriter, r *http.Request, err error) {
@@ -129,6 +138,10 @@ func writeRateLimited(w http.ResponseWriter, r *http.Request, retryAfter time.Du
 	seconds := int64((retryAfter + time.Second - 1) / time.Second)
 	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 	writeProblem(w, r, http.StatusTooManyRequests, "rate_limited", detail)
+}
+
+func writePayloadTooLarge(w http.ResponseWriter, r *http.Request, detail string) {
+	writeProblem(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", detail)
 }
 
 func httpError(err error) (int, string, string) {

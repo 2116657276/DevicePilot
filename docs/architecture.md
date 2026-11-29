@@ -8,7 +8,7 @@ DeviceCopilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 A
 
 ### 契约版本边界
 
-仓库中的版本号按协议边界独立管理，而不是全局同步递增：公开 HTTP 使用 `/v1`；当前 Go 与 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Python 数据服务使用 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Go Knowledge MCP 使用 `knowledge.read.v1`。诊断结果的公开响应继续使用 `agent.result.v1` 结构，并可附带 `diagnostic-capability.v1` 与 `evidence-packet.v1` 的脱敏摘要。内部 Agent 升级不要求公开 API 升级，只有公开请求或响应发生不兼容变化时才新增 `/v2`。这些内部协议不改变公开路由、数据库结构或跨进程职责。
+仓库中的版本号按协议边界独立管理，而不是全局同步递增：公开 HTTP 使用 `/v1`；当前 Go 与 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Python 数据服务使用 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Go Knowledge MCP 使用 `knowledge.read.v1`。诊断结果的公开响应继续使用 `agent.result.v1` 结构，并可附带 `diagnostic-capability.v1` 与 `evidence-packet.v1` 的脱敏摘要。内部 Agent 升级不要求公开 API 升级，只有公开请求或响应发生不兼容变化时才新增 `/v2`；如需新增有界运行元数据，使用独立、向前兼容的数据库迁移，但不改变公开路由或跨进程职责。
 
 ## 目标运行时拓扑
 
@@ -16,7 +16,7 @@ DeviceCopilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 A
 flowchart LR
     U["用户 / 客服 / 工程师"] --> G["Go API 与业务控制面"]
     G --> DB["PostgreSQL + pgvector"]
-    G --> M["MinIO"]
+    G --> M["MinIO\n知识原件 / 诊断附件"]
     W["Go River Worker"] --> DB
     W --> PY["Python AI Data Service"]
     PY --> D["Docling / BGE-M3"]
@@ -52,7 +52,7 @@ Go 是唯一业务写入者，负责身份、RBAC、设备与型号解析、能�
 
 ### TypeScript Pi Agent Runtime
 
-Pi Runtime 负责在线单 Agent loop、Provider、内存会话、工具事件和结构化候选输出。普通验收使用确定性本地 Fixture，真实 Provider 只在显式质量命令中启用。它只接收 Go 已解析的 capability/session/evidence policy，不能自行扩大资料范围、调用额外工具或写业务事实。Runtime 不连接 PostgreSQL、MinIO、Redis，不执行 Shell、文件操作或任意网络工具，不持久化业务会话和 Provider 凭据。
+Pi Runtime 负责在线单 Agent loop、Provider、内存会话、工具事件和结构化候选输出。普通验收使用确定性本地 Fixture，真实 Provider 只在显式质量命令中启用。它只接收 Go 已解析的 capability/session/evidence policy，不能自行扩大资料范围、调用额外工具或写业务事实。Runtime 不连接 PostgreSQL、MinIO、Redis，不执行 Shell、文件操作或任意网络工具，不持久化业务会话和 Provider 凭据；Pi→MCP 与 Go→Pi 均只接受无凭据、无查询参数的本机 HTTP 服务地址。
 
 多 Agent 不是当前运行时能力。只有 ADR 0011 的冻结复杂集收益、安全门禁和独立 ADR 同时成立后，才可把 Team 作为一个单独实验立项；它不属于当前拓扑、时序、质量结论或对外承诺。
 
@@ -102,7 +102,7 @@ sequenceDiagram
 - Domain 不依赖 HTTP、MCP、数据库、对象存储、模型供应商或 Agent 框架。
 - Application 编排事务和端口；Adapters 负责协议与基础设施。
 - Pi Runtime 禁用所有内置 Coding Tools、项目/用户扩展、Skills、Prompt、文件会话和凭据落盘。
-- Agent、MCP 和 HTTP Handler 不得绕过 Application/Domain 写数据库。
+- Agent、MCP、HTTP Handler 和附件任务处理器不得绕过 Application/Domain 写数据库。
 - PostgreSQL + pgvector 是唯一数据库和向量检索方案；Redis、Qdrant 和 MySQL 不在当前架构中。
 - 不保存思维链、完整 Prompt、完整工具正文、API Key 或用户会话 token。
 
@@ -120,10 +120,10 @@ sequenceDiagram
 
 模型、Embedding 设备、OCR 能力和服务地址由环境变量控制，但不能改变领域接口、引用格式或安全边界。依赖版本必须由 `go.mod`、`pyproject.toml`、`uv.lock`、前端 lockfile 和 Pi Runtime lockfile 固定；第三方许可证和外部资料边界统一记录在 `THIRD-PARTY-NOTICES.md` 及来源登记中。
 
-当前不选择 MySQL、Qdrant、默认 Redis、多个 Agent 编排框架、任意 SQL 工具或真实打印机控制库。未来如果需要 Redis、WebSocket、附件、图片分析或多实例调度，必须先有独立 ADR、故障降级定义和契约/安全回归证据。
+当前不选择 MySQL、Qdrant、默认 Redis、多个 Agent 编排框架、任意 SQL 工具或真实打印机控制库。诊断附件与异步任务运营按 [ADR 0014](adr/0014-diagnostic-attachments-and-task-operations.md) 采用现有 MinIO、PostgreSQL 和 River；图片分析、附件自动外发、WebSocket 或多实例调度仍必须先有独立 ADR、故障降级定义和契约/安全回归证据。
 
 ## 一致性、降级与观测
 
 诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
 
-Go 生成并贯穿 `trace_id` 与 `agent_run_id`。观测只记录 runtime、route、角色、工具名、参数哈希、引用数、错误类、耗时、Token、估算费用和最终结果哈希；HTTP 还导出只含有限枚举的诊断能力状态、证据状态与是否 handoff 计数，不包含用户、设备、会话、问题、引用或模型正文。历史 R10 与严格 DeepSeek 报告仍按各自冻结数据集解释，不外推为生产准确率。
+Go 生成并贯穿 `trace_id` 与 `agent_run_id`。观测只记录 runtime、route、角色、工具名、参数哈希、引用数、错误类、耗时、Token、估算费用、单次运行内缓存命中数和最终结果哈希；HTTP 还导出只含有限枚举的诊断能力状态、证据状态、是否 handoff、Agent 阶段耗时和实际远程工具执行计数，不包含用户、设备、会话、问题、引用或模型正文。历史 R10 与严格 DeepSeek 报告仍按各自冻结数据集解释，不外推为生产准确率。

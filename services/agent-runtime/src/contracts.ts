@@ -9,7 +9,6 @@ const nonBlank = (maximum: number) => z.string().trim().min(1).max(maximum);
 const textList = z.array(nonBlank(2_000)).max(20);
 
 export const PI_SINGLE_ORCHESTRATION_VERSION = "pi-single.v2" as const;
-export const PI_ROUTED_ORCHESTRATION_VERSION = "pi-routed.v1" as const;
 export const DEVICE_SAFETY_POLICY_VERSION = "device-safety.v1" as const;
 
 export const AgentRequestV2Schema = z.strictObject({
@@ -159,27 +158,15 @@ const toolSummary = z.strictObject({
   }
 });
 
-const contribution = z.strictObject({
-  role: z.enum(["manual_researcher", "case_researcher"]),
-  status: z.enum(["completed", "partial", "failed"]),
-  claimSummaries: textList,
-  citationIndexes: z.array(z.int().nonnegative()).max(20),
-  conflicts: textList,
-  missingInformation: textList,
-  toolSummaries: z.array(toolSummary).max(10),
-  usage: z.strictObject({
-    modelCalls: z.int().nonnegative().max(3),
-    toolCalls: z.int().nonnegative().max(5),
-  }),
-});
-
 export const AgentResultV2Schema = z.strictObject({
   schemaVersion: z.enum(["agent.result.v2", "agent.result.v3"]),
   agentRunId: uuid,
   sessionId: uuid,
-  route: z.enum(["single", "team", "handoff"]),
+  route: z.enum(["single", "handoff"]),
   diagnostic,
-  contributions: z.array(contribution).max(2),
+  // Kept as a required empty array for wire compatibility. The only current
+  // production runtime is the bounded single Pi agent.
+  contributions: z.array(z.never()).max(0),
   safetyDecision: z.strictObject({
     decision: z.enum(["allow", "revise", "handoff"]),
     reasonCodes: z.array(z.string().max(120)).max(20),
@@ -189,9 +176,10 @@ export const AgentResultV2Schema = z.strictObject({
     modelCalls: z.int().nonnegative().max(10),
     toolCalls: z.int().nonnegative().max(10),
     toolTurns: z.int().nonnegative().max(10),
+    cachedToolCalls: z.int().nonnegative().max(8),
     deferredToolCalls: z.int().nonnegative().max(64),
     cancellationReason: z.enum(["runtime_timeout", "mcp_timeout"]).nullable(),
-    orchestrationVersion: z.enum([PI_SINGLE_ORCHESTRATION_VERSION, PI_ROUTED_ORCHESTRATION_VERSION]),
+    orchestrationVersion: z.literal(PI_SINGLE_ORCHESTRATION_VERSION),
     safetyPolicyVersion: z.literal(DEVICE_SAFETY_POLICY_VERSION),
     inputTokens: z.int().nonnegative(),
     outputTokens: z.int().nonnegative(),
@@ -204,10 +192,10 @@ export const AgentResultV2Schema = z.strictObject({
   if (containsUnpairedSurrogate(value)) {
     context.addIssue({ code: "custom", message: "result contains an unpaired UTF-16 surrogate" });
   }
-  if (value.route !== "team" && value.usage.toolCalls > value.usage.toolTurns) {
-    context.addIssue({ code: "custom", path: ["usage", "toolCalls"], message: "toolCalls cannot exceed toolTurns" });
+  if (value.usage.toolCalls + value.usage.cachedToolCalls > value.usage.toolTurns) {
+    context.addIssue({ code: "custom", path: ["usage", "toolCalls"], message: "real and cached tool calls cannot exceed toolTurns" });
   }
-  if (value.route !== "team" && value.usage.toolTurns > value.usage.modelCalls) {
+  if (value.usage.toolTurns > value.usage.modelCalls) {
     context.addIssue({ code: "custom", path: ["usage", "toolTurns"], message: "toolTurns cannot exceed modelCalls" });
   }
   const attemptedSummaryCount = value.toolSummaries.filter((summary) => summary.status !== "denied").length;
@@ -220,17 +208,11 @@ export const AgentResultV2Schema = z.strictObject({
   if (attemptedSummaryCount < value.usage.toolCalls && !hardDeadlinePrefix) {
     context.addIssue({ code: "custom", path: ["toolSummaries"], message: "incomplete tool summaries require a runtime hard deadline" });
   }
-  if (value.route === "team" && value.usage.orchestrationVersion !== PI_ROUTED_ORCHESTRATION_VERSION) {
-    context.addIssue({ code: "custom", path: ["usage", "orchestrationVersion"], message: "team route requires routed orchestration" });
-  }
-  if (value.route !== "team" && value.usage.orchestrationVersion !== PI_SINGLE_ORCHESTRATION_VERSION) {
+  if (value.usage.orchestrationVersion !== PI_SINGLE_ORCHESTRATION_VERSION) {
     context.addIssue({ code: "custom", path: ["usage", "orchestrationVersion"], message: "single route requires single orchestration" });
   }
-  if (value.route === "single" && value.contributions.length !== 0) {
-    context.addIssue({ code: "custom", path: ["contributions"], message: "single route cannot contain specialist contributions" });
-  }
-  if (value.route === "team" && value.contributions.length === 0) {
-    context.addIssue({ code: "custom", path: ["contributions"], message: "team route requires specialist contributions" });
+  if (value.contributions.length !== 0) {
+    context.addIssue({ code: "custom", path: ["contributions"], message: "single Pi runtime cannot contain specialist contributions" });
   }
   if (value.route === "handoff") {
     if (!value.diagnostic.shouldEscalate || value.diagnostic.handoffReason === null || value.diagnostic.handoffReason.trim() === "") {
@@ -273,11 +255,11 @@ export const AgentResultV2Schema = z.strictObject({
 
 export type AgentResultV2 = z.infer<typeof AgentResultV2Schema>;
 export type RuntimeToolSummary = z.infer<typeof toolSummary>;
-export type AgentContribution = z.infer<typeof contribution>;
 
 export interface RuntimeExecutionStats {
   modelCalls: number;
   toolTurns: number;
+  cachedToolCalls: number;
   deferredToolCalls: number;
   inputTokens: number;
   outputTokens: number;
@@ -294,9 +276,6 @@ export interface ModelRunContext {
 
 export interface ModelRuntime {
   run(context: ModelRunContext): Promise<StrictModelOutput>;
-  /** Optional deterministic routed result metadata supplied by fixed-role runtimes. */
-  readonly route?: "team";
-  readonly contributions?: AgentContribution[];
 }
 
 export class ControlledHandoffError extends Error {

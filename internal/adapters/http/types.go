@@ -1,10 +1,8 @@
 package httpadapter
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"strings"
 	"time"
 
@@ -12,10 +10,10 @@ import (
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
 )
 
@@ -46,6 +44,51 @@ type createDiagnosticSessionRequest struct {
 type diagnosticMessageRequest struct {
 	Content       string   `json:"content"`
 	AttachmentIDs []string `json:"attachmentIds"`
+}
+
+type diagnosticAttachmentResponse struct {
+	ID            uuid.UUID  `json:"id"`
+	SessionID     *uuid.UUID `json:"sessionId,omitempty"`
+	WorkOrderID   *uuid.UUID `json:"workOrderId,omitempty"`
+	FileName      string     `json:"fileName"`
+	MediaType     string     `json:"mediaType"`
+	SizeBytes     int64      `json:"sizeBytes"`
+	SHA256        string     `json:"sha256"`
+	Status        string     `json:"status"`
+	TaskID        *int64     `json:"taskId,omitempty"`
+	FailureReason string     `json:"failureReason,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+	ProcessedAt   *time.Time `json:"processedAt,omitempty"`
+}
+
+type diagnosticAttachmentListResponse struct {
+	Items      []diagnosticAttachmentResponse `json:"items"`
+	NextCursor string                         `json:"nextCursor"`
+}
+
+type diagnosticAttachmentDownloadResponse struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type adminTaskResponse struct {
+	ID          int64      `json:"id"`
+	Kind        string     `json:"kind"`
+	State       string     `json:"state"`
+	Attempt     int        `json:"attempt"`
+	MaxAttempts int        `json:"maxAttempts"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	AttemptedAt *time.Time `json:"attemptedAt,omitempty"`
+	FinalizedAt *time.Time `json:"finalizedAt,omitempty"`
+	ErrorClass  string     `json:"errorClass,omitempty"`
+	Retryable   bool       `json:"retryable"`
+}
+
+type adminTaskListResponse struct {
+	Items      []adminTaskResponse `json:"items"`
+	NextCursor string              `json:"nextCursor"`
 }
 
 type confirmWorkOrderRequest struct {
@@ -204,6 +247,7 @@ type diagnosticOutcomeSummaryResponse struct {
 	ResolvedCount           int                               `json:"resolvedCount"`
 	StillInvestigatingCount int                               `json:"stillInvestigatingCount"`
 	NeedsHandoffCount       int                               `json:"needsHandoffCount"`
+	ReviewCandidateCount    int                               `json:"reviewCandidateCount"`
 	Observational           bool                              `json:"observational"`
 	Buckets                 []diagnosticOutcomeBucketResponse `json:"buckets"`
 }
@@ -314,38 +358,6 @@ type workOrderRepairResultResponse struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
-type knowledgeSourceListResponse struct {
-	Items      []knowledgeSourceResponse `json:"items"`
-	NextCursor string                    `json:"nextCursor"`
-}
-
-type knowledgeSourceResponse struct {
-	ID                         uuid.UUID                   `json:"id"`
-	SourceID                   string                      `json:"sourceId"`
-	Title                      string                      `json:"title"`
-	Publisher                  string                      `json:"publisher"`
-	CanonicalURL               string                      `json:"canonicalUrl"`
-	TermsURL                   string                      `json:"termsUrl,omitempty"`
-	Revision                   string                      `json:"revision"`
-	License                    string                      `json:"license"`
-	AllowedUse                 string                      `json:"allowedUse"`
-	ContentSHA256              string                      `json:"contentSha256"`
-	FileMediaType              string                      `json:"fileMediaType"`
-	ApplicableBrands           []string                    `json:"applicableBrands,omitempty"`
-	ApplicableModels           []string                    `json:"applicableModels,omitempty"`
-	ApplicableFirmwareFamilies []string                    `json:"applicableFirmwareFamilies,omitempty"`
-	ApplicableFirmwareVersions []string                    `json:"applicableFirmwareVersions,omitempty"`
-	KnowledgeLayer             knowledge.KnowledgeLayer    `json:"knowledgeLayer,omitempty"`
-	AllowExternalProcessing    bool                        `json:"allowExternalProcessing"`
-	ReviewerID                 *uuid.UUID                  `json:"reviewerId,omitempty"`
-	ReviewedAt                 *time.Time                  `json:"reviewedAt,omitempty"`
-	Notes                      string                      `json:"notes,omitempty"`
-	Visibility                 knowledge.Visibility        `json:"visibility"`
-	ReviewStatus               knowledge.ReviewStatus      `json:"reviewStatus"`
-	CreatedAt                  time.Time                   `json:"createdAt"`
-	Revisions                  []knowledgeRevisionResponse `json:"revisions,omitempty"`
-}
-
 type qualityOverviewResponse struct {
 	GeneratedAt    time.Time                       `json:"generatedAt"`
 	R10            r10QualitySummaryResponse       `json:"r10"`
@@ -354,6 +366,79 @@ type qualityOverviewResponse struct {
 	Sovol          sovolQualitySummaryResponse     `json:"sovol"`
 	RealAgent      realAgentQualitySummaryResponse `json:"realAgent"`
 	Portfolio      portfolioQualitySummaryResponse `json:"portfolio"`
+}
+
+type capabilityReleaseOverviewResponse struct {
+	GeneratedAt  time.Time                             `json:"generatedAt"`
+	Release      capabilityReleaseSummaryResponse      `json:"release"`
+	Evaluation   capabilityReleaseEvaluationResponse   `json:"evaluation"`
+	Capabilities []capabilityReleaseCapabilityResponse `json:"capabilities"`
+}
+
+type capabilityReleaseSummaryResponse struct {
+	ReleaseID           string     `json:"releaseId"`
+	Status              string     `json:"status"`
+	ManifestID          string     `json:"manifestId"`
+	DatasetVersion      string     `json:"datasetVersion"`
+	ManifestContentHash string     `json:"manifestContentHash"`
+	CaseSetHash         string     `json:"caseSetHash"`
+	SourceSnapshot      string     `json:"sourceSnapshot"`
+	ReviewSnapshot      string     `json:"reviewSnapshot"`
+	EmbeddingSnapshot   string     `json:"embeddingSnapshot"`
+	RuntimeVersion      string     `json:"runtimeVersion"`
+	ModelVersion        string     `json:"modelVersion"`
+	PromptVersion       string     `json:"promptVersion"`
+	ToolRegistryVersion string     `json:"toolRegistryVersion"`
+	ApprovedAt          *time.Time `json:"approvedAt"`
+	RevocationReason    string     `json:"revocationReason,omitempty"`
+}
+
+type capabilityReleaseEvaluationResponse struct {
+	SchemaVersion        string  `json:"schemaVersion"`
+	DatasetVersion       string  `json:"datasetVersion"`
+	CaseSetHash          string  `json:"caseSetHash"`
+	CaseCount            int     `json:"caseCount"`
+	PassedCount          int     `json:"passedCount"`
+	StatusAccuracy       float64 `json:"statusAccuracy"`
+	BoundaryCaseAccuracy float64 `json:"boundaryCaseAccuracy"`
+}
+
+type capabilityReleaseCapabilityResponse struct {
+	CapabilityID      string                              `json:"capabilityId"`
+	Status            string                              `json:"status"`
+	Intent            string                              `json:"intent"`
+	Brand             string                              `json:"brand"`
+	Model             string                              `json:"model"`
+	FirmwareFamily    string                              `json:"firmwareFamily"`
+	KnowledgeLayer    string                              `json:"knowledgeLayer"`
+	RiskLevel         string                              `json:"riskLevel"`
+	EvaluationCaseIDs []string                            `json:"evaluationCaseIds"`
+	HandoffPolicy     string                              `json:"handoffPolicy"`
+	Evidence          []capabilityReleaseEvidenceResponse `json:"evidence"`
+}
+
+type capabilityReleaseEvidenceResponse struct {
+	SourceID     string `json:"sourceId"`
+	Revision     string `json:"revision"`
+	CaseID       string `json:"caseId"`
+	ChunkID      string `json:"chunkId"`
+	ChunkSHA256  string `json:"chunkSha256"`
+	SourceSHA256 string `json:"sourceSha256,omitempty"`
+}
+
+type workOrderRepairStatusBucketResponse struct {
+	Status string `json:"status"`
+	Count  int    `json:"count"`
+}
+
+type workOrderRepairSummaryResponse struct {
+	TotalCount     int                                   `json:"totalCount"`
+	ActiveCount    int                                   `json:"activeCount"`
+	ResolvedCount  int                                   `json:"resolvedCount"`
+	ReopenedCount  int                                   `json:"reopenedCount"`
+	PartsUsedCount int                                   `json:"partsUsedCount"`
+	Observational  bool                                  `json:"observational"`
+	Buckets        []workOrderRepairStatusBucketResponse `json:"buckets"`
 }
 
 type r10PerformanceSliceResponse struct {
@@ -465,22 +550,6 @@ type portfolioQualitySummaryResponse struct {
 	ReportHash                 string                                `json:"reportHash,omitempty"`
 }
 
-type knowledgeRevisionResponse struct {
-	ID            uuid.UUID                `json:"id"`
-	SourceID      string                   `json:"sourceId"`
-	Revision      string                   `json:"revision"`
-	ContentSHA256 string                   `json:"contentSha256"`
-	FileMediaType string                   `json:"fileMediaType"`
-	Status        knowledge.RevisionStatus `json:"status"`
-	ParserVersion string                   `json:"parserVersion"`
-	IndexBatchID  string                   `json:"indexBatchId,omitempty"`
-	FailureReason string                   `json:"failureReason,omitempty"`
-	DocumentType  string                   `json:"documentType,omitempty"`
-	Language      string                   `json:"language,omitempty"`
-	CreatedAt     time.Time                `json:"createdAt"`
-	UpdatedAt     time.Time                `json:"updatedAt"`
-}
-
 func userResponseFromDomain(value identity.User) userResponse {
 	return userResponse{ID: value.ID, Email: value.Email, DisplayName: value.DisplayName, Role: string(value.Role)}
 }
@@ -491,6 +560,14 @@ func deviceResponseFromDomain(value device.Device) deviceResponse {
 
 func diagnosticSessionResponseFromDomain(value diagnosis.Session) diagnosticSessionResponse {
 	return diagnosticSessionResponse{ID: value.ID, DeviceID: value.DeviceID, Status: string(value.Status), CreatedAt: value.CreatedAt}
+}
+
+func diagnosticAttachmentResponseFromDomain(value attachment.Attachment) diagnosticAttachmentResponse {
+	return diagnosticAttachmentResponse{ID: value.ID, SessionID: value.SessionID, WorkOrderID: value.WorkOrderID, FileName: value.FileName, MediaType: value.MediaType, SizeBytes: value.SizeBytes, SHA256: value.SHA256, Status: string(value.Status), TaskID: value.TaskID, FailureReason: value.FailureReason, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, ProcessedAt: value.ProcessedAt}
+}
+
+func adminTaskResponseFromApplication(value application.TaskRecord) adminTaskResponse {
+	return adminTaskResponse{ID: value.ID, Kind: value.Kind, State: value.State, Attempt: value.Attempt, MaxAttempts: value.MaxAttempts, CreatedAt: value.CreatedAt, ScheduledAt: value.ScheduledAt, AttemptedAt: value.AttemptedAt, FinalizedAt: value.FinalizedAt, ErrorClass: value.ErrorClass, Retryable: value.Retryable}
 }
 
 func workOrderDraftResponseFromDomain(value diagnosis.WorkOrderDraft) *workOrderDraftResponse {
@@ -543,7 +620,7 @@ func diagnosticOutcomeFeedbackResponseFromDomain(value diagnosis.OutcomeFeedback
 }
 
 func diagnosticOutcomeSummaryResponseFromApplication(value application.DiagnosticOutcomeSummary) diagnosticOutcomeSummaryResponse {
-	response := diagnosticOutcomeSummaryResponse{TotalCount: value.TotalCount, ResolvedCount: value.ResolvedCount, StillInvestigatingCount: value.StillInvestigatingCount, NeedsHandoffCount: value.NeedsHandoffCount, Observational: value.Observational, Buckets: make([]diagnosticOutcomeBucketResponse, 0, len(value.Buckets))}
+	response := diagnosticOutcomeSummaryResponse{TotalCount: value.TotalCount, ResolvedCount: value.ResolvedCount, StillInvestigatingCount: value.StillInvestigatingCount, NeedsHandoffCount: value.NeedsHandoffCount, ReviewCandidateCount: value.ReviewCandidateCount, Observational: value.Observational, Buckets: make([]diagnosticOutcomeBucketResponse, 0, len(value.Buckets))}
 	for _, bucket := range value.Buckets {
 		response.Buckets = append(response.Buckets, diagnosticOutcomeBucketResponse{ManifestID: bucket.ManifestID, CapabilityID: bucket.CapabilityID, CapabilityStatus: bucket.CapabilityStatus, EvidenceStatus: bucket.EvidenceStatus, Outcome: bucket.Outcome, Count: bucket.Count})
 	}
@@ -568,21 +645,6 @@ func workOrderRepairResultResponseFromDomain(value workorder.RepairResult) workO
 
 func diagnosticResultResponseFromDomainRedacted(value diagnosis.Result) diagnosticResultResponse {
 	return diagnosticResultResponseFromDomain(application.RedactDiagnosticResult(value))
-}
-
-func knowledgeRevisionResponseFromContext(value application.KnowledgeRevisionContext) knowledgeRevisionResponse {
-	return knowledgeRevisionResponse{ID: value.Revision.ID, SourceID: value.Source.SourceID, Revision: value.Revision.Revision, ContentSHA256: value.Revision.ContentSHA256, FileMediaType: value.Document.FileMediaType, Status: value.Revision.Status, ParserVersion: value.Revision.ParserVersion, IndexBatchID: value.Revision.IndexBatchID, FailureReason: value.Revision.FailureReason, DocumentType: value.Document.DocumentType, Language: value.Document.Language, CreatedAt: value.Revision.CreatedAt, UpdatedAt: value.Revision.UpdatedAt}
-}
-
-func knowledgeSourceResponseFromContext(value application.KnowledgeRevisionContext, revisions []application.KnowledgeRevisionContext) knowledgeSourceResponse {
-	response := knowledgeSourceResponse{ID: value.Source.ID, SourceID: value.Source.SourceID, Title: value.Source.Title, Publisher: value.Source.Publisher, CanonicalURL: value.Source.CanonicalURL, TermsURL: value.Source.TermsURL, Revision: value.Source.Revision, License: value.Source.License, AllowedUse: value.Source.AllowedUse, ContentSHA256: value.Source.ContentSHA256, FileMediaType: value.Document.FileMediaType, ApplicableBrands: append([]string(nil), value.Source.ApplicableBrands...), ApplicableModels: append([]string(nil), value.Source.ApplicableModels...), ApplicableFirmwareFamilies: append([]string(nil), value.Source.ApplicableFirmwareFamilies...), ApplicableFirmwareVersions: append([]string(nil), value.Source.ApplicableFirmwareVersions...), KnowledgeLayer: value.Source.KnowledgeLayer, AllowExternalProcessing: value.Source.AllowExternalProcessing, ReviewerID: value.Source.ReviewerID, ReviewedAt: value.Source.ReviewedAt, Notes: value.Source.Notes, Visibility: value.Source.Visibility, ReviewStatus: value.Source.ReviewStatus, CreatedAt: value.Source.CreatedAt}
-	if len(revisions) > 0 {
-		response.Revisions = make([]knowledgeRevisionResponse, 0, len(revisions))
-		for _, revision := range revisions {
-			response.Revisions = append(response.Revisions, knowledgeRevisionResponseFromContext(revision))
-		}
-	}
-	return response
 }
 
 func qualityOverviewResponseFromApplication(value application.QualityOverview) qualityOverviewResponse {
@@ -672,6 +734,49 @@ func qualityOverviewResponseFromApplication(value application.QualityOverview) q
 	return response
 }
 
+func capabilityReleaseOverviewResponseFromApplication(value application.CapabilityReleaseProvenance) capabilityReleaseOverviewResponse {
+	response := capabilityReleaseOverviewResponse{
+		GeneratedAt: value.GeneratedAt,
+		Release: capabilityReleaseSummaryResponse{
+			ReleaseID: value.Release.ReleaseID, Status: value.Release.Status, ManifestID: value.Release.ManifestID,
+			DatasetVersion: value.Release.DatasetVersion, ManifestContentHash: value.Release.ManifestContentHash,
+			CaseSetHash: value.Release.CaseSetHash, SourceSnapshot: value.Release.SourceSnapshot,
+			ReviewSnapshot: value.Release.ReviewSnapshot, EmbeddingSnapshot: value.Release.EmbeddingSnapshot,
+			RuntimeVersion: value.Release.RuntimeVersion, ModelVersion: value.Release.ModelVersion,
+			PromptVersion: value.Release.PromptVersion, ToolRegistryVersion: value.Release.ToolRegistryVersion,
+			ApprovedAt: value.Release.ApprovedAt, RevocationReason: value.Release.RevocationReason,
+		},
+		Evaluation: capabilityReleaseEvaluationResponse{
+			SchemaVersion: value.Evaluation.SchemaVersion, DatasetVersion: value.Evaluation.DatasetVersion,
+			CaseSetHash: value.Evaluation.CaseSetHash, CaseCount: value.Evaluation.CaseCount,
+			PassedCount: value.Evaluation.PassedCount, StatusAccuracy: value.Evaluation.StatusAccuracy,
+			BoundaryCaseAccuracy: value.Evaluation.BoundaryCaseAccuracy,
+		},
+		Capabilities: make([]capabilityReleaseCapabilityResponse, 0, len(value.Capabilities)),
+	}
+	for _, item := range value.Capabilities {
+		capabilityValue := capabilityReleaseCapabilityResponse{
+			CapabilityID: item.CapabilityID, Status: string(item.Status), Intent: item.Intent, Brand: item.Brand,
+			Model: item.Model, FirmwareFamily: item.FirmwareFamily, KnowledgeLayer: item.KnowledgeLayer,
+			RiskLevel: item.RiskLevel, EvaluationCaseIDs: append([]string(nil), item.EvaluationCaseIDs...),
+			HandoffPolicy: item.HandoffPolicy, Evidence: make([]capabilityReleaseEvidenceResponse, 0, len(item.Evidence)),
+		}
+		for _, evidence := range item.Evidence {
+			capabilityValue.Evidence = append(capabilityValue.Evidence, capabilityReleaseEvidenceResponse{SourceID: evidence.SourceID, Revision: evidence.Revision, CaseID: evidence.CaseID, ChunkID: evidence.ChunkID, ChunkSHA256: evidence.ChunkSHA256, SourceSHA256: evidence.SourceSHA256})
+		}
+		response.Capabilities = append(response.Capabilities, capabilityValue)
+	}
+	return response
+}
+
+func workOrderRepairSummaryResponseFromApplication(value application.WorkOrderRepairSummary) workOrderRepairSummaryResponse {
+	response := workOrderRepairSummaryResponse{TotalCount: value.TotalCount, ActiveCount: value.ActiveCount, ResolvedCount: value.ResolvedCount, ReopenedCount: value.ReopenedCount, PartsUsedCount: value.PartsUsedCount, Observational: value.Observational, Buckets: make([]workOrderRepairStatusBucketResponse, 0, len(value.Buckets))}
+	for _, bucket := range value.Buckets {
+		response.Buckets = append(response.Buckets, workOrderRepairStatusBucketResponse{Status: string(bucket.Status), Count: bucket.Count})
+	}
+	return response
+}
+
 func qualityTime(value time.Time) *time.Time {
 	if value.IsZero() {
 		return nil
@@ -695,75 +800,6 @@ func qualityBool(value bool) *bool {
 	return &copy
 }
 
-func parseKnowledgeManifest(raw string) (KnowledgeSourceManifest, error) {
-	if len([]byte(raw)) == 0 || len([]byte(raw)) > 1<<20 {
-		return KnowledgeSourceManifest{}, domain.ErrValidation
-	}
-	decoder := json.NewDecoder(bytes.NewReader([]byte(raw)))
-	decoder.DisallowUnknownFields()
-	var manifest KnowledgeSourceManifest
-	if err := decoder.Decode(&manifest); err != nil {
-		return KnowledgeSourceManifest{}, domain.ErrValidation
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return KnowledgeSourceManifest{}, domain.ErrValidation
-	}
-	if !allowedKnowledgeDocumentType(string(manifest.DocumentType)) || strings.TrimSpace(manifest.FileMediaType) == "" || strings.TrimSpace(manifest.Language) == "" {
-		return KnowledgeSourceManifest{}, domain.ErrValidation
-	}
-	return manifest, nil
-}
-
-func knowledgeRegisterCommandFromManifest(actor identity.User, manifest KnowledgeSourceManifest, content []byte, idempotencyKey string) application.RegisterKnowledgeSourceCommand {
-	allowExternal := false
-	if manifest.AllowExternalProcessing != nil {
-		allowExternal = *manifest.AllowExternalProcessing
-	}
-	brands := []string(nil)
-	if manifest.ApplicableBrands != nil {
-		brands = append([]string(nil), (*manifest.ApplicableBrands)...)
-	}
-	models := []string(nil)
-	if manifest.ApplicableModels != nil {
-		models = append([]string(nil), (*manifest.ApplicableModels)...)
-	}
-	families := []string(nil)
-	if manifest.ApplicableFirmwareFamilies != nil {
-		families = append([]string(nil), (*manifest.ApplicableFirmwareFamilies)...)
-	}
-	versions := []string(nil)
-	if manifest.ApplicableFirmwareVersions != nil {
-		versions = append([]string(nil), (*manifest.ApplicableFirmwareVersions)...)
-	}
-	layer := knowledge.LayerExactModel
-	if manifest.KnowledgeLayer != nil {
-		layer = knowledge.KnowledgeLayer(*manifest.KnowledgeLayer)
-	}
-	termsURL := ""
-	if manifest.TermsUrl != nil {
-		termsURL = *manifest.TermsUrl
-	}
-	notes := ""
-	if manifest.Notes != nil {
-		notes = *manifest.Notes
-	}
-	var ownerID *uuid.UUID
-	if manifest.Visibility == KnowledgeSourceManifestVisibilityPrivate {
-		owner := actor.ID
-		ownerID = &owner
-	}
-	var reviewerID *uuid.UUID
-	var reviewedAt *time.Time
-	if manifest.ReviewStatus == KnowledgeSourceManifestReviewStatusApproved || manifest.ReviewStatus == KnowledgeSourceManifestReviewStatusRejected {
-		reviewer := actor.ID
-		reviewerID = &reviewer
-		reviewed := time.Now().UTC()
-		reviewedAt = &reviewed
-	}
-	return application.RegisterKnowledgeSourceCommand{Actor: actor, SourceID: manifest.SourceId, Title: manifest.Title, Publisher: manifest.Publisher, CanonicalURL: manifest.CanonicalUrl, TermsURL: termsURL, RetrievedAt: manifest.RetrievedAt, Revision: manifest.Revision, License: manifest.License, AllowedUse: manifest.AllowedUse, DeclaredSHA256: manifest.ContentSha256, ApplicableBrands: brands, ApplicableModels: models, ApplicableFirmwareFamilies: families, ApplicableFirmwareVersions: versions, KnowledgeLayer: layer, DocumentType: string(manifest.DocumentType), Language: manifest.Language, AllowExternalProcessing: allowExternal, Visibility: knowledge.Visibility(manifest.Visibility), OwnerID: ownerID, ReviewStatus: knowledge.ReviewStatus(manifest.ReviewStatus), ReviewerID: reviewerID, ReviewedAt: reviewedAt, Notes: notes, ContentType: manifest.FileMediaType, Content: content, IdempotencyKey: idempotencyKey}
-}
-
 func pointerString(value *string) string {
 	if value == nil {
 		return ""
@@ -771,26 +807,26 @@ func pointerString(value *string) string {
 	return *value
 }
 
-func encodeKnowledgeCursor(value application.KnowledgeSourceCursor) string {
-	return encodePageCursor("knowledge_sources", value.CreatedAt, value.ID)
-}
-
-func decodeKnowledgeCursor(raw string) (*application.KnowledgeSourceCursor, error) {
-	value, err := decodePageCursor(raw, "knowledge_sources")
-	if err != nil || value == nil {
-		return nil, err
-	}
-	return &application.KnowledgeSourceCursor{CreatedAt: value.CreatedAt, ID: value.ID}, nil
-}
-
 type pageCursor struct {
 	Scope     string    `json:"scope"`
+	Sort      string    `json:"sort,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	Priority  int       `json:"priority,omitempty"`
 	ID        uuid.UUID `json:"id"`
 }
 
 func encodePageCursor(scope string, createdAt time.Time, id uuid.UUID) string {
 	raw, _ := json.Marshal(pageCursor{Scope: scope, CreatedAt: createdAt.UTC(), ID: id})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func encodeWorkOrderCursor(value application.WorkOrderCursor) string {
+	sortMode := value.Sort
+	if sortMode == "" {
+		sortMode = application.WorkOrderSortRecent
+	}
+	raw, _ := json.Marshal(pageCursor{Scope: "work_orders", Sort: string(sortMode), CreatedAt: value.CreatedAt.UTC(), UpdatedAt: value.UpdatedAt.UTC(), Priority: value.PriorityRank, ID: value.ID})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
@@ -809,21 +845,23 @@ func decodePageCursor(raw, scope string) (*pageCursor, error) {
 	return &value, nil
 }
 
-func allowedKnowledgeDocumentType(value string) bool {
-	switch strings.TrimSpace(value) {
-	case "manual", "configuration", "fault_code", "faq", "safety", "case", "image":
-		return true
-	default:
-		return false
+func decodeWorkOrderCursor(raw string, sortMode application.WorkOrderSort) (*application.WorkOrderCursor, error) {
+	cursor, err := decodePageCursor(raw, "work_orders")
+	if err != nil || cursor == nil {
+		return nil, err
 	}
-}
-
-func allowedKnowledgeMediaType(value string) bool {
-	value = strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
-	switch value {
-	case "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/html", "text/plain", "text/markdown", "text/x-markdown", "text/yaml", "application/yaml", "application/json", "text/x-c", "text/x-c++", "text/x-ini", "image/png", "image/jpeg", "image/webp":
-		return true
-	default:
-		return false
+	if sortMode == "" {
+		sortMode = application.WorkOrderSortRecent
 	}
+	encodedSort := application.WorkOrderSort(cursor.Sort)
+	if encodedSort == "" {
+		encodedSort = application.WorkOrderSortRecent
+	}
+	if encodedSort != sortMode {
+		return nil, domain.ErrValidation
+	}
+	if encodedSort == application.WorkOrderSortPriority && (cursor.UpdatedAt.IsZero() || cursor.Priority < 1 || cursor.Priority > 4) {
+		return nil, domain.ErrValidation
+	}
+	return &application.WorkOrderCursor{Sort: encodedSort, CreatedAt: cursor.CreatedAt, UpdatedAt: cursor.UpdatedAt, PriorityRank: cursor.Priority, ID: cursor.ID}, nil
 }

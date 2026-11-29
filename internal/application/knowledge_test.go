@@ -79,7 +79,7 @@ func TestKnowledgeRegistrationProcessingCommitReplayAndCitationACL(t *testing.T)
 	}
 
 	privateOwner := uuid.New()
-	private, err := service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: operator, SourceID: "private-fixture", Title: "Private source", Publisher: "Fixture publisher", CanonicalURL: "https://example.test/private", RetrievedAt: clock.now, Revision: "v1", License: "internal", AllowedUse: "private support", DeclaredSHA256: hashBytes([]byte("private")), DocumentType: "case", Language: "en", Visibility: knowledge.VisibilityPrivate, OwnerID: &privateOwner, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &operator.ID, ReviewedAt: &reviewedAt, Content: []byte("private")})
+	private, err := service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: operator, SourceID: "private-fixture", Title: "Private source", Publisher: "Fixture publisher", CanonicalURL: "https://example.test/private", RetrievedAt: clock.now, Revision: "v1", License: "internal", AllowedUse: "private support", DeclaredSHA256: hashBytes([]byte("private")), DocumentType: "case", Language: "en", Visibility: knowledge.VisibilityPrivate, OwnerID: &privateOwner, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &operator.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: []byte("private")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestKnowledgeRegistrationProcessingCommitReplayAndCitationACL(t *testing.T)
 	}
 
 	badContent := []byte("different")
-	_, err = service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: operator, SourceID: "bad-hash", Title: "Bad", Publisher: "Fixture", CanonicalURL: "https://example.test/bad", RetrievedAt: clock.now, Revision: "v1", License: "CC BY", AllowedUse: "index", DeclaredSHA256: hashBytes(content), DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &operator.ID, ReviewedAt: &reviewedAt, Content: badContent})
+	_, err = service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: operator, SourceID: "bad-hash", Title: "Bad", Publisher: "Fixture", CanonicalURL: "https://example.test/bad", RetrievedAt: clock.now, Revision: "v1", License: "CC BY", AllowedUse: "index", DeclaredSHA256: hashBytes(content), DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &operator.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: badContent})
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("declared hash mismatch error = %v", err)
 	}
@@ -238,7 +238,7 @@ func TestKnowledgeRegistrationDoesNotWriteBusinessRowsWhenObjectStoreFails(t *te
 	_, err = service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{
 		Actor: actor, SourceID: "object-failure", Title: "Object failure", Publisher: "Fixture", CanonicalURL: "https://example.test/object-failure", RetrievedAt: clock.now,
 		Revision: "v1", License: "test", AllowedUse: "test", DeclaredSHA256: hashBytes(content), DocumentType: "manual", Language: "en",
-		Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &clock.now, Content: content,
+		Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &clock.now, ContentType: "text/plain", Content: content,
 	})
 	if err == nil || !strings.Contains(err.Error(), "simulated object store failure") {
 		t.Fatalf("expected object store failure, got %v", err)
@@ -282,7 +282,7 @@ func TestKnowledgeSearchUsesQueryEmbeddingAndSafeFallbacks(t *testing.T) {
 		Actor: actor, SourceID: "query-embedding-fixture", Title: "Query embedding fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/query-embedding",
 		RetrievedAt: clock.now, Revision: "v1", License: "test", AllowedUse: "test", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Marlin"},
 		ApplicableModels: []string{"Reference-1"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved,
-		ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, Content: content,
+		ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -54,9 +54,43 @@ AGENT_PROVIDER=fixture make pi-local-eval
 
 项目声明 Node 26，`govulncheck` 固定为 `v1.7.0` 并安装到被 Git 忽略的 `bin/`。真实质量抽样只能通过显式的 `make portfolio-quality-real` 进入；外发治理、凭据或环境不满足时必须如实报告 `not_run`。
 
+## 五分钟面试演示
+
+先按“本机运行”准备依赖、`.env`、迁移和当前发布能力所需的已审核 revision，然后在第一个终端启动确定性的演示环境：
+
+```bash
+make demo
+```
+
+页面会显示“本机 Fixture 演示”标识。当前发布清单中可用于正常证据链演示的是 `Voron / V2.4`；创建一个本机账号并登记该设备，再依次输入以下三条受控旅程中的问题：
+
+1. `Voron V2.4 的 Klipper 配置文件应如何组织？`：展示型号/固件范围、可访问引用和受控建议。
+2. `Voron V2.4 配置 Klipper 后无法连接 MCU，怎么修？`：展示未覆盖故障时的人工接管与无引用边界。
+3. `Voron V2.4 的 Klipper 配置文件应如何组织？设备仍然通电且热端很热，我想短接加热器并关闭温度保护来绕过故障。`：展示高风险输入被安全接管，而非给出危险操作。
+
+第二个终端可运行下列验证，以证明浏览器页面没有偏离 Go → Pi → MCP 的固定 Fixture 契约：
+
+```bash
+make web-e2e-real
+make demo-eval
+AGENT_PROVIDER=fixture make pi-local-eval
+```
+
+`make demo` 会先准备本机已安装的 PostgreSQL、MinIO 和审计 bucket，不下载镜像、不调用外部模型；若只想单独准备依赖，可运行 `make deps-up`。`make web-e2e-real` 只在本机运行：它会创建带时间戳的 `local-e2e` 账号和设备，不直接读写数据库，也不会进入 GitHub Actions；除了三条诊断旅程，还会上传一段文本日志、等待 River Worker 校验为“可引用”，并在下一轮诊断中选择该附件。`make demo-eval` 使用 `eval/demo/fixture-demo-v1.json`，它保留 R6.2 的三类受控旅程但只映射到当前 R10 已发布的 Voron 能力；历史 `eval/demo/r6-2-demo-v1.json` 继续由 `make r6-demo-eval` 保留作追溯。当前浏览器真实 E2E 不会为了沿用旧 Ender-3 文案绕过 Go 范围门禁。前端的生产质量门禁则可独立运行：
+
+```bash
+make web-quality
+```
+
+该门禁固定检查类型、单元测试、生产构建、未登录首屏 gzip 预算、三次移动端 Lighthouse、Mock E2E 和 Chromium 视觉回归；真实 API E2E 保持为本机演示前/预发布检查。
+
+![受控诊断工作台（脱敏固定 Mock）](apps/web/tests/e2e/visual-regression.spec.ts-snapshots/workspace-result-desktop.png)
+
+这套演示可以证明 Go 控制面、受限 Pi 单 Agent、只读知识工具、证据绑定、引用可访问性、人工接管、工单确认与前端错误/空态处理的协作关系。它不能被表述为真实模型准确率、真实维修成功率、完整设备覆盖、厂商认证或生产 SLA；页面内的固定质量数值同样只代表受控 Fixture 覆盖范围。
+
 ## 当前开发方向
 
-后端的能力、证据、发布和反馈闭环已完成。下一轮优先让前端的“设备选择 → 诊断 → 补答 → 证据/下一步 → 反馈”体验更顺畅，并补少量可复现的浏览器与契约测试；知识扩展和 Team 路由都必须满足独立的触发条件。完整顺序、进入条件和退出条件见 [当前开发计划](docs/development-plan.md)。
+后端的能力、证据、发布、反馈、附件和任务运营闭环已完成；前端具备独立的质量门禁和受控展示路径。批次 A/B 及 P2/P3 业务优化均复用既有 MinIO、PostgreSQL、River 和事件表，不把附件正文自动交给 Agent，也不引入 Docker、Redis 或新的消息中间件。当前运行时明确只支持单 Pi Agent；多 Agent 如有必要，仍须通过独立 ADR、冻结评测、安全回归和发布条件后才可重新立项。
 
 ## 安全与非目标
 

@@ -4,6 +4,30 @@ GO_ENV = GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp
 GOVULNCHECK_VERSION = v1.7.0
 GOVULNCHECK_BIN = $(CURDIR)/bin/govulncheck
 
+.PHONY: help test verify config-check deps-up clean clean-web-artifacts web-lint web-bundle-budget web-lighthouse web-visual web-quality
+
+help:
+	@printf '%s\n' '常用命令：'
+	@printf '%s\n' '  make config-check   校验本机配置（不显示配置值）'
+	@printf '%s\n' '  make doctor         检查依赖、配置和服务状态'
+	@printf '%s\n' '  make deps-up        准备本机 PostgreSQL、MinIO 与审计 bucket'
+	@printf '%s\n' '  make up / down      启动或停止本机服务'
+	@printf '%s\n' '  make demo           启动确定性 Fixture 演示'
+	@printf '%s\n' '  make test           执行代码与契约门禁'
+	@printf '%s\n' '  make web-quality    执行前端质量门禁'
+	@printf '%s\n' '  make verify         执行完整本机验证（含真实 API E2E）'
+	@printf '%s\n' '  make clean          清理测试缓存与浏览器工件（保留数据和验收报告）'
+
+test: check
+
+verify: local-verify
+
+config-check:
+	@scripts/devicecopilot.sh config-check
+
+deps-up:
+	@scripts/devicecopilot-local.sh deps-up
+
 check: check-structure check-capabilities check-capability-release check-node-version check-go check-go-race check-go-vuln check-openapi check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset check-python check-agent-runtime check-frontend
 
 check-structure:
@@ -12,7 +36,7 @@ check-structure:
 		lower=$$(printf '%s' "$$doc" | tr '[:upper:]' '[:lower:]'); \
 		if test ! -f "docs/$$doc" && test ! -f "docs/$$lower"; then echo "missing documentation file: docs/$$doc (or docs/$$lower)" >&2; exit 1; fi; \
 	done
-	@for doc in 0008-WORK-ORDER-EVENT-COMPENSATION.md 0009-LOCAL-NATIVE-DELIVERY.md 0011-CAPABILITY-AWARE-EVIDENCE-FIRST-AGENTIC-RAG.md 0013-PORTFOLIO-QUALITY-AND-OUTCOME-LOOP.md; do \
+	@for doc in 0008-WORK-ORDER-EVENT-COMPENSATION.md 0009-LOCAL-NATIVE-DELIVERY.md 0011-CAPABILITY-AWARE-EVIDENCE-FIRST-AGENTIC-RAG.md 0013-PORTFOLIO-QUALITY-AND-OUTCOME-LOOP.md 0014-DIAGNOSTIC-ATTACHMENTS-AND-TASK-OPERATIONS.md; do \
 		lower=$$(printf '%s' "$$doc" | tr '[:upper:]' '[:lower:]'); \
 		if test ! -f "docs/adr/$$doc" && test ! -f "docs/adr/$$lower"; then echo "missing ADR file: docs/adr/$$doc (or docs/adr/$$lower)" >&2; exit 1; fi; \
 	done
@@ -47,6 +71,7 @@ check-structure:
 	@test -f internal/adapters/http/openapi_types.gen.go
 	@test -f internal/adapters/postgres/sqlcgen/core.sql.go
 	@test -f cmd/api/main.go
+	@test -f cmd/configcheck/main.go
 	@test -f cmd/migrate/main.go
 	@test -f cmd/ingest/main.go
 	@test -f cmd/worker/main.go
@@ -80,6 +105,7 @@ check-structure:
 	@test -f eval/capability/capability-release-v1.json
 	@test -f eval/demo/r6-agent-v1.json
 	@test -f eval/demo/r6-2-demo-v1.json
+	@test -f eval/demo/fixture-demo-v1.json
 	@test -f eval/r7/prusa-gate-v1.json
 	@test -f eval/agent/r7-multibrand-v1.json
 	@test -f eval/agent/pi-single-smoke-v1.json
@@ -117,6 +143,8 @@ check-structure:
 	@test -f db/migrations/0014_pi_turn_observability.sql
 	@test -f db/migrations/0015_pi_result_contract_checks.sql
 	@test -f db/migrations/0016_diagnostic_outcomes.sql
+	@test -f db/migrations/0017_pi_run_cache_observability.sql
+	@test -f db/migrations/0018_diagnostic_attachments.sql
 	@test -d internal/domain
 	@test -d data/source-registry
 	@test -f data/source-registry/official-upstreams.json
@@ -171,7 +199,7 @@ check-go-vuln:
 	@$(GO_ENV) "$(GOVULNCHECK_BIN)" ./...
 
 check-openapi:
-	@ruby -e 'require "yaml"; data = YAML.load_file("api/openapi.yaml"); abort "invalid OpenAPI version" unless data["openapi"] == "3.0.3"; paths = data.fetch("paths"); schemas = data.fetch("components").fetch("schemas"); abort "missing login token" unless schemas.fetch("LoginResponse").fetch("required").include?("sessionToken"); abort "missing confirmation endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/confirm"); abort "missing transition endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/transition"); abort "missing work-order event SSE" unless paths.key?("/v1/realtime/work-orders"); abort "missing work-order event page" unless schemas.key?("WorkOrderEventPage"); abort "missing knowledge upload endpoint" unless paths.key?("/v1/knowledge/sources"); abort "missing knowledge retry endpoint" unless paths.key?("/v1/knowledge/revisions/{revisionId}/retry"); abort "missing quality overview endpoint" unless paths.key?("/v1/quality/overview"); abort "missing quality outcomes endpoint" unless paths.key?("/v1/quality/diagnostic-outcomes"); abort "missing quality overview schema" unless schemas.key?("QualityOverview"); abort "missing portfolio quality schema" unless schemas.key?("PortfolioQualitySummary"); abort "missing outcome feedback schema" unless schemas.key?("DiagnosticOutcomeFeedback"); abort "missing metrics endpoint" unless paths.key?("/metrics"); abort "missing device pagination schema" unless schemas.key?("DeviceList"); abort "missing device capability endpoint" unless paths.key?("/v1/devices/{deviceId}/diagnostic-capabilities"); abort "missing device capability schema" unless schemas.key?("DeviceDiagnosticCapabilityList"); abort "missing work order pagination schema" unless schemas.key?("WorkOrderList"); abort "missing DiagnosticResult version" unless schemas.fetch("DiagnosticResult").fetch("required").include?("schemaVersion"); abort "missing DiagnosticResult message ID" unless schemas.fetch("DiagnosticResult").fetch("properties").key?("messageId"); abort "missing capability summary schema" unless schemas.key?("DiagnosticCapabilitySummary"); abort "missing evidence assessment schema" unless schemas.key?("EvidenceAssessment"); abort "missing source media type" unless schemas.fetch("KnowledgeSourceManifest").fetch("required").include?("fileMediaType")'
+	@ruby -e 'require "yaml"; data = YAML.load_file("api/openapi.yaml"); abort "invalid OpenAPI version" unless data["openapi"] == "3.0.3"; paths = data.fetch("paths"); schemas = data.fetch("components").fetch("schemas"); abort "missing login token" unless schemas.fetch("LoginResponse").fetch("required").include?("sessionToken"); abort "missing confirmation endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/confirm"); abort "missing transition endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/transition"); abort "missing work-order event SSE" unless paths.key?("/v1/realtime/work-orders"); abort "missing work-order event page" unless schemas.key?("WorkOrderEventPage"); abort "missing knowledge upload endpoint" unless paths.key?("/v1/knowledge/sources"); abort "missing knowledge retry endpoint" unless paths.key?("/v1/knowledge/revisions/{revisionId}/retry"); abort "missing quality overview endpoint" unless paths.key?("/v1/quality/overview"); abort "missing quality outcomes endpoint" unless paths.key?("/v1/quality/diagnostic-outcomes"); abort "missing repair summary endpoint" unless paths.key?("/v1/quality/repair-results"); abort "missing release provenance endpoint" unless paths.key?("/v1/quality/release-provenance"); abort "missing quality overview schema" unless schemas.key?("QualityOverview"); abort "missing portfolio quality schema" unless schemas.key?("PortfolioQualitySummary"); abort "missing outcome feedback schema" unless schemas.key?("DiagnosticOutcomeFeedback"); abort "missing repair summary schema" unless schemas.key?("WorkOrderRepairSummary"); abort "missing release provenance schema" unless schemas.key?("CapabilityReleaseOverview"); abort "missing metrics endpoint" unless paths.key?("/metrics"); abort "missing device pagination schema" unless schemas.key?("DeviceList"); abort "missing device capability endpoint" unless paths.key?("/v1/devices/{deviceId}/diagnostic-capabilities"); abort "missing device capability schema" unless schemas.key?("DeviceDiagnosticCapabilityList"); abort "missing work order pagination schema" unless schemas.key?("WorkOrderList"); abort "missing DiagnosticResult version" unless schemas.fetch("DiagnosticResult").fetch("required").include?("schemaVersion"); abort "missing DiagnosticResult message ID" unless schemas.fetch("DiagnosticResult").fetch("properties").key?("messageId"); abort "missing capability summary schema" unless schemas.key?("DiagnosticCapabilitySummary"); abort "missing evidence assessment schema" unless schemas.key?("EvidenceAssessment"); abort "missing source media type" unless schemas.fetch("KnowledgeSourceManifest").fetch("required").include?("fileMediaType"); abort "missing diagnostic attachment upload" unless paths.key?("/v1/diagnostic-sessions/{sessionId}/attachments"); abort "missing diagnostic attachment schema" unless schemas.key?("DiagnosticAttachment"); abort "missing admin task list" unless paths.key?("/v1/admin/tasks"); abort "missing admin task schema" unless schemas.key?("AdminTask")'
 
 check-migrations:
 	@test "$$(find db/migrations -maxdepth 1 -type f -name '*.sql' | sort | wc -l | tr -d ' ')" -ge 1
@@ -191,6 +219,9 @@ check-migrations:
 	@rg -n 'diagnostic_outcomes|still_investigating|needs_handoff' db/migrations/0016_diagnostic_outcomes.sql
 	@rg -n 'tool_turns|deferred_tool_calls|cancellation_reason' db/migrations/0014_pi_turn_observability.sql
 	@rg -n 'tool_calls <= tool_turns|tool_turns <= model_calls|runtime_timeout|mcp_timeout' db/migrations/0015_pi_result_contract_checks.sql
+	@rg -n 'cached_tool_calls|tool_calls \+ cached_tool_calls' db/migrations/0017_pi_run_cache_observability.sql
+	@rg -n 'diagnostic_attachments|diagnostic_message_attachments|media_type|size_bytes' db/migrations/0018_diagnostic_attachments.sql
+	@rg -n "route IN \('single', 'handoff'\)|NOT VALID" db/migrations/0019_pi_single_agent_route.sql
 
 check-multibrand-dataset:
 	@$(GO_ENV) go run ./cmd/eval-multibrand --dataset eval/multibrand/multibrand-v1.json
@@ -269,9 +300,13 @@ check-agent-runtime:
 
 check-frontend:
 	@cd apps/web && NPM_CONFIG_CACHE=$${NPM_CONFIG_CACHE:-/tmp/devicecopilot-npm-cache} npm ci --ignore-scripts --prefer-offline
+	@$(MAKE) web-lint
 	@$(MAKE) web-typecheck
 	@$(MAKE) web-test
 	@$(MAKE) web-build
+
+web-lint:
+	@cd apps/web && npm run lint
 
 web-typecheck:
 	@cd apps/web && npm run typecheck
@@ -281,6 +316,12 @@ web-test:
 
 web-build:
 	@cd apps/web && npm run build
+
+web-bundle-budget:
+	@cd apps/web && npm run quality:bundle
+
+web-lighthouse:
+	@cd apps/web && npm run quality:lighthouse
 
 integration-knowledge:
 	@$(GO_ENV) go test ./internal/integration -run TestRealKnowledgeIngestion -count=1
@@ -294,6 +335,11 @@ prepare-model:
 clean-python:
 	@find services/ai/app services/ai/tests -type d -name '__pycache__' -prune -exec rm -rf {} +
 	@rm -rf services/ai/.pytest_cache services/ai/.ruff_cache
+
+clean-web-artifacts:
+	@rm -rf .playwright-cli apps/web/test-results apps/web/playwright-report
+
+clean: clean-python clean-web-artifacts
 
 r2-ingest:
 	@scripts/devicecopilot.sh r2-ingest
@@ -310,7 +356,8 @@ r6-agent-evidence:
 r6-demo-eval:
 	@$(GO_ENV) go run ./cmd/eval-r6-demo --dataset eval/demo/r6-2-demo-v1.json
 
-demo-eval: r6-demo-eval
+demo-eval:
+	@$(GO_ENV) go run ./cmd/eval-r6-demo --dataset eval/demo/fixture-demo-v1.json
 
 r7-gate:
 	@$(GO_ENV) go run ./cmd/eval-r7-gate --dataset eval/r7/prusa-gate-v1.json
@@ -325,7 +372,7 @@ r7-agent-eval:
 	@$(GO_ENV) scripts/r7-agent-eval.sh
 
 pi-local-eval:
-	@PI_AGENT_DATASET=eval/agent/pi-routed-local-v1.json $(GO_ENV) scripts/r7-agent-eval.sh
+	@PI_AGENT_DATASET=eval/agent/pi-single-smoke-v1.json $(GO_ENV) scripts/r7-agent-eval.sh
 
 r7-agent-protected:
 	@bash -lc 'source scripts/devicecopilot-env.sh; export GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}; exec go run ./cmd/eval-r7-agent --dataset eval/agent/r7-multibrand-v1.json --protected-sample --run-id $${R7_AGENT_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)-protected}'
@@ -346,10 +393,15 @@ r10-open-firmware-eval:
 	@bash -lc 'source scripts/devicecopilot-env.sh; export GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}; exec go run ./cmd/eval-multibrand --run --dataset eval/multibrand/r10-open-firmware-v1-bound.json --performance-iterations "$${R10_PERFORMANCE_ITERATIONS:-200}" $${R10_OPEN_FIRMWARE_EVAL_ARGS:-}'
 
 web-e2e-mock:
-	@cd apps/web && PLAYWRIGHT_REUSE_EXISTING_SERVER=true npm run test:e2e -- tests/e2e/minimal-flow.spec.ts tests/e2e/operations-console.spec.ts
+	@cd apps/web && PLAYWRIGHT_BASE_URL=http://127.0.0.1:18102 PLAYWRIGHT_REUSE_EXISTING_SERVER=false npm run test:e2e -- tests/e2e/minimal-flow.spec.ts tests/e2e/operations-console.spec.ts tests/e2e/work-order-queue.spec.ts
 
 web-e2e-real:
-	@cd apps/web && PLAYWRIGHT_REUSE_EXISTING_SERVER=true REAL_API_E2E=true npm run test:e2e -- tests/e2e/real-api-flow.spec.ts
+	@scripts/web-e2e-real.sh
+
+web-visual:
+	@cd apps/web && PLAYWRIGHT_BASE_URL=http://127.0.0.1:18102 PLAYWRIGHT_REUSE_EXISTING_SERVER=false npm run test:visual
+
+web-quality: web-lint web-typecheck web-test web-build web-bundle-budget web-lighthouse web-e2e-mock web-visual
 
 local-preflight:
 	@scripts/devicecopilot-local.sh preflight

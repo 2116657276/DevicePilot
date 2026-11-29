@@ -305,6 +305,107 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+  /v1/diagnostic-sessions/{sessionId}/attachments:
+    get:
+      tags: [diagnosis]
+      operationId: listDiagnosticSessionAttachments
+      security:
+        - bearerAuth: []
+      summary: 查询诊断会话附件
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 会话附件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachmentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [diagnosis]
+      operationId: uploadDiagnosticSessionAttachment
+      security:
+        - bearerAuth: []
+      summary: 上传诊断会话附件
+      description: |
+        只接受受控文本配置、日志和文档类型。原始字节进入 MinIO，元数据进入 PostgreSQL，
+        River 任务异步校验对象、大小、哈希和 UTF-8；附件不会自动进入 Agent、知识库或外部 Provider。
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadDiagnosticAttachmentRequest'
+      responses:
+        '202':
+          description: 附件已保存，等待校验任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/diagnostic-attachments/{attachmentId}:
+    get:
+      tags: [diagnosis]
+      operationId: getDiagnosticAttachment
+      security:
+        - bearerAuth: []
+      summary: 查询诊断附件元数据
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: 附件元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/diagnostic-attachments/{attachmentId}/download:
+    get:
+      tags: [diagnosis]
+      operationId: downloadDiagnosticAttachment
+      security:
+        - bearerAuth: []
+      summary: 获取诊断附件短期下载地址
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: 短期预签名下载地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachmentDownload'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /v1/work-orders:
     get:
       tags: [work-orders]
@@ -313,7 +414,7 @@ paths:
         - bearerAuth: []
       summary: 查询当前账号可见工单队列
       description: |
-        返回当前身份可见的工单，使用稳定的 createdAt/id 游标排序。
+        返回当前身份可见的工单，默认使用稳定的 createdAt/id 游标排序，也可选择按优先级和更新时间排序。
         客服和管理员可以查询全部和未分派队列，并按状态、优先级和工程师筛选；
         工程师只能看到已分派给自己的工单，并可使用 mine 队列；客户只能看到自己的工单。
       x-devicecopilot-pagination: r5.4-cursor
@@ -323,6 +424,7 @@ paths:
         - $ref: '#/components/parameters/WorkOrderQueue'
         - $ref: '#/components/parameters/WorkOrderStatus'
         - $ref: '#/components/parameters/WorkOrderPriority'
+        - $ref: '#/components/parameters/WorkOrderSort'
         - $ref: '#/components/parameters/WorkOrderAssigneeId'
       responses:
         '200':
@@ -593,6 +695,67 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/work-orders/{workOrderId}/attachments:
+    get:
+      tags: [work-orders]
+      operationId: listWorkOrderAttachments
+      security:
+        - bearerAuth: []
+      summary: 查询工单附件
+      parameters:
+        - $ref: '#/components/parameters/WorkOrderId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 工单附件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachmentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [work-orders]
+      operationId: uploadWorkOrderAttachment
+      security:
+        - bearerAuth: []
+      summary: 上传工单附件
+      description: 只接受 ADR 0014 规定的受控文本类型；附件不会自动进入 Agent、知识库或外部 Provider。
+      parameters:
+        - $ref: '#/components/parameters/WorkOrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadDiagnosticAttachmentRequest'
+      responses:
+        '202':
+          description: 附件已保存，等待校验任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticAttachment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /v1/work-orders/{workOrderId}/transition:
     post:
       tags: [work-orders]
@@ -624,6 +787,80 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/admin/tasks:
+    get:
+      tags: [admin]
+      operationId: listAdminTasks
+      security:
+        - bearerAuth: []
+      summary: 查询异步任务低敏状态
+      description: 仅管理员可用；不返回任务参数、附件正文、用户问题、Prompt、模型响应或密钥。
+      parameters:
+        - $ref: '#/components/parameters/TaskKind'
+        - $ref: '#/components/parameters/TaskState'
+        - $ref: '#/components/parameters/TaskPageSize'
+        - $ref: '#/components/parameters/BeforeTaskId'
+      responses:
+        '200':
+          description: 异步任务列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTaskList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/tasks/{taskId}:
+    get:
+      tags: [admin]
+      operationId: getAdminTask
+      security:
+        - bearerAuth: []
+      summary: 查询异步任务详情
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 异步任务低敏详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTask'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/tasks/{taskId}/retry:
+    post:
+      tags: [admin]
+      operationId: retryAdminTask
+      security:
+        - bearerAuth: []
+      summary: 受控重试异步任务
+      description: 仅允许失败且属于可重试种类的任务；重试请求必须幂等。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: 任务已重新投递
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminTask'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -674,6 +911,46 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /v1/quality/repair-results:
+    get:
+      tags: [quality]
+      operationId: getWorkOrderRepairSummary
+      security:
+        - bearerAuth: []
+      summary: 查询聚合后的维修结果摘要
+      description: 仅管理员可用；只返回维修记录数量、工单状态分布和是否使用部件等低敏统计，不返回维修文本、操作者或工单详情。
+      responses:
+        '200':
+          description: 脱敏维修结果聚合
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrderRepairSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/quality/release-provenance:
+    get:
+      tags: [quality]
+      operationId: getQualityReleaseProvenance
+      security:
+        - bearerAuth: []
+      summary: 查询当前 capability release 的只读追溯摘要
+      description: 仅管理员可用；返回 release、manifest、评测绑定和 evidence 引用的版本/哈希摘要，不返回资料正文、chunk 正文、评测问题或审核凭据。
+      responses:
+        '200':
+          description: 当前已发布 capability release 的脱敏追溯视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilityReleaseOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /v1/knowledge/sources:
     get:
       tags: [knowledge]
@@ -949,6 +1226,14 @@ components:
       schema:
         type: string
         enum: [low, normal, high, urgent]
+    WorkOrderSort:
+      name: sort
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [recent, priority]
+        default: recent
     WorkOrderAssigneeId:
       name: assigneeId
       in: query
@@ -997,6 +1282,59 @@ components:
         minimum: 1
         maximum: 100
         default: 50
+    WorkOrderId:
+      name: workOrderId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    TaskKind:
+      name: kind
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [diagnostic_attachment_process, knowledge_revision_parse]
+    TaskState:
+      name: state
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [available, pending, running, scheduled, retryable, cancelled, completed, discarded]
+    TaskPageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    BeforeTaskId:
+      name: beforeId
+      in: query
+      required: false
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
   responses:
     Unauthorized:
       description: 未登录或会话无效
@@ -1297,11 +1635,91 @@ components:
           maxLength: 6000
         attachmentIds:
           type: array
-          description: 当前版本保留字段，附件表和上传链路未实现，必须传空数组或省略。
+          description: 同一诊断会话中当前 actor 可见且已完成校验的附件 ID；附件正文不会自动注入 Agent。
           maxItems: 5
           items:
             type: string
             format: uuid
+    UploadDiagnosticAttachmentRequest:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 受控文本配置、日志或文档文件；默认不超过 10 MiB。
+    DiagnosticAttachment:
+      type: object
+      required: [id, fileName, mediaType, sizeBytes, sha256, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+          nullable: true
+        workOrderId:
+          type: string
+          format: uuid
+          nullable: true
+        fileName:
+          type: string
+          maxLength: 255
+          description: 仅用于展示，不参与对象键。
+        mediaType:
+          type: string
+          enum: [text/plain, text/markdown, text/x-log, application/json, application/yaml, text/yaml, text/x-ini, text/x-config]
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+        status:
+          type: string
+          enum: [uploaded, processing, ready, rejected, failed]
+        taskId:
+          type: integer
+          format: int64
+          nullable: true
+        failureReason:
+          type: string
+          maxLength: 160
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+    DiagnosticAttachmentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/DiagnosticAttachment'
+        nextCursor:
+          type: string
+    DiagnosticAttachmentDownload:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
     DiagnosticResult:
       type: object
       required: [schemaVersion, summary, evidence, steps, risks, uncertainty, shouldEscalate, citations]
@@ -1475,6 +1893,10 @@ components:
         needsHandoffCount:
           type: integer
           minimum: 0
+        reviewCandidateCount:
+          type: integer
+          minimum: 0
+          description: 需要人工复核的观察性候选数量，等于继续排查与需要人工两类反馈之和。
         observational:
           type: boolean
         buckets:
@@ -1622,7 +2044,7 @@ components:
           enum: [low, normal, high, urgent]
         attachmentIds:
           type: array
-          description: 当前版本始终为空；正式附件能力进入后续阶段后才允许引用已授权对象。
+          description: 已由 Go 校验为当前对象可见且 ready 的附件引用；不包含附件正文。
           maxItems: 5
           items:
             type: string
@@ -1871,6 +2293,60 @@ components:
         updatedAt:
           type: string
           format: date-time
+    WorkOrderRepairStatusBucket:
+      type: object
+      required: [status, count]
+      properties:
+        status:
+          type: string
+          enum: [draft, submitted, assigned, processing, resolved, closed, cancelled, rejected, reopened]
+        count:
+          type: integer
+          minimum: 0
+    WorkOrderRepairSummary:
+      type: object
+      required: [totalCount, activeCount, resolvedCount, reopenedCount, partsUsedCount, observational, buckets]
+      properties:
+        totalCount:
+          type: integer
+          minimum: 0
+        activeCount:
+          type: integer
+          minimum: 0
+        resolvedCount:
+          type: integer
+          minimum: 0
+        reopenedCount:
+          type: integer
+          minimum: 0
+        partsUsedCount:
+          type: integer
+          minimum: 0
+        observational:
+          type: boolean
+        buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkOrderRepairStatusBucket'
+    KnowledgeFileMediaType:
+      type: string
+      description: 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+      enum:
+        - application/pdf
+        - text/html
+        - text/markdown
+        - text/x-markdown
+        - text/plain
+        - application/ini
+        - text/ini
+        - text/x-ini
+        - text/yaml
+        - application/yaml
+        - application/x-yaml
+        - text/x-c
+        - text/x-c++
+        - text/x-cpp
+        - application/x-c
     KnowledgeSourceManifest:
       type: object
       required: [sourceId, title, publisher, canonicalUrl, retrievedAt, revision, license, allowedUse, contentSha256, fileMediaType, documentType, language, visibility, reviewStatus]
@@ -1912,10 +2388,7 @@ components:
           type: string
           pattern: '^[0-9a-fA-F]{64}$'
         fileMediaType:
-          type: string
-          minLength: 1
-          maxLength: 120
-          description: 受控原始资料媒体类型；当前支持 application/pdf、text/html、text/markdown、text/plain、YAML/INI/C 配置文本和受控图片类型。
+          $ref: '#/components/schemas/KnowledgeFileMediaType'
         applicableBrands:
           type: array
           maxItems: 32
@@ -1946,7 +2419,7 @@ components:
           default: exact_model
         documentType:
           type: string
-          enum: [manual, configuration, fault_code, faq, safety, case, image]
+          enum: [manual, configuration, fault_code, faq, safety, case]
         language:
           type: string
           minLength: 2
@@ -1974,7 +2447,7 @@ components:
         file:
           type: string
           format: binary
-          description: 原始文件，服务端限制为 100 MiB
+          description: 原始文件，服务端限制为 64 MiB
     KnowledgeSource:
       type: object
       required: [id, sourceId, title, publisher, canonicalUrl, revision, license, allowedUse, contentSha256, fileMediaType, visibility, reviewStatus, createdAt]
@@ -2005,9 +2478,7 @@ components:
         contentSha256:
           type: string
         fileMediaType:
-          type: string
-          minLength: 1
-          maxLength: 120
+          $ref: '#/components/schemas/KnowledgeFileMediaType'
         applicableBrands:
           type: array
           items:
@@ -2050,6 +2521,58 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/KnowledgeRevision'
+    AdminTask:
+      type: object
+      required: [id, kind, state, attempt, maxAttempts, createdAt, retryable]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        kind:
+          type: string
+          enum: [diagnostic_attachment_process, knowledge_revision_parse]
+        state:
+          type: string
+          enum: [available, pending, running, scheduled, retryable, cancelled, completed, discarded]
+        attempt:
+          type: integer
+          minimum: 0
+        maxAttempts:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+        attemptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finalizedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorClass:
+          type: string
+          maxLength: 120
+          nullable: true
+        retryable:
+          type: boolean
+    AdminTaskList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AdminTask'
+        nextCursor:
+          type: string
     QualityOverview:
       type: object
       required: [generatedAt, r10, r10CoverageOps, rrf, sovol, realAgent, portfolio]
@@ -2069,6 +2592,127 @@ components:
           $ref: '#/components/schemas/RealAgentQualitySummary'
         portfolio:
           $ref: '#/components/schemas/PortfolioQualitySummary'
+    CapabilityReleaseOverview:
+      type: object
+      required: [generatedAt, release, evaluation, capabilities]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        release:
+          $ref: '#/components/schemas/CapabilityReleaseSummary'
+        evaluation:
+          $ref: '#/components/schemas/CapabilityReleaseEvaluation'
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapabilityReleaseCapability'
+    CapabilityReleaseSummary:
+      type: object
+      required: [releaseId, status, manifestId, datasetVersion, manifestContentHash, caseSetHash, sourceSnapshot, reviewSnapshot, embeddingSnapshot, runtimeVersion, modelVersion, promptVersion, toolRegistryVersion, approvedAt]
+      properties:
+        releaseId:
+          type: string
+        status:
+          type: string
+          enum: [candidate, published, revoked]
+        manifestId:
+          type: string
+        datasetVersion:
+          type: string
+        manifestContentHash:
+          type: string
+        caseSetHash:
+          type: string
+        sourceSnapshot:
+          type: string
+        reviewSnapshot:
+          type: string
+        embeddingSnapshot:
+          type: string
+        runtimeVersion:
+          type: string
+        modelVersion:
+          type: string
+        promptVersion:
+          type: string
+        toolRegistryVersion:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revocationReason:
+          type: string
+    CapabilityReleaseEvaluation:
+      type: object
+      required: [schemaVersion, datasetVersion, caseSetHash, caseCount, passedCount, statusAccuracy, boundaryCaseAccuracy]
+      properties:
+        schemaVersion:
+          type: string
+        datasetVersion:
+          type: string
+        caseSetHash:
+          type: string
+        caseCount:
+          type: integer
+          minimum: 0
+        passedCount:
+          type: integer
+          minimum: 0
+        statusAccuracy:
+          type: number
+          format: double
+        boundaryCaseAccuracy:
+          type: number
+          format: double
+    CapabilityReleaseCapability:
+      type: object
+      required: [capabilityId, status, intent, brand, model, firmwareFamily, knowledgeLayer, riskLevel, evaluationCaseIds, handoffPolicy, evidence]
+      properties:
+        capabilityId:
+          type: string
+        status:
+          type: string
+          enum: [supported, needs_clarification, boundary]
+        intent:
+          type: string
+        brand:
+          type: string
+        model:
+          type: string
+        firmwareFamily:
+          type: string
+        knowledgeLayer:
+          type: string
+        riskLevel:
+          type: string
+        evaluationCaseIds:
+          type: array
+          items:
+            type: string
+        handoffPolicy:
+          type: string
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapabilityReleaseEvidence'
+    CapabilityReleaseEvidence:
+      type: object
+      required: [sourceId, revision, caseId, chunkId, chunkSha256]
+      properties:
+        sourceId:
+          type: string
+        revision:
+          type: string
+        caseId:
+          type: string
+        chunkId:
+          type: string
+        chunkSha256:
+          type: string
+        sourceSha256:
+          type: string
     QualityReportAvailability:
       type: string
       enum: [available, unavailable]
@@ -2345,9 +2989,7 @@ components:
         contentSha256:
           type: string
         fileMediaType:
-          type: string
-          minLength: 1
-          maxLength: 120
+          $ref: '#/components/schemas/KnowledgeFileMediaType'
         status:
           type: string
           enum: [pending, processing, active, needs_review, failed, revoked]

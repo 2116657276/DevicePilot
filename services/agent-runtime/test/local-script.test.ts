@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -21,7 +21,7 @@ async function executable(path: string, body: string) {
 }
 
 describe("local lifecycle script", () => {
-  it("starts the non-Agent stack without a DeepSeek key when Agent is disabled", async () => {
+  it("starts the non-Agent stack and attachment Worker without an admin or DeepSeek key", async () => {
     const root = await mkdtemp(join(tmpdir(), "devicecopilot-local-script-"));
     temporaryDirectories.push(root);
     const bin = join(root, "bin");
@@ -45,7 +45,7 @@ describe("local lifecycle script", () => {
       "MINIO_SECRET_KEY=fixture",
       "MINIO_BUCKET=fixture",
       "LOCAL_START_WEB=false",
-      "LOCAL_START_WORKER=false",
+      "LOCAL_START_WORKER=true",
     ].join("\n"));
 
     await executable(join(bin, "curl"), `
@@ -104,11 +104,15 @@ exit 98
     const started = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "start"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
+    expect(started.status, `${started.stderr}\n${started.stdout}`).toBe(0);
+    await expect.poll(
+      () => access(join(state, "worker.started")).then(() => true).catch(() => false),
+      { timeout: 1_000 },
+    ).toBe(true);
     const stopped = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "stop"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
 
-    expect(started.status, `${started.stderr}\n${started.stdout}`).toBe(0);
     expect(started.stdout).toContain("Pi Agent 未启用");
     expect(stopped.status, stopped.stderr).toBe(0);
   }, 30_000);
@@ -178,7 +182,7 @@ trap 'rm -f "$LOCAL_TEST_STATE/agent.started"; exit 0' TERM INT EXIT
 while :; do /bin/sleep 0.1; done
 `);
     await executable(join(bin, "go"), `
-if [[ "$1 $2" == "run ./cmd/migrate" ]]; then exit 0; fi
+if [[ "$1 $2" == "run ./cmd/migrate" || "$1 $2" == "run ./cmd/configcheck" ]]; then exit 0; fi
 if [[ "$1" == "build" ]]; then
   output=""
   while (( $# > 0 )); do

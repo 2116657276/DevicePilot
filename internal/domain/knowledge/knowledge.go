@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
-	"mime"
 	"net/url"
 	"strings"
 	"time"
@@ -101,6 +100,38 @@ type Document struct {
 	FileMediaType string
 	Language      string
 	CreatedAt     time.Time
+}
+
+// supportedFileMediaTypes is the conservative intersection of the public
+// upload contract and the Python Docling adapter. Values are canonical media
+// types rather than HTTP Content-Type headers, so parameters are intentionally
+// not accepted. Keeping the set in the domain prevents a source from being
+// accepted by Go only to fail later in the asynchronous parser.
+var supportedFileMediaTypes = map[string]struct{}{
+	"application/pdf":    {},
+	"text/html":          {},
+	"text/markdown":      {},
+	"text/x-markdown":    {},
+	"text/plain":         {},
+	"application/ini":    {},
+	"text/ini":           {},
+	"text/x-ini":         {},
+	"text/yaml":          {},
+	"application/yaml":   {},
+	"application/x-yaml": {},
+	"text/x-c":           {},
+	"text/x-c++":         {},
+	"text/x-cpp":         {},
+	"application/x-c":    {},
+}
+
+// IsSupportedFileMediaType reports whether a canonical media type is safe to
+// admit to the current ingestion pipeline. Values are compared case
+// insensitively, but parameters are rejected so stored values always conform
+// to the public OpenAPI enum.
+func IsSupportedFileMediaType(value string) bool {
+	_, ok := supportedFileMediaTypes[strings.ToLower(strings.TrimSpace(value))]
+	return ok
 }
 
 type DocumentRevision struct {
@@ -301,8 +332,7 @@ func (s SourceRegistration) Validate() error {
 }
 
 func (d Document) Validate() error {
-	mediaType, _, mediaErr := mime.ParseMediaType(strings.TrimSpace(d.FileMediaType))
-	if d.ID == uuid.Nil || d.SourceID == uuid.Nil || strings.TrimSpace(d.DocumentType) == "" || len([]rune(d.DocumentType)) > 100 || mediaErr != nil || !strings.Contains(mediaType, "/") || strings.TrimSpace(d.Language) == "" || d.CreatedAt.IsZero() {
+	if d.ID == uuid.Nil || d.SourceID == uuid.Nil || strings.TrimSpace(d.DocumentType) == "" || len([]rune(d.DocumentType)) > 100 || !IsSupportedFileMediaType(d.FileMediaType) || strings.TrimSpace(d.Language) == "" || d.CreatedAt.IsZero() {
 		return domain.ErrValidation
 	}
 	return nil

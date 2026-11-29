@@ -20,6 +20,7 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
+    manifest: true,
     rollupOptions: {
       output: {
         manualChunks(id) {

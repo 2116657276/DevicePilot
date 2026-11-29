@@ -56,11 +56,20 @@ func (s *Store) ListWorkOrdersPage(ctx context.Context, actor identity.User, que
 		return application.WorkOrderList{}, err
 	}
 	if query.After != nil {
-		args = append(args, query.After.CreatedAt, query.After.ID)
-		conditions = append(conditions, fmt.Sprintf("(wo.created_at, wo.id) < ($%d, $%d)", len(args)-1, len(args)))
+		if query.Sort == application.WorkOrderSortPriority {
+			args = append(args, query.After.PriorityRank, query.After.UpdatedAt, query.After.ID)
+			conditions = append(conditions, fmt.Sprintf("(%s, wo.updated_at, wo.id) < ($%d, $%d, $%d)", workOrderPriorityRankSQL(), len(args)-2, len(args)-1, len(args)))
+		} else {
+			args = append(args, query.After.CreatedAt, query.After.ID)
+			conditions = append(conditions, fmt.Sprintf("(wo.created_at, wo.id) < ($%d, $%d)", len(args)-1, len(args)))
+		}
 	}
 	args = append(args, query.Limit+1)
-	queryText := workOrderSelect + ` WHERE ` + strings.Join(conditions, " AND ") + fmt.Sprintf(" ORDER BY wo.created_at DESC, wo.id DESC LIMIT $%d", len(args))
+	orderBy := "wo.created_at DESC, wo.id DESC"
+	if query.Sort == application.WorkOrderSortPriority {
+		orderBy = workOrderPriorityRankSQL() + " DESC, wo.updated_at DESC, wo.id DESC"
+	}
+	queryText := workOrderSelect + ` WHERE ` + strings.Join(conditions, " AND ") + fmt.Sprintf(" ORDER BY %s LIMIT $%d", orderBy, len(args))
 	rows, err := s.Pool.Query(ctx, queryText, args...)
 	if err != nil {
 		return application.WorkOrderList{}, err
@@ -81,9 +90,29 @@ func (s *Store) ListWorkOrdersPage(ctx context.Context, actor identity.User, que
 	if int64(len(items)) > query.Limit {
 		result.Items = items[:query.Limit]
 		last := result.Items[len(result.Items)-1]
-		result.NextCursor = &application.WorkOrderCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		result.NextCursor = &application.WorkOrderCursor{Sort: query.Sort, CreatedAt: last.CreatedAt, UpdatedAt: last.UpdatedAt, ID: last.ID}
+		if query.Sort == application.WorkOrderSortPriority {
+			result.NextCursor.PriorityRank = workOrderPriorityRank(last.Priority)
+		}
 	}
 	return result, nil
+}
+
+func workOrderPriorityRankSQL() string {
+	return "CASE wo.priority WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'normal' THEN 2 ELSE 1 END"
+}
+
+func workOrderPriorityRank(priority workorder.Priority) int {
+	switch priority {
+	case workorder.PriorityUrgent:
+		return 4
+	case workorder.PriorityHigh:
+		return 3
+	case workorder.PriorityNormal:
+		return 2
+	default:
+		return 1
+	}
 }
 
 func workOrderFilterSQL(actor identity.User, query application.WorkOrderListQuery) ([]string, []any) {
@@ -539,4 +568,54 @@ func (s *Store) SaveWorkOrderRepairResult(ctx context.Context, command applicati
 		return workorder.RepairResult{}, false, err
 	}
 	return result, false, nil
+}
+
+func (s *Store) GetWorkOrderRepairSummary(ctx context.Context, actor identity.User) (application.WorkOrderRepairSummary, error) {
+	if actor.Role != identity.RoleAdmin {
+		return application.WorkOrderRepairSummary{}, domain.ErrForbidden
+	}
+	var result application.WorkOrderRepairSummary
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE NULLIF(BTRIM(r.parts_used), '') IS NOT NULL),
+		       COUNT(*) FILTER (WHERE wo.status IN ('submitted', 'assigned', 'processing', 'reopened')),
+		       COUNT(*) FILTER (WHERE wo.status IN ('resolved', 'closed')),
+		       COUNT(*) FILTER (WHERE wo.status = 'reopened')
+		FROM work_order_repairs r
+		JOIN work_orders wo ON wo.id = r.work_order_id`).Scan(&result.TotalCount, &result.PartsUsedCount, &result.ActiveCount, &result.ResolvedCount, &result.ReopenedCount)
+	if err != nil {
+		return application.WorkOrderRepairSummary{}, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT wo.status, COUNT(*)
+		FROM work_order_repairs r
+		JOIN work_orders wo ON wo.id = r.work_order_id
+		GROUP BY wo.status
+		ORDER BY CASE wo.status
+			WHEN 'processing' THEN 1
+			WHEN 'resolved' THEN 2
+			WHEN 'closed' THEN 3
+			WHEN 'reopened' THEN 4
+			WHEN 'assigned' THEN 5
+			WHEN 'submitted' THEN 6
+			ELSE 7
+		END`)
+	if err != nil {
+		return application.WorkOrderRepairSummary{}, err
+	}
+	defer rows.Close()
+	result.Buckets = make([]application.WorkOrderRepairStatusBucket, 0)
+	for rows.Next() {
+		var status string
+		var count int
+		if err := rows.Scan(&status, &count); err != nil {
+			return application.WorkOrderRepairSummary{}, err
+		}
+		result.Buckets = append(result.Buckets, application.WorkOrderRepairStatusBucket{Status: workorder.Status(status), Count: count})
+	}
+	if err := rows.Err(); err != nil {
+		return application.WorkOrderRepairSummary{}, err
+	}
+	result.Observational = result.TotalCount < 10
+	return result, nil
 }

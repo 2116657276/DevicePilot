@@ -115,12 +115,42 @@ func TestPiHTTPRunnerUsesV2ContractAndMapsDiagnostic(t *testing.T) {
 	if result.OrchestrationVersion != "pi-single.v2" || result.SafetyPolicyVersion != "device-safety.v1" || result.ModelCalls != 10 || result.ToolCalls != 1 {
 		t.Fatalf("pi metadata = %#v", result)
 	}
-	if result.ToolTurns != 8 || result.DeferredToolCalls != 7 || result.CancellationReason != "" {
+	if result.ToolTurns != 8 || result.CachedToolCalls != 0 || result.DeferredToolCalls != 7 || result.CancellationReason != "" {
 		t.Fatalf("pi execution metadata = %#v", result)
 	}
 }
 
-func TestPiHTTPRunnerAcceptsBoundedRoutedSpecialistContributions(t *testing.T) {
+func TestPiHTTPRunnerSerializesEmptyConversationListsAsArrays(t *testing.T) {
+	runID, sessionID, actorID, deviceID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	request := application.AgentRunRequest{
+		RunID: runID, Actor: identityForTest(actorID), Session: diagnosis.Session{ID: sessionID, DeviceID: deviceID},
+		Device: device.Device{ID: deviceID, Brand: "Voron", Model: "V2.4"}, Question: "Voron V2.4 的 Klipper 配置文件如何组织？",
+		Deadline: time.Now().UTC().Add(time.Minute), SessionToken: "session-token",
+	}
+	var received agentRequestWire
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Fatal(err)
+		}
+		response := validPiResultResponse(runID, sessionID, uuid.New(), uuid.New())
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(response)
+	}))
+	defer server.Close()
+
+	runner, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: server.URL, SharedSecret: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Run(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if received.Context.ConfirmedFacts == nil || received.Context.OutstandingQuestions == nil {
+		t.Fatalf("empty conversation lists must be JSON arrays, got %#v", received.Context)
+	}
+}
+
+func TestPiHTTPRunnerRejectsRoutedSpecialistContributions(t *testing.T) {
 	runID, sessionID := uuid.New(), uuid.New()
 	request := application.AgentRunRequest{RunID: runID, Session: diagnosis.Session{ID: sessionID}, Device: device.Device{ID: uuid.New()}, Actor: identityForTest(uuid.New()), Question: "compare", Deadline: time.Now().Add(time.Minute), SessionToken: "session"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -142,12 +172,8 @@ func TestPiHTTPRunnerAcceptsBoundedRoutedSpecialistContributions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runner.Run(context.Background(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Route != "team" || result.OrchestrationVersion != "pi-routed.v1" {
-		t.Fatalf("routed result = %#v", result)
+	if _, err := runner.Run(context.Background(), request); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("routed result error = %v", err)
 	}
 }
 
@@ -169,10 +195,17 @@ func TestPiHTTPRunnerRejectsInvalidV2UsageAndVersionMetadata(t *testing.T) {
 		{name: "too many model calls", rehash: true, mutate: mutatePiUsage("modelCalls", 11)},
 		{name: "too many tool calls", rehash: true, mutate: mutatePiUsage("toolCalls", 11)},
 		{name: "too many tool turns", rehash: true, mutate: mutatePiUsage("toolTurns", 9)},
+		{name: "too many cached tool calls", rehash: true, mutate: mutatePiUsage("cachedToolCalls", 9)},
 		{name: "too many deferred calls", rehash: true, mutate: mutatePiUsage("deferredToolCalls", 65)},
 		{name: "tool calls exceed turns", rehash: true, mutate: func(value map[string]any) {
 			usage := value["usage"].(map[string]any)
 			usage["toolCalls"] = 9
+			usage["toolTurns"] = 8
+		}},
+		{name: "real and cached calls exceed turns", rehash: true, mutate: func(value map[string]any) {
+			usage := value["usage"].(map[string]any)
+			usage["toolCalls"] = 1
+			usage["cachedToolCalls"] = 8
 			usage["toolTurns"] = 8
 		}},
 		{name: "tool turns exceed models", rehash: true, mutate: func(value map[string]any) {
@@ -207,7 +240,7 @@ func TestPiHTTPRunnerRejectsInvalidV2UsageAndVersionMetadata(t *testing.T) {
 		}},
 		{name: "handoff route without handoff metadata", rehash: true, mutate: func(value map[string]any) { value["route"] = "handoff" }},
 		{name: "nonempty single-stage contributions", rehash: true, mutate: func(value map[string]any) { value["contributions"] = []any{map[string]any{"role": "future"}} }},
-		{name: "team route in single orchestration", rehash: true, mutate: func(value map[string]any) { value["route"] = "team" }},
+		{name: "team route is retired", rehash: true, mutate: func(value map[string]any) { value["route"] = "team" }},
 		{name: "old orchestration", rehash: true, mutate: mutatePiUsage("orchestrationVersion", "pi-single.v1")},
 		{name: "wrong usage safety policy", rehash: true, mutate: mutatePiUsage("safetyPolicyVersion", "device-safety.v2")},
 		{name: "missing tool parameter hash", rehash: true, mutate: func(value map[string]any) {
@@ -246,7 +279,7 @@ func TestPiDecoderRequiresEveryV2UsageField(t *testing.T) {
 	sessionID := uuid.New()
 	request := application.AgentRunRequest{RunID: runID, Session: diagnosis.Session{ID: sessionID}}
 	for _, field := range []string{
-		"modelCalls", "toolCalls", "toolTurns", "deferredToolCalls", "cancellationReason", "orchestrationVersion",
+		"modelCalls", "toolCalls", "toolTurns", "cachedToolCalls", "deferredToolCalls", "cancellationReason", "orchestrationVersion",
 		"safetyPolicyVersion", "inputTokens", "outputTokens", "estimatedCostUsd", "durationMs",
 	} {
 		t.Run(field, func(t *testing.T) {
@@ -263,7 +296,7 @@ func TestPiDecoderRequiresEveryV2UsageField(t *testing.T) {
 		})
 	}
 	for _, field := range []string{
-		"modelCalls", "toolCalls", "toolTurns", "deferredToolCalls", "inputTokens", "outputTokens", "estimatedCostUsd", "durationMs",
+		"modelCalls", "toolCalls", "toolTurns", "cachedToolCalls", "deferredToolCalls", "inputTokens", "outputTokens", "estimatedCostUsd", "durationMs",
 	} {
 		t.Run(field+" null", func(t *testing.T) {
 			response := validPiResultResponse(runID, sessionID, uuid.New(), uuid.New())
@@ -476,10 +509,36 @@ func TestHTTPRunnerRejectsMissingTokenAndInvalidResponses(t *testing.T) {
 	if _, err := runner.Run(context.Background(), request); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("missing session token error = %v", err)
 	}
-	for _, baseURL := range []string{"file:///tmp/agent", "http://user:pass@localhost", "http://localhost?token=secret"} {
+	for _, baseURL := range []string{"file:///tmp/agent", "https://localhost", "http://user:pass@localhost", "http://localhost?token=secret", "http://192.168.1.10:18090", "http://localhost/internal"} {
 		if _, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: baseURL, SharedSecret: "shared"}); !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("invalid base URL %q error = %v", baseURL, err)
 		}
+	}
+}
+
+func TestPiHTTPRunnerDoesNotFollowRedirectsWithInternalCredentials(t *testing.T) {
+	targetCalls := 0
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		targetCalls++
+	}))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer source.Close()
+	runner, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: source.URL, SharedSecret: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := application.AgentRunRequest{
+		RunID: uuid.New(), Session: diagnosis.Session{ID: uuid.New()}, Device: device.Device{ID: uuid.New()},
+		Actor: identityForTest(uuid.New()), Question: "temperature error", Deadline: time.Now().Add(time.Minute), SessionToken: "session",
+	}
+	if _, err := runner.Run(context.Background(), request); !errors.Is(err, domain.ErrDependency) {
+		t.Fatalf("redirect response error = %v", err)
+	}
+	if targetCalls != 0 {
+		t.Fatalf("redirect target received %d request(s)", targetCalls)
 	}
 }
 
@@ -586,7 +645,7 @@ func validPiResultResponse(runID, sessionID, documentID, revisionID uuid.UUID) m
 		"contributions":  []any{},
 		"safetyDecision": map[string]any{"decision": "allow", "reasonCodes": []string{}, "policyVersion": "device-safety.v1"},
 		"usage": map[string]any{
-			"modelCalls": 10, "toolCalls": 1, "toolTurns": 8, "deferredToolCalls": 7, "cancellationReason": nil,
+			"modelCalls": 10, "toolCalls": 1, "toolTurns": 8, "cachedToolCalls": 0, "deferredToolCalls": 7, "cancellationReason": nil,
 			"orchestrationVersion": "pi-single.v2", "safetyPolicyVersion": "device-safety.v1",
 			"inputTokens": 10, "outputTokens": 20, "estimatedCostUsd": 0.001, "durationMs": 50,
 		},

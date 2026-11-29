@@ -82,7 +82,7 @@ describe("CollaborationPanel", () => {
     fireEvent.change(screen.getByLabelText("客户评论"), { target: { value: "补充线束信息" } });
     fireEvent.click(screen.getByRole("button", { name: "添加评论" }));
 
-    await waitFor(() => expect(createComment).toHaveBeenCalledWith("session-token", order.id, "customer", "补充线束信息"));
+    await waitFor(() => expect(createComment).toHaveBeenCalledWith("session-token", order.id, "customer", "补充线束信息", expect.any(String)));
   });
 
   it("keeps comment failures distinct from an empty comment list and supports retry", async () => {
@@ -104,6 +104,19 @@ describe("CollaborationPanel", () => {
     expect(await screen.findByText("评论暂时不可用")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "重试评论" }));
     expect(await screen.findByText("恢复后的评论")).toBeInTheDocument();
+  });
+
+  it("reuses a parent event feed without opening a second work-order subscription", async () => {
+    const listEvents = vi.spyOn(api, "listWorkOrderEvents");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CollaborationPanel token="session-token" user={customer} order={order} eventFeed={{ events: [], streamState: "connected" }} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("实时连接")).toBeInTheDocument();
+    expect(listEvents).not.toHaveBeenCalled();
   });
 
   it("shows staff-only collaboration controls and saves a repair result", async () => {
@@ -165,7 +178,7 @@ describe("CollaborationPanel", () => {
         resolution: "重新固定连接线",
         verification: "连续打印稳定",
         partsUsed: "",
-      }),
+      }, expect.any(String)),
     );
   });
 
@@ -176,7 +189,7 @@ describe("CollaborationPanel", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "标记已分派" }));
 
-    await waitFor(() => expect(transition).toHaveBeenCalledWith("session-token", order.id, "assigned"));
+    await waitFor(() => expect(transition).toHaveBeenCalledWith("session-token", order.id, "assigned", "", expect.any(String)));
   });
 
   it("only exposes cancellation to a customer", async () => {
@@ -195,7 +208,7 @@ describe("CollaborationPanel", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "开始处理" }));
 
-    await waitFor(() => expect(transition).toHaveBeenCalledWith("session-token", assigned.id, "processing"));
+    await waitFor(() => expect(transition).toHaveBeenCalledWith("session-token", assigned.id, "processing", "", expect.any(String)));
     expect(screen.queryByRole("button", { name: "分派工程师" })).not.toBeInTheDocument();
   });
 

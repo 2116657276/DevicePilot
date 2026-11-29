@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, App as AntApp, Button, Form, Input, Modal, Select, Space, Upload, type UploadFile } from "antd";
 import { InboxOutlined } from "@ant-design/icons";
-import { api, displayApiError, type KnowledgeSourceManifest } from "../../api/client";
+import { api, displayApiError, newIdempotencyKey, type KnowledgeSourceManifest } from "../../api/client";
 
 type FormValues = {
   sourceId: string;
@@ -12,7 +12,7 @@ type FormValues = {
   revision: string;
   license: string;
   allowedUse: string;
-  fileMediaType: string;
+  fileMediaType: KnowledgeSourceManifest["fileMediaType"];
   documentType: KnowledgeSourceManifest["documentType"];
   language: string;
   applicableBrands?: string;
@@ -26,6 +26,28 @@ type FormValues = {
 };
 
 export type SourceUploadValues = Omit<FormValues, "file">;
+
+const knowledgeFileMediaTypes = [
+  "application/pdf",
+  "text/html",
+  "text/markdown",
+  "text/x-markdown",
+  "text/plain",
+  "application/ini",
+  "text/ini",
+  "text/x-ini",
+  "text/yaml",
+  "application/yaml",
+  "application/x-yaml",
+  "text/x-c",
+  "text/x-c++",
+  "text/x-cpp",
+  "application/x-c",
+] as const satisfies readonly KnowledgeSourceManifest["fileMediaType"][];
+
+const knowledgeDocumentTypes = ["manual", "configuration", "fault_code", "faq", "safety", "case"] as const satisfies readonly KnowledgeSourceManifest["documentType"][];
+
+const supportedKnowledgeFileExtensions = ".pdf,.html,.htm,.md,.markdown,.txt,.ini,.cfg,.yaml,.yml,.c,.cc,.cpp,.h,.hpp";
 
 function splitValues(value?: string) {
   return (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -54,14 +76,18 @@ export function SourceUploadModal({ open, token, onClose, onCreated }: { open: b
   const [form] = Form.useForm<FormValues>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pendingSubmission = useRef<{ fingerprint: string; key: string; manifest: KnowledgeSourceManifest } | undefined>(undefined);
 
   async function submit(values: FormValues) {
     const file = values.file?.[0]?.originFileObj;
     if (!file) { setError("请选择需要登记的原始文件。"); return; }
     setBusy(true); setError("");
     try {
-      const manifest = await buildPendingManifest(values, file);
-      await api.createKnowledgeSource(token, manifest, file);
+      const candidate = await buildPendingManifest(values, file);
+      const fingerprint = JSON.stringify({ ...candidate, retrievedAt: "" });
+      if (pendingSubmission.current?.fingerprint !== fingerprint) pendingSubmission.current = { fingerprint, key: newIdempotencyKey(), manifest: candidate };
+      await api.createKnowledgeSource(token, pendingSubmission.current.manifest, file, pendingSubmission.current.key);
+      pendingSubmission.current = undefined;
       form.resetFields();
       await onCreated();
       message.success("资料已按 pending 状态登记");
@@ -72,7 +98,7 @@ export function SourceUploadModal({ open, token, onClose, onCreated }: { open: b
   return (
     <Modal title="登记新的本机资料" open={open} width={760} destroyOnHidden onCancel={onClose} footer={null}>
       <p className="modal-intro">新资料将以 <strong>pending</strong> 登记并保留本地处理，外发许可始终关闭。浏览器会在提交前计算文件 SHA-256，服务端会再次校验。</p>
-      {error && <Alert className="form-alert" type="error" showIcon message={error} />}
+      {error && <Alert className="form-alert" type="error" showIcon title={error} />}
       <Form form={form} layout="vertical" initialValues={{ fileMediaType: "text/markdown", documentType: "manual", language: "zh-CN", knowledgeLayer: "exact_model", visibility: "internal" }} onFinish={(values) => void submit(values)}>
         <div className="form-grid two-col">
           <Form.Item name="sourceId" label="来源 ID" rules={[{ required: true, message: "请输入来源 ID" }]}><Input placeholder="vendor-model-manual-2026" /></Form.Item>
@@ -87,8 +113,8 @@ export function SourceUploadModal({ open, token, onClose, onCreated }: { open: b
         </div>
         <Form.Item name="allowedUse" label="允许用途依据" rules={[{ required: true, message: "说明本地索引与引用的依据" }]}><Input.TextArea rows={2} placeholder="仅填写可核验的本地用途依据。" /></Form.Item>
         <div className="form-grid three-col">
-          <Form.Item name="fileMediaType" label="文件类型" rules={[{ required: true }]}><Select options={["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/html", "text/markdown", "text/plain", "text/yaml", "application/yaml", "application/json", "text/x-c", "text/x-c++", "text/x-ini", "image/png", "image/jpeg", "image/webp"].map((value) => ({ value, label: value }))} /></Form.Item>
-          <Form.Item name="documentType" label="资料类型" rules={[{ required: true }]}><Select options={["manual", "configuration", "fault_code", "faq", "safety", "case", "image"].map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="fileMediaType" label="文件类型" rules={[{ required: true }]}><Select options={knowledgeFileMediaTypes.map((value) => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="documentType" label="资料类型" rules={[{ required: true }]}><Select options={knowledgeDocumentTypes.map((value) => ({ value, label: value }))} /></Form.Item>
           <Form.Item name="language" label="语言" rules={[{ required: true }]}><Input /></Form.Item>
         </div>
         <div className="form-grid two-col">
@@ -101,7 +127,7 @@ export function SourceUploadModal({ open, token, onClose, onCreated }: { open: b
         </div>
         <Form.Item name="notes" label="审核备注"><Input.TextArea rows={2} /></Form.Item>
         <Form.Item name="file" label="原始文件" valuePropName="fileList" getValueFromEvent={(event) => event?.fileList} rules={[{ required: true, message: "请选择原始文件" }]}>
-          <Upload.Dragger beforeUpload={() => false} maxCount={1} accept=".pdf,.docx,.html,.htm,.md,.txt,.yaml,.yml,.json,.ini,.cfg,.c,.cc,.cpp,.png,.jpg,.jpeg,.webp" aria-label="原始资料文件"><p className="ant-upload-drag-icon"><InboxOutlined /></p><p className="ant-upload-text">拖入或选择原始资料文件</p><p className="ant-upload-hint">上传后由 Go 校验哈希、媒体类型和来源登记。</p></Upload.Dragger>
+          <Upload.Dragger beforeUpload={() => false} maxCount={1} accept={supportedKnowledgeFileExtensions} aria-label="原始资料文件"><p className="ant-upload-drag-icon"><InboxOutlined /></p><p className="ant-upload-text">拖入或选择原始资料文件</p><p className="ant-upload-hint">仅支持 PDF、HTML、Markdown、文本、INI、YAML 和 C/C++ 源码；服务端会再次校验哈希、媒体类型和来源登记。</p></Upload.Dragger>
         </Form.Item>
         <Space className="modal-actions"><Button onClick={onClose}>取消</Button><Button type="primary" htmlType="submit" loading={busy}>计算哈希并登记</Button></Space>
       </Form>

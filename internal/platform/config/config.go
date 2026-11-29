@@ -19,6 +19,9 @@ type Config struct {
 	DatabaseMaxConns               int32
 	DatabaseMinConns               int32
 	DatabaseAutoMigrate            bool
+	KnowledgeUploadMaxBytes        int64
+	KnowledgeManifestMaxBytes      int64
+	AttachmentMaxBytes             int64
 	SessionTTL                     time.Duration
 	LoginRateLimitPerMinute        int
 	RegistrationRateLimitPerMinute int
@@ -51,6 +54,27 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	knowledgeUploadMaxBytes, err := int64Env("KNOWLEDGE_UPLOAD_MAX_BYTES", 64<<20)
+	if err != nil {
+		return Config{}, err
+	}
+	knowledgeManifestMaxBytes, err := int64Env("KNOWLEDGE_JSON_MAX_BYTES", 1<<20)
+	if err != nil {
+		return Config{}, err
+	}
+	if knowledgeUploadMaxBytes <= 0 || knowledgeUploadMaxBytes > 64<<20 {
+		return Config{}, fmt.Errorf("KNOWLEDGE_UPLOAD_MAX_BYTES must be between 1 and %d", 64<<20)
+	}
+	if knowledgeManifestMaxBytes <= 0 || knowledgeManifestMaxBytes > 1<<20 {
+		return Config{}, fmt.Errorf("KNOWLEDGE_JSON_MAX_BYTES must be between 1 and %d", 1<<20)
+	}
+	attachmentMaxBytes, err := int64Env("ATTACHMENT_MAX_BYTES", 10<<20)
+	if err != nil {
+		return Config{}, err
+	}
+	if attachmentMaxBytes <= 0 || attachmentMaxBytes > 10<<20 {
+		return Config{}, fmt.Errorf("ATTACHMENT_MAX_BYTES must be between 1 and %d", 10<<20)
+	}
 	maxConns, err := intEnv("DATABASE_MAX_CONNS", 10)
 	if err != nil {
 		return Config{}, err
@@ -103,6 +127,22 @@ func Load() (Config, error) {
 	if registrationRateLimit < 1 || registrationRateLimit > 1000 || diagnosticRateLimit < 1 || diagnosticRateLimit > 1000 || diagnosticConcurrency < 1 || diagnosticConcurrency > 100 {
 		return Config{}, fmt.Errorf("invalid registration or diagnostic resource limits")
 	}
+	databaseAutoMigrate, err := boolEnv("DATABASE_AUTO_MIGRATE", false)
+	if err != nil {
+		return Config{}, err
+	}
+	minIOUseSSL, err := boolEnv("MINIO_USE_SSL", false)
+	if err != nil {
+		return Config{}, err
+	}
+	agentEnabled, err := boolEnv("AGENT_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+	mcpEnabled, err := boolEnv("MCP_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
 	var workerActorID uuid.UUID
 	if rawActorID := os.Getenv("WORKER_ACTOR_ID"); rawActorID != "" {
 		workerActorID, err = uuid.Parse(rawActorID)
@@ -112,11 +152,11 @@ func Load() (Config, error) {
 	}
 	return Config{
 		AppEnv: os.Getenv("APP_ENV"), HTTPAddr: valueOr("HTTP_ADDR", "127.0.0.1:18080"), DatabaseURL: os.Getenv("DATABASE_URL"),
-		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: boolEnv("DATABASE_AUTO_MIGRATE", false),
+		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: databaseAutoMigrate, KnowledgeUploadMaxBytes: knowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: knowledgeManifestMaxBytes, AttachmentMaxBytes: attachmentMaxBytes,
 		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"),
-		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: boolEnv("MINIO_USE_SSL", false), MinIOBucket: valueOr("MINIO_BUCKET", "devicecopilot"),
+		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicecopilot"),
 		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
-		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: boolEnv("AGENT_ENABLED", false), PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: boolEnv("MCP_ENABLED", false), MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
+		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: agentEnabled, PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: mcpEnabled, MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
 	}, nil
 }
 
@@ -176,16 +216,28 @@ func intEnv(name string, fallback int) (int, error) {
 	return parsed, nil
 }
 
-func boolEnv(name string, fallback bool) bool {
+func int64Env(name string, fallback int64) (int64, error) {
 	value := os.Getenv(name)
 	if value == "" {
-		return fallback
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+	return parsed, nil
+}
+
+func boolEnv(name string, fallback bool) (bool, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
 	}
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
-		return fallback
+		return false, fmt.Errorf("%s: %w", name, err)
 	}
-	return parsed
+	return parsed, nil
 }
 
 func valueOr(name, fallback string) string {

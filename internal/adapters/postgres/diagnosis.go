@@ -194,7 +194,7 @@ func (s *Store) RecordDiagnostic(ctx context.Context, record application.Diagnos
 	if agentRun.CreatedAt.IsZero() {
 		agentRun.CreatedAt = record.CreatedAt
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO agent_runs (id, session_id, device_id, actor_id, provider, model, schema_version, input_hash, result_hash, status, handoff_reason, error_class, runtime, route, model_calls, tool_calls, tool_turns, deferred_tool_calls, cancellation_reason, input_tokens, output_tokens, estimated_cost_usd, orchestration_version, safety_policy_version, started_at, finished_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`, agentRun.ID, record.SessionID, record.DeviceID, record.Actor.ID, agentRun.Provider, agentRun.Model, agentRun.SchemaVersion, agentRun.InputHash, resultHash, agentRun.Status, agentRun.HandoffReason, agentRun.ErrorClass, agentRun.Runtime, agentRun.Route, agentRun.ModelCalls, agentRun.ToolCalls, agentRun.ToolTurns, agentRun.DeferredToolCalls, nullableText(agentRun.CancellationReason), agentRun.InputTokens, agentRun.OutputTokens, agentRun.EstimatedCostUSD, agentRun.OrchestrationVersion, agentRun.SafetyPolicyVersion, agentRun.StartedAt, agentRun.FinishedAt, agentRun.CreatedAt); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO agent_runs (id, session_id, device_id, actor_id, provider, model, schema_version, input_hash, result_hash, status, handoff_reason, error_class, runtime, route, model_calls, tool_calls, tool_turns, cached_tool_calls, deferred_tool_calls, cancellation_reason, input_tokens, output_tokens, estimated_cost_usd, orchestration_version, safety_policy_version, started_at, finished_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`, agentRun.ID, record.SessionID, record.DeviceID, record.Actor.ID, agentRun.Provider, agentRun.Model, agentRun.SchemaVersion, agentRun.InputHash, resultHash, agentRun.Status, agentRun.HandoffReason, agentRun.ErrorClass, agentRun.Runtime, agentRun.Route, agentRun.ModelCalls, agentRun.ToolCalls, agentRun.ToolTurns, agentRun.CachedToolCalls, agentRun.DeferredToolCalls, nullableText(agentRun.CancellationReason), agentRun.InputTokens, agentRun.OutputTokens, agentRun.EstimatedCostUSD, agentRun.OrchestrationVersion, agentRun.SafetyPolicyVersion, agentRun.StartedAt, agentRun.FinishedAt, agentRun.CreatedAt); err != nil {
 		return diagnosis.Result{}, translateDBError(err)
 	}
 	messageID := record.MessageID
@@ -203,6 +203,14 @@ func (s *Store) RecordDiagnostic(ctx context.Context, record application.Diagnos
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO diagnostic_messages (id, session_id, actor_id, content, result_json, result_hash, idempotency_key, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, messageID, record.SessionID, record.Actor.ID, record.Content, resultJSON, resultHash, record.IdempotencyKey, record.CreatedAt); err != nil {
 		return diagnosis.Result{}, translateDBError(err)
+	}
+	for _, attachmentID := range record.AttachmentIDs {
+		if attachmentID == uuid.Nil {
+			return diagnosis.Result{}, domain.ErrValidation
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO diagnostic_message_attachments (diagnostic_message_id, attachment_id, created_at) VALUES ($1, $2, $3)`, messageID, attachmentID, record.CreatedAt); err != nil {
+			return diagnosis.Result{}, translateDBError(err)
+		}
 	}
 	if record.Draft != nil {
 		if _, err := tx.Exec(ctx, `INSERT INTO work_orders (id, device_id, owner_id, status, description, priority, draft_hash, confirmation_token_hash, confirmation_expires_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, record.Draft.ID, record.Draft.DeviceID, record.Draft.OwnerID, record.Draft.Status, record.Draft.Description, record.Draft.Priority, record.Draft.DraftHash, record.Draft.ConfirmationTokenHash, record.Draft.ConfirmationExpiresAt, record.Draft.CreatedAt, record.Draft.UpdatedAt); err != nil {
@@ -315,8 +323,10 @@ func (s *Store) GetDiagnosticOutcomeSummary(ctx context.Context, actor identity.
 			result.ResolvedCount += int(count)
 		case diagnosis.OutcomeStillInvestigating:
 			result.StillInvestigatingCount += int(count)
+			result.ReviewCandidateCount += int(count)
 		case diagnosis.OutcomeNeedsHandoff:
 			result.NeedsHandoffCount += int(count)
+			result.ReviewCandidateCount += int(count)
 		}
 	}
 	if err := rows.Err(); err != nil {

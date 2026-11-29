@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Empty, Select, Spin, Statistic, Table, Tag, Typography, type TableProps } from "antd";
+import { Alert, Button, Card, Empty, Select, Skeleton, Statistic, Table, Tag, Typography, type TableProps } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import type { AuthState } from "../../App";
-import { api, displayApiError, type WorkOrder, type WorkOrderListOptions, type WorkOrderQueue } from "../../api/client";
+import { api, displayApiError, type WorkOrder, type WorkOrderListOptions, type WorkOrderQueue, type WorkOrderSort } from "../../api/client";
 import { CollaborationPanel } from "../../components/CollaborationPanel";
 
 const { Text, Title } = Typography;
@@ -62,6 +63,22 @@ const priorityOptions = [
   ...Object.entries(priorityLabels).map(([value, label]) => ({ value, label })),
 ];
 
+const sortOptions: Array<{ value: WorkOrderSort; label: string }> = [
+  { value: "recent", label: "最近更新" },
+  { value: "priority", label: "优先级优先" },
+];
+
+const workOrderStatuses = Object.keys(statusLabels) as WorkOrder["status"][];
+const workOrderPriorities = Object.keys(priorityLabels) as WorkOrderPriority[];
+
+function readEnum<T extends string>(value: string | null, values: readonly T[]): T | undefined {
+  return value && values.includes(value as T) ? value as T : undefined;
+}
+
+function readQueue(value: string | null): WorkOrderQueue {
+  return readEnum(value, queueOptions.map((option) => option.value)) ?? "all";
+}
+
 function roleCanAccessQueue(role: AuthState["user"]["role"]): boolean {
   return role === "support_agent" || role === "technician" || role === "admin";
 }
@@ -69,10 +86,12 @@ function roleCanAccessQueue(role: AuthState["user"]["role"]): boolean {
 export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
   const canAccess = roleCanAccessQueue(auth.user.role);
   const canFilterAssignee = auth.user.role === "support_agent" || auth.user.role === "admin";
-  const [queue, setQueue] = useState<WorkOrderQueue>("all");
-  const [status, setStatus] = useState<WorkOrder["status"]>();
-  const [priority, setPriority] = useState<WorkOrder["priority"]>();
-  const [assigneeId, setAssigneeId] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queue = readQueue(searchParams.get("queue"));
+  const status = readEnum(searchParams.get("status"), workOrderStatuses);
+  const priority = readEnum(searchParams.get("priority"), workOrderPriorities);
+  const sort = readEnum(searchParams.get("sort"), ["recent", "priority"] as const) ?? "recent";
+  const assigneeId = canFilterAssignee ? searchParams.get("assignee") || undefined : undefined;
   const [page, setPage] = useState(1);
   const [cursors, setCursors] = useState<Record<number, string | undefined>>({});
   const [selectedOrderId, setSelectedOrderId] = useState("");
@@ -81,10 +100,11 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
     queue,
     status,
     priority,
+    sort,
     assigneeId,
     cursor: cursors[page],
     pageSize: 10,
-  }), [assigneeId, cursors, page, priority, queue, status]);
+  }), [assigneeId, cursors, page, priority, queue, sort, status]);
 
   const workOrdersQuery = useQuery({
     queryKey: ["work-orders", "queue", options],
@@ -96,6 +116,12 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
     queryKey: ["work-order-collaborators"],
     queryFn: () => api.listWorkOrderCollaborators(auth.token),
     enabled: canFilterAssignee,
+    retry: false,
+  });
+  const personalTodoQuery = useQuery({
+    queryKey: ["work-orders", "personal-todo", auth.user.id],
+    queryFn: () => api.listWorkOrders(auth.token, { queue: "mine", pageSize: 1 }),
+    enabled: auth.user.role === "technician",
     retry: false,
   });
 
@@ -119,26 +145,51 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
     setSelectedOrderId("");
   }
 
-  function changeQueue(value: WorkOrderQueue) {
-    setQueue(value);
-    if (value === "unassigned") {
-      setAssigneeId(undefined);
-    }
+  function updateFilters(next: URLSearchParams) {
+    setSearchParams(next, { replace: true });
     resetPage();
+  }
+
+  function changeQueue(value: WorkOrderQueue) {
+    const next = new URLSearchParams(searchParams);
+    if (value === "all") next.delete("queue");
+    else next.set("queue", value);
+    if (value === "unassigned") {
+      next.delete("assignee");
+    }
+    updateFilters(next);
   }
 
   function changeStatus(value: string) {
-    setStatus((value || undefined) as WorkOrder["status"] | undefined);
-    resetPage();
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("status", value);
+    else next.delete("status");
+    updateFilters(next);
   }
 
   function changePriority(value: string) {
-    setPriority((value || undefined) as WorkOrder["priority"] | undefined);
-    resetPage();
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("priority", value);
+    else next.delete("priority");
+    updateFilters(next);
+  }
+
+  function changeSort(value: WorkOrderSort) {
+    const next = new URLSearchParams(searchParams);
+    if (value === "recent") next.delete("sort");
+    else next.set("sort", value);
+    updateFilters(next);
   }
 
   function changeAssignee(value?: string) {
-    setAssigneeId(value || undefined);
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set("assignee", value);
+    else next.delete("assignee");
+    updateFilters(next);
+  }
+
+  function clearFilters() {
+    setSearchParams({}, { replace: true });
     resetPage();
   }
 
@@ -197,7 +248,7 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
   ];
 
   if (!canAccess) {
-    return <Alert type="warning" showIcon message="客服队列仅对客服、工程师和管理员开放" description="客户请从诊断工作台查看自己的工单。" />;
+    return <Alert type="warning" showIcon title="客服队列仅对客服、工程师和管理员开放" description="客户请从诊断工作台查看自己的工单。" />;
   }
 
   return (
@@ -212,24 +263,29 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
       </section>
 
       <Card className="queue-card" variant="borderless">
-        <div className="queue-summary" aria-label="队列摘要">
-          <Statistic title="匹配工单" value={workOrdersQuery.data?.summary.total ?? 0} />
-          <Statistic title="活跃工单" value={workOrdersQuery.data?.summary.active ?? 0} valueStyle={{ color: "#1c6a62" }} />
-          <Statistic title="紧急" value={workOrdersQuery.data?.summary.urgent ?? 0} valueStyle={{ color: "#b7474a" }} />
-          <Statistic title="未分派" value={workOrdersQuery.data?.summary.unassigned ?? 0} valueStyle={{ color: "#b96d1b" }} />
+        <div className="queue-summary" aria-label="队列摘要" aria-busy={workOrdersQuery.isLoading}>
+          {workOrdersQuery.isLoading ? Array.from({ length: 4 }, (_value, index) => <Skeleton.Input key={index} active block size="small" />) : <>
+            <Statistic title="匹配工单" value={workOrdersQuery.data?.summary.total ?? 0} />
+            <Statistic title="活跃工单" value={workOrdersQuery.data?.summary.active ?? 0} styles={{ content: { color: "#1c6a62" } }} />
+            <Statistic title="紧急" value={workOrdersQuery.data?.summary.urgent ?? 0} styles={{ content: { color: "#b7474a" } }} />
+            <Statistic title="未分派" value={workOrdersQuery.data?.summary.unassigned ?? 0} styles={{ content: { color: "#b96d1b" } }} />
+          </>}
         </div>
         <div className="queue-toolbar" aria-label="工单筛选">
           <Select aria-label="队列范围" value={queue} options={queueOptionsForRole(auth.user.role)} onChange={changeQueue} />
           <Select aria-label="状态筛选" value={status ?? ""} options={statusOptions} onChange={changeStatus} />
           <Select aria-label="优先级筛选" value={priority ?? ""} options={priorityOptions} onChange={changePriority} />
+          <Select aria-label="排序方式" value={sort} options={sortOptions} onChange={changeSort} />
           {canFilterAssignee && <Select aria-label="负责人筛选" allowClear placeholder="负责人" value={assigneeId} loading={collaboratorsQuery.isLoading} disabled={queue === "unassigned" || Boolean(collaboratorsQuery.error)} onChange={changeAssignee} options={collaborators.filter((value) => value.role === "technician").map((value) => ({ value: value.id, label: value.displayName }))} />}
-          <Button onClick={() => { setQueue("all"); setStatus(undefined); setPriority(undefined); setAssigneeId(undefined); resetPage(); }}>清除筛选</Button>
+          <Button onClick={clearFilters}>清除筛选</Button>
         </div>
-        {collaboratorsQuery.error && <Alert className="queue-inline-alert" type="warning" showIcon message="负责人列表暂时不可用" description={displayApiError(collaboratorsQuery.error)} action={<Button size="small" onClick={() => void collaboratorsQuery.refetch()}>重试负责人列表</Button>} />}
+        {auth.user.role !== "technician" && (workOrdersQuery.data?.summary.unassigned ?? 0) > 0 && queue !== "unassigned" && <Alert className="queue-inline-alert" type="warning" showIcon title={`${workOrdersQuery.data?.summary.unassigned ?? 0} 条工单尚未分派`} action={<Button size="small" onClick={() => changeQueue("unassigned")}>查看未分派</Button>} />}
+        {auth.user.role === "technician" && <Alert className="queue-inline-alert" type="info" showIcon title="个人待办" description={personalTodoQuery.isLoading ? "正在读取我的工单" : `当前有 ${personalTodoQuery.data?.summary.active ?? 0} 条活跃工单待处理`} action={<Button size="small" onClick={() => changeQueue("mine")}>打开我的工单</Button>} />}
+        {collaboratorsQuery.error && <Alert className="queue-inline-alert" type="warning" showIcon title="负责人列表暂时不可用" description={displayApiError(collaboratorsQuery.error)} action={<Button size="small" onClick={() => void collaboratorsQuery.refetch()}>重试负责人列表</Button>} />}
         {workOrdersQuery.error && !workOrdersQuery.data ? (
-          <Alert type="error" showIcon message="工单队列暂时不可用" description={displayApiError(workOrdersQuery.error)} action={<Button size="small" onClick={() => void workOrdersQuery.refetch()}>重试队列</Button>} />
+          <Alert type="error" showIcon title="工单队列暂时不可用" description={displayApiError(workOrdersQuery.error)} action={<Button size="small" onClick={() => void workOrdersQuery.refetch()}>重试队列</Button>} />
         ) : workOrdersQuery.isLoading ? (
-          <div className="queue-loading"><Spin /><Text type="secondary">正在读取工单队列…</Text></div>
+          <div className="queue-loading" aria-busy="true" aria-label="正在读取工单队列"><Skeleton active title={{ width: "24%" }} paragraph={{ rows: 6, width: ["100%", "94%", "100%", "84%", "100%", "72%"] }} /></div>
         ) : workOrdersQuery.data?.items.length ? (
           <>
             <Table<WorkOrder> className="queue-table" rowKey="id" columns={columns} dataSource={workOrdersQuery.data.items} loading={workOrdersQuery.isFetching} pagination={false} rowClassName={(value) => value.id === selectedOrderId ? "queue-row-selected" : ""} />
@@ -240,12 +296,12 @@ export function WorkOrderQueuePage({ auth }: { auth: AuthState }) {
             </div>
           </>
         ) : (
-          <Empty description="当前筛选下暂无工单"><Button onClick={() => { setQueue("all"); setStatus(undefined); setPriority(undefined); setAssigneeId(undefined); resetPage(); }}>清除筛选</Button></Empty>
+          <Empty description="当前筛选下暂无工单"><Button onClick={clearFilters}>清除筛选</Button></Empty>
         )}
       </Card>
 
       <Card className="queue-detail-card" variant="borderless" title={selectedOrder ? `处理 ${selectedOrder.number || "草稿工单"}` : "工单详情"}>
-        {selectedOrder ? <CollaborationPanel token={auth.token} user={auth.user} order={selectedOrder} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一条工单查看协作详情" />}
+        {workOrdersQuery.isLoading ? <Skeleton active title={{ width: "34%" }} paragraph={{ rows: 5 }} /> : selectedOrder ? <CollaborationPanel token={auth.token} user={auth.user} order={selectedOrder} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一条工单查看协作详情" />}
       </Card>
     </section>
   );

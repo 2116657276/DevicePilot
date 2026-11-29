@@ -21,11 +21,22 @@ describe("runtime configuration", () => {
     expect(value).toEqual(expect.objectContaining({ provider: "fixture", deepseekApiKey: "" }));
   });
 
-  it("rejects missing secrets and non-HTTP MCP endpoints", () => {
+  it("rejects missing secrets and MCP/runtime endpoints outside the local HTTP boundary", () => {
     expect(() => loadConfig({ MCP_ENDPOINT: "http://127.0.0.1/mcp", DEEPSEEK_API_KEY: "key" })).toThrow();
     expect(() => loadConfig({
       INTERNAL_SHARED_SECRET: "secret",
       MCP_ENDPOINT: "file:///tmp/mcp",
+      DEEPSEEK_API_KEY: "key",
+    })).toThrow();
+    expect(() => loadConfig({
+      INTERNAL_SHARED_SECRET: "secret",
+      MCP_ENDPOINT: "https://knowledge.example.test/mcp",
+      DEEPSEEK_API_KEY: "key",
+    })).toThrow();
+    expect(() => loadConfig({
+      AGENT_RUNTIME_HOST: "0.0.0.0",
+      INTERNAL_SHARED_SECRET: "secret",
+      MCP_ENDPOINT: "http://127.0.0.1/mcp",
       DEEPSEEK_API_KEY: "key",
     })).toThrow();
   });

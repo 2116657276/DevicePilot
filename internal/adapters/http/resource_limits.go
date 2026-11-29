@@ -6,7 +6,13 @@ import (
 	"github.com/google/uuid"
 )
 
-const defaultDiagnosticConcurrencyPerActor = 2
+const (
+	defaultDiagnosticConcurrencyPerActor = 2
+	defaultKnowledgeUploadMaxBytes       = int64(64 << 20)
+	defaultKnowledgeManifestMaxBytes     = int64(1 << 20)
+	defaultAttachmentMaxBytes            = int64(10 << 20)
+	multipartRequestOverheadBytes        = int64(1 << 20)
+)
 
 // actorConcurrencyLimiter bounds expensive diagnostic work per authenticated
 // actor. Entries are removed as soon as the actor has no active calls, so the

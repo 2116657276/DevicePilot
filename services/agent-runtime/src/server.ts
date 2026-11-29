@@ -84,7 +84,7 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
     let abortDeadline: (() => void) | undefined;
     let latestStats: RuntimeExecutionStats = {
-      modelCalls: 0, toolTurns: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0,
+      modelCalls: 0, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0,
     };
     try {
       const operation = (async () => {

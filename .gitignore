@@ -35,6 +35,7 @@ apps/web/.vite/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/.playwright-cli/
+apps/web/lighthouse-report/
 
 # Local data and generated artifacts
 data/raw/**

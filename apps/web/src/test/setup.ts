@@ -14,5 +14,24 @@ Object.defineProperty(window, "matchMedia", {
   }),
 });
 
+class ResizeObserverMock {
+  observe() {
+    return undefined;
+  }
+
+  unobserve() {
+    return undefined;
+  }
+
+  disconnect() {
+    return undefined;
+  }
+}
+
+Object.defineProperty(globalThis, "ResizeObserver", {
+  writable: true,
+  value: ResizeObserverMock,
+});
+
 const getComputedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = ((element: Element, pseudoElement?: string | null) => getComputedStyle(element, pseudoElement ? undefined : pseudoElement)) as typeof window.getComputedStyle;

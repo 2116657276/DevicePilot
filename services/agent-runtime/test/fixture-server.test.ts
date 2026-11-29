@@ -148,12 +148,12 @@ describe("R7 Pi fixture runtime", () => {
     expect(client.close).toHaveBeenCalledOnce();
   });
 
-  it("uses the fixed specialist route for an explicit multi-source question", async () => {
+  it("keeps comparison wording on the bounded single-agent retrieval path", async () => {
     const client = {
       ready: vi.fn(async () => undefined),
       call: vi.fn(async (name: string, _args: Record<string, unknown>, options: { beforeDispatch?: () => void }) => {
         options.beforeDispatch?.();
-        return name === "search_knowledge" || name === "search_approved_cases" ? envelope : { schema_version: "knowledge.read.v1", items: [], citations: [] };
+        return name === "search_knowledge" ? envelope : { schema_version: "knowledge.read.v1", items: [], citations: [] };
       }),
       close: vi.fn(async () => undefined),
     };
@@ -168,44 +168,11 @@ describe("R7 Pi fixture runtime", () => {
     }));
     const result = await response.json() as Record<string, any>;
     expect(response.status).toBe(200);
-    expect(result.route).toBe("team");
-    expect(result.usage.orchestrationVersion).toBe("pi-routed.v1");
-    expect(result.contributions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ role: "manual_researcher", status: "completed" }),
-      expect.objectContaining({ role: "case_researcher", status: "completed" }),
-    ]));
-    expect(client.call).toHaveBeenCalledWith("search_approved_cases", expect.any(Object), expect.anything());
+    expect(result.route).toBe("single");
+    expect(result.usage.orchestrationVersion).toBe("pi-single.v2");
+    expect(result.contributions).toEqual([]);
+    expect(client.call).not.toHaveBeenCalledWith("search_approved_cases", expect.any(Object), expect.anything());
     const manualCall = client.call.mock.calls.find(([name]) => name === "search_knowledge");
-    expect(manualCall?.[1]).toEqual(expect.objectContaining({ query: expect.not.stringContaining("比较") }));
-  });
-
-  it("keeps sufficient manual evidence when the case specialist is unavailable", async () => {
-    const client = {
-      ready: vi.fn(async () => undefined),
-      call: vi.fn(async (name: string, _args: Record<string, unknown>, options: { beforeDispatch?: () => void }) => {
-        options.beforeDispatch?.();
-        if (name === "search_knowledge") return envelope;
-        if (name === "search_approved_cases") throw new Error("case specialist unavailable");
-        return { schema_version: "knowledge.read.v1", items: [], citations: [] };
-      }),
-      close: vi.fn(async () => undefined),
-    };
-    const dependencies = createR7FixtureDependencies(loadR7FixtureConfig({
-      INTERNAL_SHARED_SECRET: "shared",
-      MCP_ENDPOINT: "http://127.0.0.1:18081/internal/mcp",
-    }), () => client);
-    const response = await createRuntimeHandler(dependencies)(new Request("http://runtime/internal/v2/agent/run", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-internal-shared-secret": "shared", "x-agent-session-token": "opaque-session-token" },
-      body: JSON.stringify({ ...requestBody, question: "请比较官方手册和历史案例，说明温度异常冲突。" }),
-    }));
-    const result = await response.json() as Record<string, any>;
-    expect(response.status).toBe(200);
-    expect(result.route).toBe("team");
-    expect(result.diagnostic.shouldEscalate).toBe(false);
-    expect(result.contributions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ role: "manual_researcher", status: "completed" }),
-      expect.objectContaining({ role: "case_researcher", status: "failed" }),
-    ]));
+    expect(manualCall?.[1]).toEqual(expect.objectContaining({ query: expect.stringContaining("比较") }));
   });
 });

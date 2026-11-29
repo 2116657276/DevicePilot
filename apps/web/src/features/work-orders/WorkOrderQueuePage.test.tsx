@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type User, type WorkOrder } from "../../api/client";
 import { WorkOrderQueuePage } from "./WorkOrderQueuePage";
@@ -23,11 +24,19 @@ const order: WorkOrder = {
   updatedAt: "2026-08-05T00:00:00Z",
 };
 
-function renderQueue() {
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="queue-location">{location.search}</output>;
+}
+
+function renderQueue(user = support) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <WorkOrderQueuePage auth={{ token: "session-token", user: support }} />
+      <MemoryRouter initialEntries={["/work-orders"]}>
+        <WorkOrderQueuePage auth={{ token: "session-token", user }} />
+        <LocationProbe />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -50,7 +59,7 @@ describe("WorkOrderQueuePage", () => {
     renderQueue();
 
     expect(await screen.findByText("客服工单队列")).toBeInTheDocument();
-    expect(screen.getByText("匹配工单")).toBeInTheDocument();
+    expect(await screen.findByText("匹配工单")).toBeInTheDocument();
     expect(await screen.findByText("WO-0001")).toBeInTheDocument();
     expect(screen.getAllByText("未分派").length).toBeGreaterThanOrEqual(2);
     expect(await screen.findByText("协作与维修记录")).toBeInTheDocument();
@@ -78,16 +87,12 @@ describe("WorkOrderQueuePage", () => {
       summary: { total: 0, active: 0, urgent: 0, unassigned: 0 },
     });
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <WorkOrderQueuePage auth={{ token: "session-token", user: technician }} />
-      </QueryClientProvider>,
-    );
+    renderQueue(technician);
     const scope = await screen.findByRole("combobox", { name: "队列范围" });
     fireEvent.mouseDown(scope);
     fireEvent.click(await screen.findByText("我的工单"));
 
     await waitFor(() => expect(listWorkOrders).toHaveBeenLastCalledWith("session-token", expect.objectContaining({ queue: "mine", cursor: undefined, pageSize: 10 })));
+    expect(screen.getByTestId("queue-location")).toHaveTextContent("?queue=mine");
   });
 });

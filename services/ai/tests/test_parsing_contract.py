@@ -162,8 +162,8 @@ def test_docling_backend_falls_back_to_utf8_text_when_docling_has_no_blocks() ->
     ("media_type", "filename"),
     [
         ("application/pdf", "document.pdf"),
-        ("text/html; charset=utf-8", "document.html"),
-        ("text/markdown; charset=utf-8", "document.md"),
+        ("text/html", "document.html"),
+        ("text/markdown", "document.md"),
         ("text/plain", "document.txt"),
         ("application/ini", "document.txt"),
         ("text/x-c", "document.txt"),
@@ -174,9 +174,25 @@ def test_docling_media_type_mapping_is_explicit(media_type: str, filename: str) 
     assert docling_filename_for_media_type(media_type) == filename
 
 
-def test_docling_media_type_mapping_rejects_archives_and_unknown_types() -> None:
+@pytest.mark.parametrize("media_type", ["application/zip", "text/plain; charset=utf-8"])
+def test_docling_media_type_mapping_rejects_archives_unknown_types_and_parameters(media_type: str) -> None:
     with pytest.raises(ValueError, match="unsupported document media type"):
-        docling_filename_for_media_type("application/zip")
+        docling_filename_for_media_type(media_type)
+
+
+@pytest.mark.parametrize("media_type", ["application/json", "text/plain; charset=utf-8"])
+def test_document_parse_request_rejects_media_types_outside_the_go_upload_contract(media_type: str) -> None:
+    payload = b"media type fixture"
+    with pytest.raises(ValueError, match="unsupported document media type"):
+        DocumentParseRequest(
+            schema_version="document.parse.v1",
+            revision_id=uuid4(),
+            object_url="https://storage.example.test/knowledge/fixture",
+            content_sha256=hashlib.sha256(payload).hexdigest(),
+            parser_version="docling-test-1",
+            language="en",
+            file_media_type=media_type,
+        )
 
 
 def test_html_parser_returns_heading_and_text_blocks_without_pages() -> None:

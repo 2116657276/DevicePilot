@@ -86,6 +86,11 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("published capability release validated", "release", runtimeRelease.ReleaseID, "manifest", capabilityManifest.ManifestID, "dataset", capabilityManifest.DatasetVersion, "capabilities", len(capabilityManifest.Capabilities), "cases", releaseReport.CaseCount)
+	releaseProvenance, err := application.NewCapabilityReleaseProvenanceService(capabilityManifest, runtimeRelease, releaseDataset, releaseReport, platform.RealClock{})
+	if err != nil {
+		logger.Error("build capability release provenance service", "error", err)
+		os.Exit(1)
+	}
 	app, err := application.NewService(application.ServiceOptions{
 		Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{},
 		Passwords: application.BcryptPasswordHasher{}, Agent: agentRunner, CapabilityManifest: &capabilityManifest, SessionTTL: cfg.SessionTTL, DraftTTL: cfg.DraftTTL,
@@ -104,9 +109,12 @@ func main() {
 		logger.Error("build quality report service", "error", err)
 		os.Exit(1)
 	}
-	knowledgeService, knowledgeStore, knowledgeQueue, knowledgeErr := buildKnowledgeDependencies(ctx, cfg, store)
+	knowledgeService, attachmentService, knowledgeStore, knowledgeQueue, knowledgeErr := buildKnowledgeDependencies(ctx, cfg, store, app)
 	if knowledgeErr != nil {
 		logger.Warn("knowledge management disabled", "error", knowledgeErr)
+	}
+	if attachmentService != nil {
+		app.SetAttachmentStore(knowledgeStore)
 	}
 	if knowledgeQueue != nil {
 		defer knowledgeQueue.Stop(context.Background())
@@ -124,7 +132,15 @@ func main() {
 		}
 		logger.Info("knowledge MCP enabled", "path", "/internal/mcp", "origins", cfg.MCPAllowedOrigins)
 	}
-	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, QualityReports: qualityService}, knowledgeMCP)
+	var taskService *application.TaskService
+	if knowledgeQueue != nil {
+		taskService, err = application.NewTaskService(knowledgeQueue)
+		if err != nil {
+			logger.Error("build task service", "error", err)
+			os.Exit(1)
+		}
+	}
+	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, KnowledgeUploadMaxBytes: cfg.KnowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: cfg.KnowledgeManifestMaxBytes, AttachmentMaxBytes: cfg.AttachmentMaxBytes, Attachments: attachmentService, Tasks: taskService, QualityReports: qualityService, CapabilityReleaseProvenance: releaseProvenance}, knowledgeMCP)
 	if err != nil {
 		logger.Error("build http server", "error", err)
 		os.Exit(1)
@@ -157,33 +173,37 @@ func buildAgentRunner(cfg config.Config) (application.AgentRunner, error) {
 	})
 }
 
-func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *postgres.Store) (*application.KnowledgeService, *postgres.Store, *riveradapter.Client, error) {
+func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *postgres.Store, authorizer *application.Service) (*application.KnowledgeService, *application.AttachmentService, *postgres.Store, *riveradapter.Client, error) {
 	if strings.TrimSpace(cfg.MinIOEndpoint) == "" || strings.TrimSpace(cfg.MinIOAccessKey) == "" || strings.TrimSpace(cfg.MinIOSecretKey) == "" {
-		return nil, nil, nil, errors.New("MinIO configuration is missing")
+		return nil, nil, nil, nil, errors.New("MinIO configuration is missing")
 	}
 	objectStore, err := minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: application.UnavailableKnowledgeRevisionHandler{}, MaxWorkers: cfg.RiverMaxWorkers, JobTimeout: cfg.WorkerJobTimeout, MaxAttempts: cfg.WorkerMaxAttempts})
+	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: application.UnavailableKnowledgeRevisionHandler{}, AttachmentHandler: application.UnavailableAttachmentHandler{}, MaxWorkers: cfg.RiverMaxWorkers, JobTimeout: cfg.WorkerJobTimeout, MaxAttempts: cfg.WorkerMaxAttempts})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	knowledgeStore := store.WithKnowledgeTaskInserter(queue)
+	knowledgeStore := store.WithKnowledgeTaskInserter(queue).WithAttachmentTaskInserter(queue)
 	var queryEmbedder application.QueryEmbedder
 	if strings.TrimSpace(cfg.AIServiceURL) != "" && strings.TrimSpace(cfg.InternalSharedSecret) != "" {
 		queryEmbedder, err = ai.NewQueryEmbedder(ai.QueryEmbedderOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: 15 * time.Second})
 		if err != nil {
-			return nil, nil, queue, err
+			return nil, nil, nil, queue, err
 		}
 	}
 	knowledgeService, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
 		Store: knowledgeStore, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, QueryEmbedder: queryEmbedder,
 	})
 	if err != nil {
-		return nil, nil, queue, err
+		return nil, nil, nil, queue, err
 	}
-	return knowledgeService, knowledgeStore, queue, nil
+	attachmentService, err := application.NewAttachmentService(application.AttachmentServiceOptions{Store: knowledgeStore, Objects: objectStore, Authorizer: authorizer, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes})
+	if err != nil {
+		return nil, nil, nil, queue, err
+	}
+	return knowledgeService, attachmentService, knowledgeStore, queue, nil
 }
 
 func buildKnowledgeMCP(cfg config.Config, knowledgeStore *postgres.Store, app *application.Service, knowledgeService *application.KnowledgeService) (http.Handler, error) {

@@ -68,10 +68,10 @@ export HF_HOME="${HF_HOME:-$DEVICECOPILOT_ROOT/data/models/docling-cache/hugging
 export SENTENCE_TRANSFORMERS_HOME="${SENTENCE_TRANSFORMERS_HOME:-$DEVICECOPILOT_ROOT/data/models/sentence-transformers}"
 export BGE_M3_REVISION="${BGE_M3_REVISION:-5617a9f61b028005a4858fdac845db406aefb181}"
 
-# Prefer the project-local, Git-ignored model once it has been prepared. Before
-# that, leave the variable unset so SentenceTransformers can use the existing
-# user cache (if one is available) instead of making a surprising download.
-if [[ -z "${EMBEDDING_MODEL_PATH:-}" && -d "$DEVICECOPILOT_ROOT/data/models/bge-m3" ]]; then
+# BGE-M3 must always resolve to the project-local, Git-ignored snapshot. The
+# Python service validates the directory at startup and never falls back to a
+# user cache or network download; `prepare-model` creates this directory.
+if [[ -z "${EMBEDDING_MODEL_PATH:-}" ]]; then
   export EMBEDDING_MODEL_PATH="$DEVICECOPILOT_ROOT/data/models/bge-m3"
 elif [[ -n "${EMBEDDING_MODEL_PATH:-}" && "$EMBEDDING_MODEL_PATH" != /* ]]; then
   export EMBEDDING_MODEL_PATH="$DEVICECOPILOT_ROOT/$EMBEDDING_MODEL_PATH"

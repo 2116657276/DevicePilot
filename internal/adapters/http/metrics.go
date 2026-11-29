@@ -9,6 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
 )
 
@@ -18,6 +19,12 @@ type serverMetrics struct {
 	durations          *prometheus.HistogramVec
 	logins             *prometheus.CounterVec
 	diagnosticOutcomes *prometheus.CounterVec
+	agentRuns          *prometheus.CounterVec
+	agentDurations     *prometheus.HistogramVec
+	agentHandoffs      *prometheus.CounterVec
+	agentToolCalls     *prometheus.CounterVec
+	agentToolDurations *prometheus.HistogramVec
+	cachedToolCalls    *prometheus.CounterVec
 }
 
 func newServerMetrics() *serverMetrics {
@@ -39,8 +46,38 @@ func newServerMetrics() *serverMetrics {
 			Name: "diagnostic_outcomes_total",
 			Help: "Validated diagnostic outcomes classified by fixed capability and evidence states.",
 		}, []string{"capability_status", "evidence_status", "escalated"}),
+		agentRuns: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_runs_total",
+			Help: "Completed diagnostic Agent runs classified by a bounded provider and outcome.",
+		}, []string{"provider", "outcome"}),
+		agentDurations: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "agent_run_duration_seconds",
+			Help:    "Diagnostic Agent execution duration by bounded phase.",
+			Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30},
+		}, []string{"phase"}),
+		agentHandoffs: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_handoffs_total",
+			Help: "Agent handoffs classified by a bounded reason code.",
+		}, []string{"reason"}),
+		agentToolCalls: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_tool_executions_total",
+			Help: "Actual remote knowledge-tool executions by bounded tool and outcome.",
+		}, []string{"tool", "outcome"}),
+		agentToolDurations: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "agent_tool_execution_duration_seconds",
+			Help:    "Actual remote knowledge-tool execution duration by bounded tool.",
+			Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+		}, []string{"tool"}),
+		cachedToolCalls: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "agent_cached_tool_calls_total",
+			Help: "Run-scoped knowledge-tool reads served without a second MCP request.",
+		}, []string{"provider"}),
 	}
-	metrics.registry.MustRegister(metrics.requests, metrics.durations, metrics.logins, metrics.diagnosticOutcomes)
+	metrics.registry.MustRegister(
+		metrics.requests, metrics.durations, metrics.logins, metrics.diagnosticOutcomes,
+		metrics.agentRuns, metrics.agentDurations, metrics.agentHandoffs,
+		metrics.agentToolCalls, metrics.agentToolDurations, metrics.cachedToolCalls,
+	)
 	return metrics
 }
 
@@ -76,6 +113,83 @@ func (m *serverMetrics) recordDiagnosticOutcome(result diagnosis.Result) {
 		}
 	}
 	m.diagnosticOutcomes.WithLabelValues(capabilityStatus, evidenceStatus, strconv.FormatBool(result.ShouldEscalate)).Inc()
+}
+
+// ObserveAgentRun implements application.AgentRunObserver. All labels are
+// normalized to finite sets so no request content, device data, or model text
+// can enter the Prometheus time-series key space.
+func (m *serverMetrics) ObserveAgentRun(observation application.AgentRunObservation) {
+	provider := normalizeAgentProvider(observation.Provider)
+	m.agentRuns.WithLabelValues(provider, normalizeAgentOutcome(observation.Outcome)).Inc()
+	m.observeAgentPhase("capability_gate", observation.CapabilityGateDuration)
+	m.observeAgentPhase("runtime", observation.RuntimeDuration)
+	m.observeAgentPhase("validation", observation.ValidationDuration)
+	m.observeAgentPhase("persistence", observation.PersistenceDuration)
+	m.observeAgentPhase("total", observation.TotalDuration)
+	if observation.HandoffReason != "" {
+		m.agentHandoffs.WithLabelValues(normalizeAgentHandoffReason(observation.HandoffReason)).Inc()
+	}
+	if observation.CachedToolCalls > 0 {
+		m.cachedToolCalls.WithLabelValues(provider).Add(float64(observation.CachedToolCalls))
+	}
+	for _, tool := range observation.Tools {
+		toolName := normalizeAgentToolName(tool.ToolName)
+		m.agentToolCalls.WithLabelValues(toolName, normalizeAgentToolOutcome(tool.Outcome)).Inc()
+		if tool.Duration > 0 {
+			m.agentToolDurations.WithLabelValues(toolName).Observe(tool.Duration.Seconds())
+		}
+	}
+}
+
+func (m *serverMetrics) observeAgentPhase(phase string, duration time.Duration) {
+	if duration > 0 {
+		m.agentDurations.WithLabelValues(phase).Observe(duration.Seconds())
+	}
+}
+
+func normalizeAgentProvider(value string) string {
+	switch value {
+	case "pi", "capability-gate", "unavailable", "unknown":
+		return value
+	default:
+		return "other"
+	}
+}
+
+func normalizeAgentOutcome(value string) string {
+	switch value {
+	case "succeeded", "handed_off", "safe_degraded", "persistence_failed":
+		return value
+	default:
+		return "other"
+	}
+}
+
+func normalizeAgentHandoffReason(value string) string {
+	switch value {
+	case "capability_boundary", "no_evidence", "safety_risk", "runtime_timeout", "mcp_timeout", "runtime_unavailable", "invalid_citation", "evidence_missing", "citation_validation_failed", "evidence_binding_failed", "evidence_conflict", "dependency_unavailable", "protocol_error", "unauthorized", "forbidden", "policy_denied":
+		return value
+	default:
+		return "other"
+	}
+}
+
+func normalizeAgentToolName(value string) string {
+	switch value {
+	case "get_device_context", "lookup_fault_code", "search_knowledge", "get_document_section", "search_approved_cases", "resolve_device_model", "list_supported_models":
+		return value
+	default:
+		return "other"
+	}
+}
+
+func normalizeAgentToolOutcome(value string) string {
+	switch value {
+	case "success", "empty", "failed", "timeout", "denied":
+		return value
+	default:
+		return "other"
+	}
 }
 
 func (s *Server) metricsMiddleware(next http.Handler) http.Handler {

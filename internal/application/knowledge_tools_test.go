@@ -37,7 +37,7 @@ func TestKnowledgeToolsAreReadOnlyScopedAndAudited(t *testing.T) {
 	actor := identity.User{ID: uuid.New(), Role: identity.RoleAdmin}
 	reviewedAt := clock.now
 	content := []byte("tool fixture")
-	registered, err := search.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "tool-fixture", Title: "Tool fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/tool", RetrievedAt: clock.now, Revision: "v1", License: "test", AllowedUse: "test", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Creality"}, ApplicableModels: []string{"Ender-3 V2"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, Content: content})
+	registered, err := search.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "tool-fixture", Title: "Tool fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/tool", RetrievedAt: clock.now, Revision: "v1", License: "test", AllowedUse: "test", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Creality"}, ApplicableModels: []string{"Ender-3 V2"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestKnowledgeToolsAreReadOnlyScopedAndAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	externalContent := []byte("Klipper temperature safety")
-	externalRegistered, err := search.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "tool-external-fixture", Title: "External fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/external", RetrievedAt: clock.now, Revision: "v1", License: "test", AllowedUse: "controlled local quality", DeclaredSHA256: hashBytes(externalContent), ApplicableBrands: []string{"Creality"}, ApplicableModels: []string{"Ender-3 V2"}, ApplicableFirmwareFamilies: []string{knowledge.FirmwareKlipper}, DocumentType: "configuration", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, AllowExternalProcessing: true, Content: externalContent})
+	externalRegistered, err := search.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "tool-external-fixture", Title: "External fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/external", RetrievedAt: clock.now, Revision: "v1", License: "test", AllowedUse: "controlled local quality", DeclaredSHA256: hashBytes(externalContent), ApplicableBrands: []string{"Creality"}, ApplicableModels: []string{"Ender-3 V2"}, ApplicableFirmwareFamilies: []string{knowledge.FirmwareKlipper}, DocumentType: "configuration", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, AllowExternalProcessing: true, ContentType: "text/plain", Content: externalContent})
 	if err != nil {
 		t.Fatal(err)
 	}

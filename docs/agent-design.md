@@ -10,7 +10,7 @@ TypeScript Pi Runtime 是唯一在线 Agent。当前路径固定为：`Go capabi
 
 ## Runtime 边界
 
-Pi Runtime 负责 Provider 调用、内存会话、工具事件、结构化候选输出和取消传播。它不连接 PostgreSQL、MinIO、Redis 或业务写接口，也不能访问 Shell、文件系统、项目/用户目录、任意 URL、SQL、资料原件或凭据。启动时必须证明活动工具集合等于登记的七个只读 `knowledge.read.v1` 工具，且不存在 `read`、`bash`、`edit`、`write`、`grep`、`find`、`ls` 等 Coding Tools。
+Pi Runtime 负责 Provider 调用、内存会话、工具事件、结构化候选输出和取消传播。它不连接 PostgreSQL、MinIO、Redis 或业务写接口，也不能访问 Shell、文件系统、项目/用户目录、任意 URL、SQL、资料原件或凭据。启动时必须证明活动工具集合等于登记的七个只读 `knowledge.read.v1` 工具，且不存在 `read`、`bash`、`edit`、`write`、`grep`、`find`、`ls` 等 Coding Tools。运行时监听地址、Pi→MCP 地址和 Go→Pi 地址都独立校验为无凭据、无查询参数、无片段的本机 HTTP 地址；外部地址不能通过环境变量或直接构造客户端绕过这一边界。Pi→MCP 与 Go→Pi 请求都携带受保护身份材料，因此一律不跟随重定向。
 
 Go 保持请求身份、设备与 session 关系、资料可见性、来源适用范围、citation、危险步骤、审计、幂等和业务写入的最终权力。Pi 不能创建正式工单、发布能力、修改资料、改变反馈聚合或把用户输入写回知识库。
 
@@ -48,7 +48,7 @@ Go 调用内部 `POST /internal/v3/agent/run`。以下是脱敏结构示意，�
 
 `context` 只保存受限数量的结构化确认事实、待补字段和轮次，绝不把完整历史对话或模型思维过程作为隐式记忆。`evidencePolicy` 只在 Go 已解析为 `supported` 的场景附带，并把可用 citation 收窄到 manifest 绑定的 source、revision、chunk、hash、knowledge layer 与设备适用范围。
 
-Pi 返回 `agent.result.v3` 的结构化诊断候选、工具摘要、用量摘要、引用索引和结果哈希。模型不能构造完整 citation：Runtime 只能返回 evidence packet 内的索引，Go 会重建并复核完整引用。未知版本、未知字段、无效 deadline、越界数量或不满足安全格式的结果一律拒绝或降级。
+Pi 返回 `agent.result.v3` 的结构化诊断候选、工具摘要、用量摘要、引用索引和结果哈希。`usage.toolCalls` 只计实际 MCP 请求，`usage.cachedToolCalls` 只计同一运行内复用的成功只读结果，二者之和不能超过 `toolTurns`；缓存不会跨 actor、session、请求或进程保存，也不会缓存失败结果。模型不能构造完整 citation：Runtime 只能返回 evidence packet 内的索引，Go 会重建并复核完整引用。未知版本、未知字段、无效 deadline、越界数量或不满足安全格式的结果一律拒绝或降级。
 
 ## 工具注册表
 
@@ -69,7 +69,7 @@ Pi 返回 `agent.result.v3` 的结构化诊断候选、工具摘要、用量摘�
 ## 证据、安全与持久化
 
 - `supported` 也必须通过 evidence packet 绑定、citation 可见性、revision/chunk/hash、适用范围、冲突与危险步骤复核；任一条件不成立就 handoff。
-- 不保存思维链、隐藏提示、完整工具正文、密钥、session token、用户原文或完整模型回答。只保存必要的工具摘要、参数哈希、引用 ID、错误类、耗时、Token、估算费用和结果哈希。
+- 不保存思维链、隐藏提示、完整工具正文、密钥、session token、用户原文或完整模型回答。只保存必要的工具摘要、参数哈希、引用 ID、错误类、耗时、Token、估算费用、结果哈希以及 `cached_tool_calls` 聚合计数；缓存键和缓存内容只存在于单次内存运行中。
 - 文档、案例和模型输出都是不可信数据，不能改变系统规则、工具集合或接收者。
 - RRF、用户资料、内部案例和未批准来源不得外发；真实 Provider 只在显式质量命令并通过 `knowledge-egress.v1` 后可接收裁剪证据。
 - Agent 不执行拆机、带电操作、固件刷写、运动控制或任何设备命令。

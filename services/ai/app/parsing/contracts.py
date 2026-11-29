@@ -5,7 +5,9 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.parsing.media_types import is_supported_document_media_type
 
 
 def to_camel(value: str) -> str:
@@ -88,6 +90,13 @@ class DocumentParseRequest(ContractModel):
     license_registered: bool = False
     model_matched: bool = False
     allow_external_processing: bool = False
+
+    @field_validator("file_media_type")
+    @classmethod
+    def validate_file_media_type(cls, value: str) -> str:
+        if not is_supported_document_media_type(value):
+            raise ValueError("unsupported document media type")
+        return value
 
 
 class ParsedDocument(ContractModel):

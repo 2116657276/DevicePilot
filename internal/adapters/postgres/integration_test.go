@@ -200,7 +200,7 @@ func TestPostgresKnowledgeIngestionIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := []byte("PostgreSQL integration safety material")
-	registration := application.RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "pg-integration-" + actorID.String(), Title: "Integration source", Publisher: "Test publisher", CanonicalURL: "https://example.test/pg-integration", RetrievedAt: now, Revision: "v1", License: "test", AllowedUse: "test indexing", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Marlin"}, ApplicableModels: []string{"Reference-1"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &now, Content: content}
+	registration := application.RegisterKnowledgeSourceCommand{Actor: actor, SourceID: "pg-integration-" + actorID.String(), Title: "Integration source", Publisher: "Test publisher", CanonicalURL: "https://example.test/pg-integration", RetrievedAt: now, Revision: "v1", License: "test", AllowedUse: "test indexing", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Marlin"}, ApplicableModels: []string{"Reference-1"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &now, ContentType: "text/plain", Content: content}
 	registered, err := service.RegisterSource(ctx, registration)
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +301,7 @@ func TestPostgresKnowledgeRegistrationRollsBackWhenTaskInsertFails(t *testing.T)
 	_, err = service.RegisterSource(ctx, application.RegisterKnowledgeSourceCommand{
 		Actor: actor, SourceID: sourceID, Title: "Rollback fixture", Publisher: "Fixture", CanonicalURL: "https://example.test/rollback", RetrievedAt: now,
 		Revision: "v1", License: "test", AllowedUse: "test", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Marlin"}, ApplicableModels: []string{"Reference-1"},
-		DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &now, Content: content,
+		DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &now, ContentType: "text/plain", Content: content,
 	})
 	if err == nil || !strings.Contains(err.Error(), "simulated task insert failure") {
 		t.Fatalf("expected task insert failure, got %v", err)
@@ -378,7 +378,7 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 		IdempotencyKey: "r5-observability-key-0001", RequestHash: hashBytes([]byte("r5-request")), Result: result, CreatedAt: now,
 		Agent: application.AgentRunRecord{
 			ID: runID, Provider: "fixed", Model: "r5-fixed", SchemaVersion: "agent.result.v2", InputHash: hashBytes([]byte("r5-request")), Status: "handed_off", HandoffReason: "safety_risk",
-			Runtime: "pi", Route: "handoff", ModelCalls: 3, ToolCalls: 0, ToolTurns: 1, DeferredToolCalls: 7, CancellationReason: "runtime_timeout",
+			Runtime: "pi", Route: "handoff", ModelCalls: 3, ToolCalls: 0, ToolTurns: 1, CachedToolCalls: 1, DeferredToolCalls: 7, CancellationReason: "runtime_timeout",
 			OrchestrationVersion: "pi-single.v2", SafetyPolicyVersion: "device-safety.v1", StartedAt: now, FinishedAt: now, CreatedAt: now,
 		},
 		Audit: audit.Entry{ID: uuid.New(), ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now},
@@ -428,13 +428,13 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	if agentRuns != 1 || messages != 1 || tools != 1 || citations != 0 {
 		t.Fatalf("observability counts = runs:%d messages:%d tools:%d citations:%d", agentRuns, messages, tools, citations)
 	}
-	var toolCalls, toolTurns, deferredToolCalls int
+	var toolCalls, toolTurns, cachedToolCalls, deferredToolCalls int
 	var cancellationReason *string
-	if err := store.Pool.QueryRow(ctx, `SELECT tool_calls, tool_turns, deferred_tool_calls, cancellation_reason FROM agent_runs WHERE id = $1`, runID).Scan(&toolCalls, &toolTurns, &deferredToolCalls, &cancellationReason); err != nil {
+	if err := store.Pool.QueryRow(ctx, `SELECT tool_calls, tool_turns, cached_tool_calls, deferred_tool_calls, cancellation_reason FROM agent_runs WHERE id = $1`, runID).Scan(&toolCalls, &toolTurns, &cachedToolCalls, &deferredToolCalls, &cancellationReason); err != nil {
 		t.Fatal(err)
 	}
-	if toolCalls != 0 || toolTurns != 1 || deferredToolCalls != 7 || cancellationReason == nil || *cancellationReason != "runtime_timeout" {
-		t.Fatalf("pi execution metadata = calls:%d turns:%d deferred:%d cancellation:%v", toolCalls, toolTurns, deferredToolCalls, cancellationReason)
+	if toolCalls != 0 || toolTurns != 1 || cachedToolCalls != 1 || deferredToolCalls != 7 || cancellationReason == nil || *cancellationReason != "runtime_timeout" {
+		t.Fatalf("pi execution metadata = calls:%d turns:%d cached:%d deferred:%d cancellation:%v", toolCalls, toolTurns, cachedToolCalls, deferredToolCalls, cancellationReason)
 	}
 	nonCancelled := record
 	nonCancelled.MessageID = uuid.New()

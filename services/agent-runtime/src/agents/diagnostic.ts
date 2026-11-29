@@ -63,6 +63,7 @@ function handoff(
       modelCalls: usage.modelCalls,
       toolCalls,
       toolTurns: usage.toolTurns,
+      cachedToolCalls: usage.cachedToolCalls,
       deferredToolCalls: usage.deferredToolCalls,
       cancellationReason,
       orchestrationVersion: PI_SINGLE_ORCHESTRATION_VERSION,
@@ -80,7 +81,7 @@ function handoff(
 export function runtimeTimeoutResult(
   request: AgentRequest,
   startedAt = Date.now(),
-  usage: RuntimeExecutionStats = { modelCalls: 0, toolTurns: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0 },
+  usage: RuntimeExecutionStats = { modelCalls: 0, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0 },
   toolCalls = 0,
 ): AgentResultV2 {
   return handoff(request, "runtime_timeout", startedAt, usage, toolCalls, "runtime_timeout");
@@ -123,9 +124,10 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2
   let modelRunInvoked = false;
   let reportedStats: RuntimeExecutionStats | undefined;
   const currentStats = (fallbackUsage = { inputTokens: 0, outputTokens: 0 }): RuntimeExecutionStats => reportedStats ?? {
-    modelCalls: modelRunInvoked ? 1 : 0,
-    toolTurns: budget.toolTurns,
-    deferredToolCalls: 0,
+      modelCalls: modelRunInvoked ? 1 : 0,
+      toolTurns: budget.toolTurns,
+      cachedToolCalls: 0,
+      deferredToolCalls: 0,
     inputTokens: fallbackUsage.inputTokens,
     outputTokens: fallbackUsage.outputTokens,
   };
@@ -161,7 +163,7 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2
       schemaVersion: options.request.schemaVersion === "agent.request.v3" ? "agent.result.v3" as const : "agent.result.v2" as const,
       agentRunId: options.request.agentRunId,
       sessionId: options.request.sessionId,
-      route: output.shouldEscalate ? "handoff" as const : options.model.route === "team" ? "team" as const : "single" as const,
+      route: output.shouldEscalate ? "handoff" as const : "single" as const,
       diagnostic: {
         summary: output.summary,
         evidence: output.evidence,
@@ -175,7 +177,7 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2
         handoffReason: output.handoffReason,
         citations,
       },
-      contributions: options.model.route === "team" ? (options.model.contributions ?? []) : [],
+      contributions: [],
       safetyDecision: {
         decision: output.shouldEscalate ? "handoff" as const : "allow" as const,
         reasonCodes: output.handoffReason ? [output.handoffReason] : [],
@@ -185,9 +187,10 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2
         modelCalls: usage.modelCalls,
         toolCalls: budget.toolCalls,
         toolTurns: usage.toolTurns,
+        cachedToolCalls: usage.cachedToolCalls,
         deferredToolCalls: usage.deferredToolCalls,
         cancellationReason: null,
-        orchestrationVersion: options.model.route === "team" ? "pi-routed.v1" as const : PI_SINGLE_ORCHESTRATION_VERSION,
+        orchestrationVersion: PI_SINGLE_ORCHESTRATION_VERSION,
         safetyPolicyVersion: DEVICE_SAFETY_POLICY_VERSION,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,

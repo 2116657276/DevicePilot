@@ -205,6 +205,13 @@ func TestDiagnosticDraftConfirmationIsIdempotentAndStateful(t *testing.T) {
 	if replay, err := service.SaveWorkOrderRepairResult(context.Background(), SaveRepairResultCommand{Actor: technician, WorkOrderID: draft.DraftID, ActualFault: "热敏电阻接触不良", Resolution: "重新固定并更换连接线", Verification: "连续打印 20 分钟温度稳定", PartsUsed: "连接线", IdempotencyKey: "repair-result-0001"}); err != nil || replay.WorkOrderID != repair.WorkOrderID {
 		t.Fatalf("repair replay = %#v, %v", replay, err)
 	}
+	repairSummary, err := service.GetWorkOrderRepairSummary(context.Background(), identity.User{ID: uuid.New(), Role: identity.RoleAdmin})
+	if err != nil || repairSummary.TotalCount != 1 || repairSummary.ActiveCount != 1 || repairSummary.PartsUsedCount != 1 || len(repairSummary.Buckets) != 1 || repairSummary.Buckets[0].Status != workorder.StatusProcessing {
+		t.Fatalf("repair summary = %#v, %v", repairSummary, err)
+	}
+	if _, err := service.GetWorkOrderRepairSummary(context.Background(), technician); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("technician repair summary error = %v", err)
+	}
 }
 
 func TestDiagnosticIdempotencyReplayDoesNotRestoreConfirmationToken(t *testing.T) {

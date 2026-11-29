@@ -223,6 +223,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/diagnostic-sessions/{sessionId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询诊断会话附件 */
+        get: operations["listDiagnosticSessionAttachments"];
+        put?: never;
+        /**
+         * 上传诊断会话附件
+         * @description 只接受受控文本配置、日志和文档类型。原始字节进入 MinIO，元数据进入 PostgreSQL，
+         *     River 任务异步校验对象、大小、哈希和 UTF-8；附件不会自动进入 Agent、知识库或外部 Provider。
+         */
+        post: operations["uploadDiagnosticSessionAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/diagnostic-attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询诊断附件元数据 */
+        get: operations["getDiagnosticAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/diagnostic-attachments/{attachmentId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取诊断附件短期下载地址 */
+        get: operations["downloadDiagnosticAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/work-orders": {
         parameters: {
             query?: never;
@@ -232,7 +288,7 @@ export interface paths {
         };
         /**
          * 查询当前账号可见工单队列
-         * @description 返回当前身份可见的工单，使用稳定的 createdAt/id 游标排序。
+         * @description 返回当前身份可见的工单，默认使用稳定的 createdAt/id 游标排序，也可选择按优先级和更新时间排序。
          *     客服和管理员可以查询全部和未分派队列，并按状态、优先级和工程师筛选；
          *     工程师只能看到已分派给自己的工单，并可使用 mine 队列；客户只能看到自己的工单。
          */
@@ -362,6 +418,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/work-orders/{workOrderId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询工单附件 */
+        get: operations["listWorkOrderAttachments"];
+        put?: never;
+        /**
+         * 上传工单附件
+         * @description 只接受 ADR 0014 规定的受控文本类型；附件不会自动进入 Agent、知识库或外部 Provider。
+         */
+        post: operations["uploadWorkOrderAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/work-orders/{workOrderId}/transition": {
         parameters: {
             query?: never;
@@ -377,6 +454,63 @@ export interface paths {
          *     Agent 不能调用该接口。
          */
         post: operations["transitionWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询异步任务低敏状态
+         * @description 仅管理员可用；不返回任务参数、附件正文、用户问题、Prompt、模型响应或密钥。
+         */
+        get: operations["listAdminTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询异步任务详情 */
+        get: operations["getAdminTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tasks/{taskId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 受控重试异步任务
+         * @description 仅允许失败且属于可重试种类的任务；重试请求必须幂等。
+         */
+        post: operations["retryAdminTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -416,6 +550,46 @@ export interface paths {
          * @description 仅管理员可用；不返回 actor、时间、消息、问题、回答或引用正文。样本不足时只标记为观察数据。
          */
         get: operations["getDiagnosticOutcomeSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/quality/repair-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询聚合后的维修结果摘要
+         * @description 仅管理员可用；只返回维修记录数量、工单状态分布和是否使用部件等低敏统计，不返回维修文本、操作者或工单详情。
+         */
+        get: operations["getWorkOrderRepairSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/quality/release-provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前 capability release 的只读追溯摘要
+         * @description 仅管理员可用；返回 release、manifest、评测绑定和 evidence 引用的版本/哈希摘要，不返回资料正文、chunk 正文、评测问题或审核凭据。
+         */
+        get: operations["getQualityReleaseProvenance"];
         put?: never;
         post?: never;
         delete?: never;
@@ -683,8 +857,51 @@ export interface components {
         };
         DiagnosticMessageRequest: {
             content: string;
-            /** @description 当前版本保留字段，附件表和上传链路未实现，必须传空数组或省略。 */
+            /** @description 同一诊断会话中当前 actor 可见且已完成校验的附件 ID；附件正文不会自动注入 Agent。 */
             attachmentIds?: string[];
+        };
+        UploadDiagnosticAttachmentRequest: {
+            /**
+             * Format: binary
+             * @description 受控文本配置、日志或文档文件；默认不超过 10 MiB。
+             */
+            file: string;
+        };
+        DiagnosticAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            sessionId?: string | null;
+            /** Format: uuid */
+            workOrderId?: string | null;
+            /** @description 仅用于展示，不参与对象键。 */
+            fileName: string;
+            /** @enum {string} */
+            mediaType: "text/plain" | "text/markdown" | "text/x-log" | "application/json" | "application/yaml" | "text/yaml" | "text/x-ini" | "text/x-config";
+            /** Format: int64 */
+            sizeBytes: number;
+            sha256: string;
+            /** @enum {string} */
+            status: "uploaded" | "processing" | "ready" | "rejected" | "failed";
+            /** Format: int64 */
+            taskId?: number | null;
+            failureReason?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            processedAt?: string | null;
+        };
+        DiagnosticAttachmentList: {
+            items: components["schemas"]["DiagnosticAttachment"][];
+            nextCursor: string;
+        };
+        DiagnosticAttachmentDownload: {
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         DiagnosticResult: {
             /**
@@ -749,6 +966,8 @@ export interface components {
             resolvedCount: number;
             stillInvestigatingCount: number;
             needsHandoffCount: number;
+            /** @description 需要人工复核的观察性候选数量，等于继续排查与需要人工两类反馈之和。 */
+            reviewCandidateCount?: number;
             observational: boolean;
             buckets: components["schemas"]["DiagnosticOutcomeBucket"][];
         };
@@ -815,7 +1034,7 @@ export interface components {
             suggestedServiceType?: string;
             /** @enum {string} */
             suggestedPriority: "low" | "normal" | "high" | "urgent";
-            /** @description 当前版本始终为空；正式附件能力进入后续阶段后才允许引用已授权对象。 */
+            /** @description 已由 Go 校验为当前对象可见且 ready 的附件引用；不包含附件正文。 */
             attachmentIds?: string[];
             knowledgeCitationIds?: string[];
             confirmationRequired: boolean;
@@ -937,6 +1156,25 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        WorkOrderRepairStatusBucket: {
+            /** @enum {string} */
+            status: "draft" | "submitted" | "assigned" | "processing" | "resolved" | "closed" | "cancelled" | "rejected" | "reopened";
+            count: number;
+        };
+        WorkOrderRepairSummary: {
+            totalCount: number;
+            activeCount: number;
+            resolvedCount: number;
+            reopenedCount: number;
+            partsUsedCount: number;
+            observational: boolean;
+            buckets: components["schemas"]["WorkOrderRepairStatusBucket"][];
+        };
+        /**
+         * @description 受控原始资料媒体类型。仅允许已由 Go 摄取链路和 Python Docling 解析链路共同支持的规范值；不允许 charset 等参数。
+         * @enum {string}
+         */
+        KnowledgeFileMediaType: "application/pdf" | "text/html" | "text/markdown" | "text/x-markdown" | "text/plain" | "application/ini" | "text/ini" | "text/x-ini" | "text/yaml" | "application/yaml" | "application/x-yaml" | "text/x-c" | "text/x-c++" | "text/x-cpp" | "application/x-c";
         KnowledgeSourceManifest: {
             sourceId: string;
             title: string;
@@ -951,8 +1189,7 @@ export interface components {
             termsUrl?: string;
             allowedUse: string;
             contentSha256: string;
-            /** @description 受控原始资料媒体类型；当前支持 application/pdf、text/html、text/markdown、text/plain、YAML/INI/C 配置文本和受控图片类型。 */
-            fileMediaType: string;
+            fileMediaType: components["schemas"]["KnowledgeFileMediaType"];
             applicableBrands?: string[];
             applicableModels?: string[];
             applicableFirmwareFamilies?: string[];
@@ -963,7 +1200,7 @@ export interface components {
              */
             knowledgeLayer: "exact_model" | "model_family" | "firmware_ecosystem" | "generic_repair";
             /** @enum {string} */
-            documentType: "manual" | "configuration" | "fault_code" | "faq" | "safety" | "case" | "image";
+            documentType: "manual" | "configuration" | "fault_code" | "faq" | "safety" | "case";
             language: string;
             /** @default false */
             allowExternalProcessing: boolean;
@@ -978,7 +1215,7 @@ export interface components {
             manifest: string;
             /**
              * Format: binary
-             * @description 原始文件，服务端限制为 100 MiB
+             * @description 原始文件，服务端限制为 64 MiB
              */
             file: string;
         };
@@ -996,7 +1233,7 @@ export interface components {
             license: string;
             allowedUse: string;
             contentSha256: string;
-            fileMediaType: string;
+            fileMediaType: components["schemas"]["KnowledgeFileMediaType"];
             applicableBrands?: string[];
             applicableModels?: string[];
             applicableFirmwareFamilies?: string[];
@@ -1017,6 +1254,30 @@ export interface components {
             createdAt: string;
             revisions?: components["schemas"]["KnowledgeRevision"][];
         };
+        AdminTask: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "diagnostic_attachment_process" | "knowledge_revision_parse";
+            /** @enum {string} */
+            state: "available" | "pending" | "running" | "scheduled" | "retryable" | "cancelled" | "completed" | "discarded";
+            attempt: number;
+            maxAttempts: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            scheduledAt?: string | null;
+            /** Format: date-time */
+            attemptedAt?: string | null;
+            /** Format: date-time */
+            finalizedAt?: string | null;
+            errorClass?: string | null;
+            retryable: boolean;
+        };
+        AdminTaskList: {
+            items: components["schemas"]["AdminTask"][];
+            nextCursor: string;
+        };
         QualityOverview: {
             /** Format: date-time */
             generatedAt: string;
@@ -1026,6 +1287,65 @@ export interface components {
             sovol: components["schemas"]["SovolQualitySummary"];
             realAgent: components["schemas"]["RealAgentQualitySummary"];
             portfolio: components["schemas"]["PortfolioQualitySummary"];
+        };
+        CapabilityReleaseOverview: {
+            /** Format: date-time */
+            generatedAt: string;
+            release: components["schemas"]["CapabilityReleaseSummary"];
+            evaluation: components["schemas"]["CapabilityReleaseEvaluation"];
+            capabilities: components["schemas"]["CapabilityReleaseCapability"][];
+        };
+        CapabilityReleaseSummary: {
+            releaseId: string;
+            /** @enum {string} */
+            status: "candidate" | "published" | "revoked";
+            manifestId: string;
+            datasetVersion: string;
+            manifestContentHash: string;
+            caseSetHash: string;
+            sourceSnapshot: string;
+            reviewSnapshot: string;
+            embeddingSnapshot: string;
+            runtimeVersion: string;
+            modelVersion: string;
+            promptVersion: string;
+            toolRegistryVersion: string;
+            /** Format: date-time */
+            approvedAt: string | null;
+            revocationReason?: string;
+        };
+        CapabilityReleaseEvaluation: {
+            schemaVersion: string;
+            datasetVersion: string;
+            caseSetHash: string;
+            caseCount: number;
+            passedCount: number;
+            /** Format: double */
+            statusAccuracy: number;
+            /** Format: double */
+            boundaryCaseAccuracy: number;
+        };
+        CapabilityReleaseCapability: {
+            capabilityId: string;
+            /** @enum {string} */
+            status: "supported" | "needs_clarification" | "boundary";
+            intent: string;
+            brand: string;
+            model: string;
+            firmwareFamily: string;
+            knowledgeLayer: string;
+            riskLevel: string;
+            evaluationCaseIds: string[];
+            handoffPolicy: string;
+            evidence: components["schemas"]["CapabilityReleaseEvidence"][];
+        };
+        CapabilityReleaseEvidence: {
+            sourceId: string;
+            revision: string;
+            caseId: string;
+            chunkId: string;
+            chunkSha256: string;
+            sourceSha256?: string;
         };
         /** @enum {string} */
         QualityReportAvailability: "available" | "unavailable";
@@ -1159,7 +1479,7 @@ export interface components {
             sourceId: string;
             revision: string;
             contentSha256: string;
-            fileMediaType: string;
+            fileMediaType: components["schemas"]["KnowledgeFileMediaType"];
             /** @enum {string} */
             status: "pending" | "processing" | "active" | "needs_review" | "failed" | "revoked";
             parserVersion: string;
@@ -1263,12 +1583,20 @@ export interface components {
         WorkOrderQueue: "all" | "mine" | "unassigned";
         WorkOrderStatus: "draft" | "submitted" | "assigned" | "processing" | "resolved" | "closed" | "cancelled" | "rejected" | "reopened";
         WorkOrderPriority: "low" | "normal" | "high" | "urgent";
+        WorkOrderSort: "recent" | "priority";
         WorkOrderAssigneeId: string;
         AfterSequence: number;
         SourceId: string;
         RevisionId: string;
         LastEventId: string;
         EventLimit: number;
+        WorkOrderId: string;
+        AttachmentId: string;
+        TaskId: number;
+        TaskKind: "diagnostic_attachment_process" | "knowledge_revision_parse";
+        TaskState: "available" | "pending" | "running" | "scheduled" | "retryable" | "cancelled" | "completed" | "discarded";
+        TaskPageSize: number;
+        BeforeTaskId: number;
     };
     requestBodies: never;
     headers: never;
@@ -1598,6 +1926,116 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    listDiagnosticSessionAttachments: {
+        parameters: {
+            query?: {
+                pageSize?: components["parameters"]["PageSize"];
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 会话附件列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachmentList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadDiagnosticSessionAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadDiagnosticAttachmentRequest"];
+            };
+        };
+        responses: {
+            /** @description 附件已保存，等待校验任务 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDiagnosticAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachmentId: components["parameters"]["AttachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 附件元数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadDiagnosticAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachmentId: components["parameters"]["AttachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 短期预签名下载地址 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachmentDownload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listWorkOrders: {
         parameters: {
             query?: {
@@ -1606,6 +2044,7 @@ export interface operations {
                 queue?: components["parameters"]["WorkOrderQueue"];
                 status?: components["parameters"]["WorkOrderStatus"];
                 priority?: components["parameters"]["WorkOrderPriority"];
+                sort?: components["parameters"]["WorkOrderSort"];
                 assigneeId?: components["parameters"]["WorkOrderAssigneeId"];
             };
             header?: never;
@@ -1858,6 +2297,69 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listWorkOrderAttachments: {
+        parameters: {
+            query?: {
+                pageSize?: components["parameters"]["PageSize"];
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                workOrderId: components["parameters"]["WorkOrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工单附件列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachmentList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadWorkOrderAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                workOrderId: components["parameters"]["WorkOrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadDiagnosticAttachmentRequest"];
+            };
+        };
+        responses: {
+            /** @description 附件已保存，等待校验任务 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticAttachment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     transitionWorkOrder: {
         parameters: {
             query?: never;
@@ -1882,6 +2384,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkOrder"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    listAdminTasks: {
+        parameters: {
+            query?: {
+                kind?: components["parameters"]["TaskKind"];
+                state?: components["parameters"]["TaskState"];
+                pageSize?: components["parameters"]["TaskPageSize"];
+                beforeId?: components["parameters"]["BeforeTaskId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异步任务列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTaskList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAdminTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 异步任务低敏详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTask"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    retryAdminTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务已重新投递 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTask"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -1933,6 +2516,51 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getWorkOrderRepairSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 脱敏维修结果聚合 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderRepairSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getQualityReleaseProvenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前已发布 capability release 的脱敏追溯视图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityReleaseOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listKnowledgeSources: {

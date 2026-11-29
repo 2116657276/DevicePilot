@@ -16,8 +16,8 @@ export function SourceDetailDrawer({ source, loading, onClose, onRetry, onRevoke
     { title: "操作", key: "actions", render: (_, revision) => <Space size="small">{["failed", "needs_review"].includes(revision.status) && <Button size="small" icon={<ReloadOutlined />} onClick={() => onRetry(revision)}>重试</Button>}{revision.status !== "revoked" && <Button size="small" danger icon={<StopOutlined />} onClick={() => onRevoke(revision)}>撤销</Button>}</Space> },
   ];
   return (
-    <Drawer title="来源与 revision 详情" width={720} open={Boolean(source) || loading} onClose={onClose} loading={loading} destroyOnHidden>
-      {source ? <Space direction="vertical" size="large" className="full-width source-detail">
+    <Drawer title="来源与 revision 详情" size={720} open={Boolean(source) || loading} onClose={onClose} loading={loading} destroyOnHidden>
+      {source ? <Space orientation="vertical" size="large" className="full-width source-detail">
         <div><Typography.Title level={4}>{source.title}</Typography.Title><Typography.Text type="secondary">{source.publisher} · {source.sourceId}</Typography.Text></div>
         <Descriptions column={1} bordered size="small">
           <Descriptions.Item label="审核状态"><Tag color={source.reviewStatus === "approved" ? "green" : source.reviewStatus === "rejected" ? "red" : "gold"}>{source.reviewStatus}</Tag></Descriptions.Item>
