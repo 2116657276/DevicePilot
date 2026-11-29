@@ -1,55 +1,44 @@
-.PHONY: check check-structure check-go check-go-race check-go-vuln check-openapi check-python check-python-lock check-frontend web-typecheck web-test web-build check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset bind-open-firmware-dataset r10-open-firmware-review-template r10-open-firmware-review-sheet r10-open-firmware-ai-draft r10-open-firmware-review-apply r10-open-firmware-reviewed-eval r10-open-firmware-v3-ai-review r10-open-firmware-v3-eval r10-v4-cycle review-source review-source-ai review-rrf-ai rrf-eval sovol-pdf-eval integration-knowledge migrate prepare-model clean-python r2-ingest r2-eval r5-agent-eval r6-agent-evidence r6-demo-eval r7-gate r7-ready-check r7-multibrand-eval r7-agent-eval r7-agent-protected r7-agent-real-quality r8-events-eval r9-local-eval r10-open-firmware-eval web-e2e-mock web-e2e-real local-preflight local-start local-stop local-status status local-verify up restart down doctor allow-deepseek quality-up deepseek-quality quality multibrand-dataset-check open-firmware-dataset-check demo demo-eval release-scan r5-fault-matrix mcp-smoke generate generate-openapi generate-sqlc
+.PHONY: check check-structure check-capabilities check-capability-release capability-release-eval portfolio-quality portfolio-quality-real check-node-version check-go check-go-race check-go-vuln install-govulncheck check-openapi check-python check-python-lock check-agent-runtime check-frontend web-typecheck web-test web-build check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset bind-open-firmware-dataset r10-open-firmware-review-template r10-open-firmware-review-sheet r10-open-firmware-ai-draft r10-open-firmware-review-apply r10-open-firmware-reviewed-eval r10-open-firmware-v3-ai-review r10-open-firmware-v3-eval r10-v4-cycle review-source review-source-ai review-rrf-ai rrf-eval sovol-pdf-eval integration-knowledge migrate prepare-model clean-python r2-ingest r2-eval r5-agent-eval r6-agent-evidence r6-demo-eval r7-gate r7-ready-check r7-multibrand-eval r7-agent-eval r7-agent-protected r7-agent-real-quality pi-single-real-quality pi-local-eval r8-events-eval r9-local-eval r10-open-firmware-eval web-e2e-mock web-e2e-real local-preflight local-start local-stop local-status status local-verify up restart down doctor allow-deepseek quality-up deepseek-quality quality multibrand-dataset-check open-firmware-dataset-check demo demo-eval release-scan r5-fault-matrix generate generate-openapi generate-sqlc
 
 GO_ENV = GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}
+GOVULNCHECK_VERSION = v1.7.0
+GOVULNCHECK_BIN = $(CURDIR)/bin/govulncheck
 
-check: check-structure check-go check-go-race check-go-vuln check-openapi check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset check-python check-frontend
+check: check-structure check-capabilities check-capability-release check-node-version check-go check-go-race check-go-vuln check-openapi check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset check-python check-agent-runtime check-frontend
 
 check-structure:
 	@test -f AGENTS.md
-	@test -f docs/architecture.md
-	@test -f docs/roadmap.md
-	@test -f docs/progress-audit.md
-	@test -f docs/acceptance-phase1.md
-	@test -f docs/acceptance-r1.md
-	@test -f docs/r1-real-ingestion.md
-	@test -f docs/next-phase.md
-	@test -f docs/api-contract.md
-	@test -f docs/database.md
-	@test -f docs/agent-design.md
-	@test -f docs/workflow-and-approval.md
-	@test -f docs/security-and-audit.md
-	@test -f docs/observability.md
-	@test -f docs/evaluation.md
-	@test -f docs/demo.md
-	@test -f docs/runbook.md
-	@test -f docs/provenance.md
-	@test -f docs/r7-multibrand-activation.md
-	@test -f docs/r10-open-firmware.md
-	@test -f docs/r10-v3-ai-review.md
-	@test -f docs/r10-v4-coverage-ops.md
-	@test -f docs/r10-review-and-candidates.md
-	@test -f docs/r10-human-review-guide.md
-	@test -f docs/current-priorities.md
-	@test -f docs/user-guide.md
-	@test -f docs/repository-layout.md
-	@test -f docs/adr/0008-work-order-event-compensation.md
-	@test -f docs/adr/0009-local-native-delivery.md
+	@for doc in ARCHITECTURE.md ROADMAP.md PROGRESS-AUDIT.md ACCEPTANCE-PHASE1.md ACCEPTANCE-R1.md R1-REAL-INGESTION.md NEXT-PHASE.md API-CONTRACT.md DATABASE.md AGENT-DESIGN.md AGENT-RAG-EVOLUTION.md CAPABILITY-RELEASE.md DEVELOPMENT-PLAN.md WORKFLOW-AND-APPROVAL.md SECURITY-AND-AUDIT.md OBSERVABILITY.md EVALUATION.md USER-GUIDE.md RUNBOOK.md PROVENANCE.md DATA-SOURCES.md R5-AGENT-EVALUATION.md R7-MULTIBRAND-ACTIVATION.md R10-OPEN-FIRMWARE.md R10-V3-AI-REVIEW.md R10-V4-COVERAGE-OPS.md R10-REVIEW-AND-CANDIDATES.md R10-HUMAN-REVIEW-GUIDE.md CURRENT-PRIORITIES.md REPOSITORY-LAYOUT.md; do \
+		lower=$$(printf '%s' "$$doc" | tr '[:upper:]' '[:lower:]'); \
+		if test ! -f "docs/$$doc" && test ! -f "docs/$$lower"; then echo "missing documentation file: docs/$$doc (or docs/$$lower)" >&2; exit 1; fi; \
+	done
+	@for doc in 0008-WORK-ORDER-EVENT-COMPENSATION.md 0009-LOCAL-NATIVE-DELIVERY.md 0011-CAPABILITY-AWARE-EVIDENCE-FIRST-AGENTIC-RAG.md 0013-PORTFOLIO-QUALITY-AND-OUTCOME-LOOP.md; do \
+		lower=$$(printf '%s' "$$doc" | tr '[:upper:]' '[:lower:]'); \
+		if test ! -f "docs/adr/$$doc" && test ! -f "docs/adr/$$lower"; then echo "missing ADR file: docs/adr/$$doc (or docs/adr/$$lower)" >&2; exit 1; fi; \
+	done
+	@test -f THIRD-PARTY-NOTICES.md
+	@test ! -e docs/demo.md
+	@test ! -e docs/tech-stack.md
+	@test ! -e docs/rag-ingestion.md
+	@test ! -e docs/failure-matrix.md
+	@test ! -e docs/resume-project-review.md
 	@test -f services/ai/pyproject.toml
 	@test -f services/ai/uv.lock
 	@test -f services/ai/app/embeddings/prepare.py
 	@test -f services/ai/tests/test_embeddings.py
 	@test -f data/models/README.md
 	@test -f services/ai/app/main.py
-	@test -f services/ai/app/mcp/__init__.py
-	@test -f services/ai/app/mcp/contracts.py
-	@test -f services/ai/app/mcp/client.py
-	@test -f services/ai/app/mcp/smoke.py
-	@test -f services/ai/app/agent/__init__.py
-	@test -f services/ai/app/agent/contracts.py
-	@test -f services/ai/app/agent/runner.py
 	@test -f services/ai/tests/test_internal_parse_api.py
-	@test -f services/ai/tests/test_mcp_client.py
-	@test -f services/ai/tests/test_agent.py
+	@test -f services/ai/tests/test_python_runtime_boundary.py
+	@test ! -e services/ai/app/agent
+	@test ! -e services/ai/app/mcp
+	@test ! -e services/ai/app/providers
+	@test ! -e internal/adapters/realtime
+	@test -f services/agent-runtime/package.json
+	@test -f services/agent-runtime/package-lock.json
+	@test -f services/agent-runtime/src/server.ts
+	@test -f services/agent-runtime/src/model-runtime.ts
+	@test -f services/agent-runtime/test/security.test.ts
 	@test -f api/openapi.yaml
 	@test -f go.mod
 	@test -f go.sum
@@ -80,10 +69,22 @@ check-structure:
 	@test -f cmd/eval-r8-events/main.go
 	@test -f cmd/eval-r9-local/main.go
 	@test -f cmd/eval-r9-local/main_test.go
+	@test -f cmd/validate-capabilities/main.go
+	@test -f cmd/eval-capability-release/main.go
+	@test -f cmd/eval-portfolio-quality/main.go
+	@test -f cmd/eval-portfolio-quality-real/main.go
+	@test -d internal/domain/capability
+	@test -d internal/adapters/capability
+	@test -f data/capabilities/diagnostic-capabilities.v1.json
+	@test -f data/capabilities/diagnostic-runtime-release.v1.json
+	@test -f eval/capability/capability-release-v1.json
 	@test -f eval/demo/r6-agent-v1.json
 	@test -f eval/demo/r6-2-demo-v1.json
 	@test -f eval/r7/prusa-gate-v1.json
 	@test -f eval/agent/r7-multibrand-v1.json
+	@test -f eval/agent/pi-single-smoke-v1.json
+	@test -f eval/agent/portfolio-quality-v1.json
+	@test -f cmd/eval-pi-single/main.go
 	@test -f cmd/retry-knowledge/main.go
 	@test -f scripts/devicecopilot-env.sh
 	@test -x scripts/devicecopilot.sh
@@ -112,6 +113,10 @@ check-structure:
 	@test -f db/migrations/0010_open_firmware_scope.sql
 	@test -f db/migrations/0011_open_firmware_catalog_backfill.sql
 	@test -f db/migrations/0012_strict_agent_finalizer.sql
+	@test -f db/migrations/0013_pi_agent_observability.sql
+	@test -f db/migrations/0014_pi_turn_observability.sql
+	@test -f db/migrations/0015_pi_result_contract_checks.sql
+	@test -f db/migrations/0016_diagnostic_outcomes.sql
 	@test -d internal/domain
 	@test -d data/source-registry
 	@test -f data/source-registry/official-upstreams.json
@@ -123,9 +128,29 @@ check-structure:
 	@test -f eval/multibrand/r10-open-firmware-v3-ai-reviewed.json
 	@test -f apps/web/package.json
 	@test -f apps/web/package-lock.json
+	@test -f .nvmrc
 	@test -f apps/web/vite.config.ts
 	@test -f apps/web/src/main.tsx
 	@test -f apps/web/src/api/generated.ts
+
+check-capabilities:
+	@$(GO_ENV) go run ./cmd/validate-capabilities
+
+check-capability-release:
+	@$(GO_ENV) go run ./cmd/eval-capability-release
+
+capability-release-eval:
+	@$(GO_ENV) go run ./cmd/eval-capability-release --output "$${CAPABILITY_RELEASE_REPORT:-eval/reports/generated/capability-release-v1/report.json}"
+
+portfolio-quality:
+	@$(GO_ENV) go run ./cmd/eval-portfolio-quality --output "$${PORTFOLIO_QUALITY_REPORT:-eval/reports/generated/portfolio-quality/$$(date -u +%Y%m%dT%H%M%SZ)-fixture}"
+
+portfolio-quality-real:
+	@$(GO_ENV) go run ./cmd/eval-portfolio-quality-real --output "$${PORTFOLIO_QUALITY_REAL_REPORT:-eval/reports/generated/portfolio-quality-real/$$(date -u +%Y%m%dT%H%M%SZ)}"
+
+check-node-version:
+	@test "$$(tr -d '[:space:]' < .nvmrc)" = "26"
+	@node -e 'if (process.versions.node.split(".")[0] !== "26") { console.error("Node 26 is declared by .nvmrc; current runtime is " + process.versions.node + ". Use the pinned runtime for reproducible release checks."); process.exit(1); }'
 
 check-go:
 	@test -z "$$($(GO_ENV) gofmt -l $$(find cmd internal -type f -name '*.go'))"
@@ -136,11 +161,17 @@ check-go:
 check-go-race:
 	@$(GO_ENV) go test -race ./...
 
+install-govulncheck:
+	@mkdir -p "$$(dirname "$(GOVULNCHECK_BIN)")"
+	@GOBIN="$$(dirname "$(GOVULNCHECK_BIN)")" go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	@"$(GOVULNCHECK_BIN)" -version
+
 check-go-vuln:
-	@if command -v govulncheck >/dev/null 2>&1; then $(GO_ENV) govulncheck ./...; else echo 'govulncheck unavailable; skipped (install golang.org/x/vuln/cmd/govulncheck to enable)'; fi
+	@test -x "$(GOVULNCHECK_BIN)" || { echo 'govulncheck unavailable; run make install-govulncheck (pinned $(GOVULNCHECK_VERSION))' >&2; exit 1; }
+	@$(GO_ENV) "$(GOVULNCHECK_BIN)" ./...
 
 check-openapi:
-	@ruby -e 'require "yaml"; data = YAML.load_file("api/openapi.yaml"); abort "invalid OpenAPI version" unless data["openapi"] == "3.0.3"; paths = data.fetch("paths"); schemas = data.fetch("components").fetch("schemas"); abort "missing login token" unless schemas.fetch("LoginResponse").fetch("required").include?("sessionToken"); abort "missing confirmation endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/confirm"); abort "missing transition endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/transition"); abort "missing work-order event SSE" unless paths.key?("/v1/realtime/work-orders"); abort "missing work-order event page" unless schemas.key?("WorkOrderEventPage"); abort "missing knowledge upload endpoint" unless paths.key?("/v1/knowledge/sources"); abort "missing knowledge retry endpoint" unless paths.key?("/v1/knowledge/revisions/{revisionId}/retry"); abort "missing quality overview endpoint" unless paths.key?("/v1/quality/overview"); abort "missing quality overview schema" unless schemas.key?("QualityOverview"); abort "missing metrics endpoint" unless paths.key?("/metrics"); abort "missing device pagination schema" unless schemas.key?("DeviceList"); abort "missing work order pagination schema" unless schemas.key?("WorkOrderList"); abort "missing DiagnosticResult version" unless schemas.fetch("DiagnosticResult").fetch("required").include?("schemaVersion"); abort "missing source media type" unless schemas.fetch("KnowledgeSourceManifest").fetch("required").include?("fileMediaType")'
+	@ruby -e 'require "yaml"; data = YAML.load_file("api/openapi.yaml"); abort "invalid OpenAPI version" unless data["openapi"] == "3.0.3"; paths = data.fetch("paths"); schemas = data.fetch("components").fetch("schemas"); abort "missing login token" unless schemas.fetch("LoginResponse").fetch("required").include?("sessionToken"); abort "missing confirmation endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/confirm"); abort "missing transition endpoint" unless paths.key?("/v1/work-orders/{workOrderId}/transition"); abort "missing work-order event SSE" unless paths.key?("/v1/realtime/work-orders"); abort "missing work-order event page" unless schemas.key?("WorkOrderEventPage"); abort "missing knowledge upload endpoint" unless paths.key?("/v1/knowledge/sources"); abort "missing knowledge retry endpoint" unless paths.key?("/v1/knowledge/revisions/{revisionId}/retry"); abort "missing quality overview endpoint" unless paths.key?("/v1/quality/overview"); abort "missing quality outcomes endpoint" unless paths.key?("/v1/quality/diagnostic-outcomes"); abort "missing quality overview schema" unless schemas.key?("QualityOverview"); abort "missing portfolio quality schema" unless schemas.key?("PortfolioQualitySummary"); abort "missing outcome feedback schema" unless schemas.key?("DiagnosticOutcomeFeedback"); abort "missing metrics endpoint" unless paths.key?("/metrics"); abort "missing device pagination schema" unless schemas.key?("DeviceList"); abort "missing device capability endpoint" unless paths.key?("/v1/devices/{deviceId}/diagnostic-capabilities"); abort "missing device capability schema" unless schemas.key?("DeviceDiagnosticCapabilityList"); abort "missing work order pagination schema" unless schemas.key?("WorkOrderList"); abort "missing DiagnosticResult version" unless schemas.fetch("DiagnosticResult").fetch("required").include?("schemaVersion"); abort "missing DiagnosticResult message ID" unless schemas.fetch("DiagnosticResult").fetch("properties").key?("messageId"); abort "missing capability summary schema" unless schemas.key?("DiagnosticCapabilitySummary"); abort "missing evidence assessment schema" unless schemas.key?("EvidenceAssessment"); abort "missing source media type" unless schemas.fetch("KnowledgeSourceManifest").fetch("required").include?("fileMediaType")'
 
 check-migrations:
 	@test "$$(find db/migrations -maxdepth 1 -type f -name '*.sql' | sort | wc -l | tr -d ' ')" -ge 1
@@ -156,6 +187,10 @@ check-migrations:
 	@rg -n 'tool_executions_tool_name_check|resolve_device_model|list_supported_models' db/migrations/0009_r7_tool_execution_catalog.sql
 	@rg -n 'applicable_firmware_families|applicable_firmware_versions|product_models' db/migrations/0010_open_firmware_scope.sql db/migrations/0011_open_firmware_catalog_backfill.sql
 	@rg -n 'deepseek_json_finalizer|tool_executions_tool_name_check' db/migrations/0012_strict_agent_finalizer.sql
+	@rg -n 'runtime|route|model_calls|estimated_cost_usd|orchestration_version|safety_policy_version' db/migrations/0013_pi_agent_observability.sql
+	@rg -n 'diagnostic_outcomes|still_investigating|needs_handoff' db/migrations/0016_diagnostic_outcomes.sql
+	@rg -n 'tool_turns|deferred_tool_calls|cancellation_reason' db/migrations/0014_pi_turn_observability.sql
+	@rg -n 'tool_calls <= tool_turns|tool_turns <= model_calls|runtime_timeout|mcp_timeout' db/migrations/0015_pi_result_contract_checks.sql
 
 check-multibrand-dataset:
 	@$(GO_ENV) go run ./cmd/eval-multibrand --dataset eval/multibrand/multibrand-v1.json
@@ -226,6 +261,12 @@ check-python:
 	@cd services/ai && UV_CACHE_DIR=$${UV_CACHE_DIR:-/tmp/devicecopilot-uv-cache} uv run pytest
 	@cd services/ai && UV_CACHE_DIR=$${UV_CACHE_DIR:-/tmp/devicecopilot-uv-cache} uv run ruff check app tests
 
+check-agent-runtime:
+	@cd services/agent-runtime && NPM_CONFIG_CACHE=$${NPM_CONFIG_CACHE:-/tmp/devicecopilot-npm-cache} npm ci --ignore-scripts --prefer-offline
+	@cd services/agent-runtime && npm run typecheck
+	@cd services/agent-runtime && npm test
+	@cd services/agent-runtime && npm run build
+
 check-frontend:
 	@cd apps/web && NPM_CONFIG_CACHE=$${NPM_CONFIG_CACHE:-/tmp/devicecopilot-npm-cache} npm ci --ignore-scripts --prefer-offline
 	@$(MAKE) web-typecheck
@@ -283,11 +324,17 @@ r7-multibrand-eval:
 r7-agent-eval:
 	@$(GO_ENV) scripts/r7-agent-eval.sh
 
+pi-local-eval:
+	@PI_AGENT_DATASET=eval/agent/pi-routed-local-v1.json $(GO_ENV) scripts/r7-agent-eval.sh
+
 r7-agent-protected:
 	@bash -lc 'source scripts/devicecopilot-env.sh; export GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}; exec go run ./cmd/eval-r7-agent --dataset eval/agent/r7-multibrand-v1.json --protected-sample --run-id $${R7_AGENT_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)-protected}'
 
 r7-agent-real-quality:
 	@bash -lc 'source scripts/devicecopilot-env.sh; export DEEPSEEK_LOCAL_QUALITY_ENABLED=true; export GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}; exec go run ./cmd/eval-r7-agent --dataset eval/agent/r7-multibrand-v1.json --protected-sample --require-quality --run-id $${R7_AGENT_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)-real-quality}'
+
+pi-single-real-quality:
+	@bash -lc 'source scripts/devicecopilot-env.sh; test "$${DEEPSEEK_LOCAL_QUALITY_ENABLED:-}" = true; test "$${AGENT_PROVIDER:-}" = deepseek; export GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath}; exec go run ./cmd/eval-pi-single --protected-real --dataset eval/agent/pi-single-smoke-v1.json --run-id "$${PI_SINGLE_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)-pi-single}" --comparison-output "$${PI_SINGLE_COMPARISON_OUTPUT:-docs/evaluations/pi-single-equivalence-2026-08-13.json}"'
 
 r8-events-eval:
 	@$(GO_ENV) go run ./cmd/eval-r8-events --run-id $${R8_EVENTS_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)-fixture}
@@ -357,9 +404,6 @@ release-scan:
 
 r5-fault-matrix:
 	@GOCACHE=$${GOCACHE:-/tmp/devicecopilot-go-cache} GOPATH=$${GOPATH:-/tmp/devicecopilot-gopath} scripts/devicecopilot.sh r5-fault-matrix --run-id $${R5_RUN_ID:-$$(date -u +%Y%m%dT%H%M%SZ)}
-
-mcp-smoke:
-	@scripts/devicecopilot.sh mcp-smoke
 
 generate: generate-openapi generate-sqlc
 

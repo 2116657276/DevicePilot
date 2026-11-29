@@ -3,8 +3,6 @@ package agent
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,16 +16,14 @@ import (
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
 )
 
 const (
-	AgentRequestSchemaVersion = "agent.request.v1"
-	AgentResultSchemaVersion  = "agent.result.v1"
+	AgentRequestSchemaVersion = "agent.request.v3"
+	AgentResultSchemaVersion  = "agent.result.v3"
 	AgentToolRegistryVersion  = "knowledge.read.v1"
-	agentRunPath              = "/internal/v1/agent/run"
-	defaultAgentTimeout       = 35 * time.Second
+	agentRunPath              = "/internal/v3/agent/run"
+	defaultAgentTimeout       = 30 * time.Second
 	defaultAgentMaxResponse   = 1 << 20
 )
 
@@ -51,7 +47,7 @@ type HTTPRunnerOptions struct {
 	MaxResponseBytes int64
 }
 
-func NewHTTPRunner(options HTTPRunnerOptions) (*HTTPRunner, error) {
+func NewPiHTTPRunner(options HTTPRunnerOptions) (*HTTPRunner, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(options.BaseURL), "/")
 	parsed, err := url.Parse(baseURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -106,7 +102,17 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 			Brand: request.Device.Brand,
 			Model: request.Device.Model,
 		},
-		Question:            request.Question,
+		Question: request.Question,
+		Context: agentConversationWire{
+			Turn:                    request.Context.Turn,
+			ConfirmedFacts:          append([]string(nil), request.Context.ConfirmedFacts...),
+			ConfirmedIntent:         request.Context.ConfirmedIntent,
+			ConfirmedFirmwareFamily: request.Context.ConfirmedFirmwareFamily,
+			CapabilityID:            request.Context.CapabilityID,
+			CapabilityStatus:        string(request.Context.CapabilityStatus),
+			OutstandingQuestions:    append([]string(nil), request.Context.OutstandingQuestions...),
+		},
+		EvidencePolicy:      evidencePolicyWire(request.Evidence),
 		ToolRegistryVersion: AgentToolRegistryVersion,
 		Deadline:            request.Deadline.UTC(),
 	})
@@ -141,13 +147,29 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 	if response.StatusCode != http.StatusOK {
 		return application.AgentResult{}, agentHTTPError(response.StatusCode)
 	}
-	value, err := decodeAgentResult(body, request)
+	value, err := decodePiAgentResult(body, request)
 	if err != nil {
 		return application.AgentResult{}, err
 	}
 	value.Provider = r.provider
 	value.Model = r.model
+	if value.SchemaVersion == "" {
+		value.SchemaVersion = AgentResultSchemaVersion
+	}
+	if value.Runtime == "" {
+		value.Runtime = "pi"
+	}
+	if value.Route == "" {
+		value.Route = "single"
+		if value.Result.ShouldEscalate {
+			value.Route = "handoff"
+		}
+	}
 	return value, nil
+}
+
+func (r *HTTPRunner) RuntimeMetadata() (runtime, schemaVersion, orchestrationVersion string) {
+	return "pi", AgentResultSchemaVersion, "pi-single.v2"
 }
 
 func agentHTTPError(status int) error {
@@ -163,75 +185,6 @@ func agentHTTPError(status int) error {
 	default:
 		return fmt.Errorf("%w: agent returned HTTP %d", domain.ErrDependency, status)
 	}
-}
-
-func decodeAgentResult(body []byte, request application.AgentRunRequest) (application.AgentResult, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return application.AgentResult{}, fmt.Errorf("%w: invalid agent JSON", domain.ErrConflict)
-	}
-	providedHash, ok := raw["resultHash"]
-	if !ok {
-		return application.AgentResult{}, fmt.Errorf("%w: agent result hash is required", domain.ErrConflict)
-	}
-	canonical, err := canonicalAgentPayload(body)
-	if err != nil {
-		return application.AgentResult{}, fmt.Errorf("%w: hash agent result", domain.ErrConflict)
-	}
-	var expectedHash string
-	if err := json.Unmarshal(providedHash, &expectedHash); err != nil || !validHash(expectedHash) {
-		return application.AgentResult{}, fmt.Errorf("%w: invalid agent result hash", domain.ErrConflict)
-	}
-	sum := sha256.Sum256(canonical)
-	if !strings.EqualFold(expectedHash, hex.EncodeToString(sum[:])) {
-		return application.AgentResult{}, fmt.Errorf("%w: agent result hash mismatch", domain.ErrConflict)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	var wire agentResultWire
-	if err := decoder.Decode(&wire); err != nil {
-		return application.AgentResult{}, fmt.Errorf("%w: invalid agent result: %v", domain.ErrConflict, err)
-	}
-	if err := ensureAgentJSONEOF(decoder); err != nil {
-		return application.AgentResult{}, fmt.Errorf("%w: invalid agent result: %v", domain.ErrConflict, err)
-	}
-	if wire.SchemaVersion != AgentResultSchemaVersion || wire.AgentRunID != request.RunID || wire.SessionID != request.Session.ID {
-		return application.AgentResult{}, fmt.Errorf("%w: agent result correlation mismatch", domain.ErrConflict)
-	}
-	value := diagnosis.Result{
-		Summary:            wire.Summary,
-		Evidence:           append([]string(nil), wire.Evidence...),
-		Steps:              append([]string(nil), wire.Steps...),
-		UserSteps:          append([]string(nil), wire.UserSteps...),
-		ProfessionalSteps:  append([]string(nil), wire.ProfessionalSteps...),
-		Risks:              append([]string(nil), wire.Risks...),
-		MissingInformation: append([]string(nil), wire.MissingInformation...),
-		Uncertainty:        append([]string(nil), wire.Uncertainty...),
-		ShouldEscalate:     wire.ShouldEscalate,
-		HandoffReason:      wire.HandoffReason,
-		ErrorClass:         wire.ErrorClass,
-		ResultHash:         expectedHash,
-		ToolSummaries:      append([]diagnosis.ToolSummary(nil), wire.ToolSummaries...),
-		Citations:          make([]diagnosis.Citation, 0, len(wire.Citations)),
-	}
-	for _, citation := range wire.Citations {
-		value.Citations = append(value.Citations, diagnosis.Citation{DocumentID: citation.DocumentID, RevisionID: citation.RevisionID, Title: citation.Title, Section: citation.Section, Page: citation.Page, SourceURL: citation.SourceURL, Excerpt: citation.Excerpt, KnowledgeLayer: citation.KnowledgeLayer, FirmwareFamilies: append([]string(nil), citation.FirmwareFamilies...), FirmwareVersions: append([]string(nil), citation.FirmwareVersions...)})
-	}
-	if err := value.Validate(); err != nil {
-		return application.AgentResult{}, fmt.Errorf("%w: invalid diagnostic result", domain.ErrConflict)
-	}
-	var candidate *application.DraftCandidate
-	if wire.WorkOrderDraft != nil {
-		if wire.WorkOrderDraft.DeviceID != request.Device.ID || strings.TrimSpace(wire.WorkOrderDraft.Description) == "" {
-			return application.AgentResult{}, fmt.Errorf("%w: draft device mismatch", domain.ErrConflict)
-		}
-		priority := workorder.Priority(wire.WorkOrderDraft.SuggestedPriority)
-		if !priority.Valid() {
-			return application.AgentResult{}, fmt.Errorf("%w: invalid draft priority", domain.ErrConflict)
-		}
-		candidate = &application.DraftCandidate{Description: wire.WorkOrderDraft.Description, SuggestedPriority: priority}
-	}
-	return application.AgentResult{Result: value, Draft: candidate}, nil
 }
 
 func canonicalAgentPayload(body []byte) ([]byte, error) {
@@ -282,65 +235,61 @@ func validHash(value string) bool {
 }
 
 type agentRequestWire struct {
-	SchemaVersion       string          `json:"schemaVersion"`
-	AgentRunID          uuid.UUID       `json:"agentRunId"`
-	SessionID           uuid.UUID       `json:"sessionId"`
-	ActorID             uuid.UUID       `json:"actorId"`
-	Device              agentDeviceWire `json:"device"`
-	Question            string          `json:"question"`
-	ToolRegistryVersion string          `json:"toolRegistryVersion"`
-	Deadline            time.Time       `json:"deadline"`
+	SchemaVersion       string                   `json:"schemaVersion"`
+	AgentRunID          uuid.UUID                `json:"agentRunId"`
+	SessionID           uuid.UUID                `json:"sessionId"`
+	ActorID             uuid.UUID                `json:"actorId"`
+	Device              agentDeviceWire          `json:"device"`
+	Question            string                   `json:"question"`
+	Context             agentConversationWire    `json:"context"`
+	EvidencePolicy      *agentEvidencePolicyWire `json:"evidencePolicy,omitempty"`
+	ToolRegistryVersion string                   `json:"toolRegistryVersion"`
+	Deadline            time.Time                `json:"deadline"`
+}
+
+type agentConversationWire struct {
+	Turn                    int      `json:"turn"`
+	ConfirmedFacts          []string `json:"confirmedFacts"`
+	ConfirmedIntent         string   `json:"confirmedIntent"`
+	ConfirmedFirmwareFamily string   `json:"confirmedFirmwareFamily"`
+	CapabilityID            string   `json:"capabilityId"`
+	CapabilityStatus        string   `json:"capabilityStatus"`
+	OutstandingQuestions    []string `json:"outstandingQuestions"`
+}
+
+type agentEvidencePolicyWire struct {
+	CapabilityID          string                      `json:"capabilityId"`
+	ManifestID            string                      `json:"manifestId"`
+	Brand                 string                      `json:"brand,omitempty"`
+	Model                 string                      `json:"model,omitempty"`
+	FirmwareFamily        string                      `json:"firmwareFamily,omitempty"`
+	KnowledgeLayer        string                      `json:"knowledgeLayer,omitempty"`
+	RequiredCitationCount int                         `json:"requiredCitationCount"`
+	Selectors             []agentEvidenceSelectorWire `json:"selectors"`
+}
+
+type agentEvidenceSelectorWire struct {
+	SourceID    string `json:"sourceId"`
+	Revision    string `json:"revision"`
+	ChunkID     string `json:"chunkId"`
+	ChunkSHA256 string `json:"chunkSha256"`
+}
+
+func evidencePolicyWire(value *application.EvidencePolicy) *agentEvidencePolicyWire {
+	if value == nil {
+		return nil
+	}
+	result := &agentEvidencePolicyWire{CapabilityID: value.CapabilityID, ManifestID: value.ManifestID, Brand: value.Brand, Model: value.Model, FirmwareFamily: value.FirmwareFamily, KnowledgeLayer: value.KnowledgeLayer, RequiredCitationCount: value.RequiredCitationCount, Selectors: make([]agentEvidenceSelectorWire, 0, len(value.Selectors))}
+	for _, selector := range value.Selectors {
+		result.Selectors = append(result.Selectors, agentEvidenceSelectorWire{SourceID: selector.SourceID, Revision: selector.Revision, ChunkID: selector.ChunkID, ChunkSHA256: selector.ChunkSHA256})
+	}
+	return result
 }
 
 type agentDeviceWire struct {
 	ID    uuid.UUID `json:"id"`
 	Brand string    `json:"brand"`
 	Model string    `json:"model"`
-}
-
-type agentResultWire struct {
-	SchemaVersion      string                  `json:"schemaVersion"`
-	AgentRunID         uuid.UUID               `json:"agentRunId"`
-	SessionID          uuid.UUID               `json:"sessionId"`
-	Summary            string                  `json:"summary"`
-	Evidence           []string                `json:"evidence"`
-	Steps              []string                `json:"steps"`
-	UserSteps          []string                `json:"userSteps,omitempty"`
-	ProfessionalSteps  []string                `json:"professionalSteps,omitempty"`
-	Risks              []string                `json:"risks"`
-	MissingInformation []string                `json:"missingInformation,omitempty"`
-	Uncertainty        []string                `json:"uncertainty"`
-	ShouldEscalate     bool                    `json:"shouldEscalate"`
-	HandoffReason      string                  `json:"handoffReason,omitempty"`
-	Citations          []citationWire          `json:"citations"`
-	WorkOrderDraft     *draftCandidateWire     `json:"workOrderDraft,omitempty"`
-	ToolSummaries      []diagnosis.ToolSummary `json:"toolSummaries,omitempty"`
-	ErrorClass         string                  `json:"errorClass,omitempty"`
-	ResultHash         string                  `json:"resultHash"`
-}
-
-type citationWire struct {
-	DocumentID       uuid.UUID `json:"documentId"`
-	RevisionID       uuid.UUID `json:"revisionId"`
-	Title            string    `json:"title"`
-	Section          string    `json:"section"`
-	Page             int       `json:"page,omitempty"`
-	SourceURL        string    `json:"sourceUrl"`
-	Excerpt          string    `json:"excerpt"`
-	KnowledgeLayer   string    `json:"knowledgeLayer,omitempty"`
-	FirmwareFamilies []string  `json:"firmwareFamilies,omitempty"`
-	FirmwareVersions []string  `json:"firmwareVersions,omitempty"`
-}
-
-type draftCandidateWire struct {
-	DeviceID             uuid.UUID   `json:"deviceId"`
-	Description          string      `json:"description"`
-	FaultCode            string      `json:"faultCode,omitempty"`
-	PerformedChecks      []string    `json:"performedChecks,omitempty"`
-	SuggestedServiceType string      `json:"suggestedServiceType,omitempty"`
-	SuggestedPriority    string      `json:"suggestedPriority"`
-	AttachmentIDs        []uuid.UUID `json:"attachmentIds,omitempty"`
-	KnowledgeCitationIDs []uuid.UUID `json:"knowledgeCitationIds,omitempty"`
 }
 
 var _ application.AgentRunner = (*HTTPRunner)(nil)

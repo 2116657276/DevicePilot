@@ -1,14 +1,18 @@
 # DeviceCopilot 工程评审与分阶段改进计划
 
+> 历史基线：本文评审的是 ADR 0010 之前的 Go + Python/PydanticAI 架构。当前 Pi Runtime 迁移以 [`adr/0010-PI-AGENT-RUNTIME.md`](adr/0010-PI-AGENT-RUNTIME.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md) 和 [`AGENT-DESIGN.md`](AGENT-DESIGN.md) 为准；本文原有发现与验证记录保留，不回写为新架构事实。
+
 评审日期：2026-08-12
 评审视角：资深全栈工程师、技术面试官
 评审范围：Go API / Worker、Python AI 边车、React 前端、数据库迁移、测试与交付文档
 
 本文是本轮评审的当前事实入口。历史验收报告、R10 评测快照和资料治理记录仍然保留原始口径，不因本次工程改进而重写。
 
+> 历史快照说明：下文的问题清单、追问和批次记录保留 2026-08-12 评审时的背景；涉及当前在线 Agent 的架构事实，以本节修正后的 TypeScript Pi Runtime 描述及 [`ARCHITECTURE.md`](ARCHITECTURE.md) 为准。
+
 ## 1. 当前架构总结
 
-项目采用本机优先的模块化单体。React + TypeScript 前端通过 OpenAPI 生成类型调用 Go HTTP API 和 SSE；Go 负责身份、RBAC、业务状态机、事务、幂等、审计、知识治理、检索和工单写入；PostgreSQL + pgvector 保存业务事实与向量索引，MinIO 保存版本化原件，River 驱动文档处理任务；Python 只作为受限的 Docling、Embedding 和 PydanticAI/DeepSeek Agent 边车，不直接连接业务数据库；Go 提供关闭默认、只读的 Knowledge MCP。
+项目采用本机优先的模块化单体。React + TypeScript 前端通过 OpenAPI 生成类型调用 Go HTTP API 和 SSE；Go 负责身份、RBAC、业务状态机、事务、幂等、审计、知识治理、检索和工单写入；PostgreSQL + pgvector 保存业务事实与向量索引，MinIO 保存版本化原件，River 驱动文档处理任务；Python 只作为受限的 Docling、Embedding 和离线评测数据服务，不直接连接业务数据库；TypeScript Pi Runtime 承担唯一在线 Agent，且只能通过 Go 提供的只读 Knowledge MCP 读取证据。
 
 核心链路是“设备上下文 → 受控诊断 → Go 再验引用 → 安全建议或人工接管 → 一次性确认工单 → 协作、状态流转和维修记录”。当前明确不执行真实打印机控制、G-code、固件刷写或自动维修动作。资料边界、来源、版本、哈希、许可证和外发权限由 Go 侧事实与治理流程控制。
 
@@ -57,7 +61,7 @@ P0：本轮没有发现必须立即停止演示或会导致核心数据不可恢
 ### P3：展示与叙事
 
 - README 的架构图、截图/演示路径、角色矩阵和“已完成/明确未做”不够突出；现有指标较多，但第一次阅读者不容易看出如何在 5 分钟内完成一条业务闭环。
-- `docs/tech-stack.md`、`docs/demo.md` 与最新实现存在少量历史表述，需要在前端完成后统一当前状态和演示脚本。
+- 技术选型和演示说明曾分散在独立文档中并存在少量历史表述，现已分别收回系统架构和本机使用指南，当前入口应以这两份文档为准。
 - 当前工作区不是 Git 仓库，无法向面试官展示提交历史、分支策略或变更审计；这不是代码缺陷，但会降低 Portfolio 的工程证据密度。
 
 ## 4. 面试官视角判断

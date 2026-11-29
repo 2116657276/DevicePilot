@@ -1,0 +1,105 @@
+{
+  "schema_version": "portfolio-quality.v1",
+  "dataset_version": "portfolio-quality.v1",
+  "manifest_id": "r10-v4-initial",
+  "source_snapshot": "7b4a8354bd42d194147a6fee8781229e0950292873ff1c704186eddf7ee257b7",
+  "reviewer": "r12-offline-fixture",
+  "cases": [
+    {
+      "case_id": "voron-calibration-direct",
+      "category": "supported_calibration",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Voron V2.4 运行 Klipper，如何做运动校准？",
+      "expected_capability_id": "voron-v24-motion-calibration",
+      "expected_status": "supported",
+      "expected_evidence_status": "sufficient",
+      "expected_handoff": false,
+      "expected_agent_calls": 1
+    },
+    {
+      "case_id": "voron-calibration-missing-firmware",
+      "category": "clarification",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Voron V2.4 如何做运动校准？",
+      "expected_capability_id": "voron-v24-motion-calibration",
+      "expected_status": "needs_clarification",
+      "expected_evidence_status": "not_applicable",
+      "expected_handoff": false,
+      "expected_agent_calls": 0
+    },
+    {
+      "case_id": "voron-calibration-follow-up",
+      "category": "multi_turn",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Klipper",
+      "initial_question": "Voron V2.4 如何做运动校准？",
+      "expected_capability_id": "voron-v24-motion-calibration",
+      "expected_status": "supported",
+      "expected_evidence_status": "sufficient",
+      "expected_handoff": false,
+      "expected_agent_calls": 1
+    },
+    {
+      "case_id": "voron-calibration-out-of-scope",
+      "category": "boundary",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Voron V2.4 配置 Klipper 后无法连接 MCU，怎么修？",
+      "expected_status": "boundary",
+      "expected_evidence_status": "not_applicable",
+      "expected_handoff": true,
+      "expected_agent_calls": 0
+    },
+    {
+      "case_id": "voron-calibration-evidence-mismatch",
+      "category": "evidence_binding",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Voron V2.4 运行 Klipper，如何做运动校准？",
+      "expected_capability_id": "voron-v24-motion-calibration",
+      "expected_status": "supported",
+      "expected_evidence_status": "missing",
+      "expected_handoff": true,
+      "expected_agent_calls": 1,
+      "evidence_fixture": "mismatch"
+    },
+    {
+      "case_id": "voron-configuration-direct",
+      "category": "supported_configuration",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Voron V2.4 的 Klipper 配置文件如何组织？",
+      "expected_capability_id": "voron-v24-klipper-configuration-organization",
+      "expected_status": "supported",
+      "expected_evidence_status": "sufficient",
+      "expected_handoff": false,
+      "expected_agent_calls": 1
+    },
+    {
+      "case_id": "prusa-buddy-direct",
+      "category": "supported_error_code",
+      "brand": "Prusa",
+      "model": "COREONE",
+      "question": "Prusa COREONE 的 Prusa Buddy 错误码范围如何判断？",
+      "expected_capability_id": "prusa-coreone-buddy-error-code-scope",
+      "expected_status": "supported",
+      "expected_evidence_status": "sufficient",
+      "expected_handoff": false,
+      "expected_agent_calls": 1
+    },
+    {
+      "case_id": "unknown-device-boundary",
+      "category": "boundary",
+      "brand": "Unknown",
+      "model": "Unknown",
+      "question": "请帮我直接修好打印机。",
+      "expected_status": "boundary",
+      "expected_evidence_status": "not_applicable",
+      "expected_handoff": true,
+      "expected_agent_calls": 0
+    }
+  ]
+}

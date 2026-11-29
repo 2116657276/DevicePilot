@@ -32,6 +32,33 @@ const (
 	CreateWorkOrderCommentRequestVisibilityInternal CreateWorkOrderCommentRequestVisibility = "internal"
 )
 
+// Defines values for DiagnosticCapabilityScopeKnowledgeLayer.
+const (
+	DiagnosticCapabilityScopeKnowledgeLayerExactModel        DiagnosticCapabilityScopeKnowledgeLayer = "exact_model"
+	DiagnosticCapabilityScopeKnowledgeLayerFirmwareEcosystem DiagnosticCapabilityScopeKnowledgeLayer = "firmware_ecosystem"
+	DiagnosticCapabilityScopeKnowledgeLayerGenericRepair     DiagnosticCapabilityScopeKnowledgeLayer = "generic_repair"
+	DiagnosticCapabilityScopeKnowledgeLayerModelFamily       DiagnosticCapabilityScopeKnowledgeLayer = "model_family"
+)
+
+// Defines values for DiagnosticCapabilitySummarySchemaVersion.
+const (
+	DiagnosticCapabilityV1 DiagnosticCapabilitySummarySchemaVersion = "diagnostic-capability.v1"
+)
+
+// Defines values for DiagnosticCapabilitySummaryStatus.
+const (
+	Boundary           DiagnosticCapabilitySummaryStatus = "boundary"
+	NeedsClarification DiagnosticCapabilitySummaryStatus = "needs_clarification"
+	Supported          DiagnosticCapabilitySummaryStatus = "supported"
+)
+
+// Defines values for DiagnosticOutcome.
+const (
+	DiagnosticOutcomeNeedsHandoff       DiagnosticOutcome = "needs_handoff"
+	DiagnosticOutcomeResolved           DiagnosticOutcome = "resolved"
+	DiagnosticOutcomeStillInvestigating DiagnosticOutcome = "still_investigating"
+)
+
 // Defines values for DiagnosticResultSchemaVersion.
 const (
 	AgentResultV1 DiagnosticResultSchemaVersion = "agent.result.v1"
@@ -52,6 +79,19 @@ const (
 	Completed      DiagnosticSessionStatus = "completed"
 	HumanHandoff   DiagnosticSessionStatus = "human_handoff"
 	WaitingForUser DiagnosticSessionStatus = "waiting_for_user"
+)
+
+// Defines values for EvidenceAssessmentSchemaVersion.
+const (
+	EvidencePacketV1 EvidenceAssessmentSchemaVersion = "evidence-packet.v1"
+)
+
+// Defines values for EvidenceAssessmentStatus.
+const (
+	EvidenceAssessmentStatusConflict      EvidenceAssessmentStatus = "conflict"
+	EvidenceAssessmentStatusMissing       EvidenceAssessmentStatus = "missing"
+	EvidenceAssessmentStatusNotApplicable EvidenceAssessmentStatus = "not_applicable"
+	EvidenceAssessmentStatusSufficient    EvidenceAssessmentStatus = "sufficient"
 )
 
 // Defines values for HealthStatusStatus.
@@ -105,10 +145,10 @@ const (
 
 // Defines values for KnowledgeSourceManifestKnowledgeLayer.
 const (
-	ExactModel        KnowledgeSourceManifestKnowledgeLayer = "exact_model"
-	FirmwareEcosystem KnowledgeSourceManifestKnowledgeLayer = "firmware_ecosystem"
-	GenericRepair     KnowledgeSourceManifestKnowledgeLayer = "generic_repair"
-	ModelFamily       KnowledgeSourceManifestKnowledgeLayer = "model_family"
+	KnowledgeSourceManifestKnowledgeLayerExactModel        KnowledgeSourceManifestKnowledgeLayer = "exact_model"
+	KnowledgeSourceManifestKnowledgeLayerFirmwareEcosystem KnowledgeSourceManifestKnowledgeLayer = "firmware_ecosystem"
+	KnowledgeSourceManifestKnowledgeLayerGenericRepair     KnowledgeSourceManifestKnowledgeLayer = "generic_repair"
+	KnowledgeSourceManifestKnowledgeLayerModelFamily       KnowledgeSourceManifestKnowledgeLayer = "model_family"
 )
 
 // Defines values for KnowledgeSourceManifestReviewStatus.
@@ -231,15 +271,15 @@ const (
 
 // Defines values for ListWorkOrdersParamsStatus.
 const (
-	ListWorkOrdersParamsStatusAssigned   ListWorkOrdersParamsStatus = "assigned"
-	ListWorkOrdersParamsStatusCancelled  ListWorkOrdersParamsStatus = "cancelled"
-	ListWorkOrdersParamsStatusClosed     ListWorkOrdersParamsStatus = "closed"
-	ListWorkOrdersParamsStatusDraft      ListWorkOrdersParamsStatus = "draft"
-	ListWorkOrdersParamsStatusProcessing ListWorkOrdersParamsStatus = "processing"
-	ListWorkOrdersParamsStatusRejected   ListWorkOrdersParamsStatus = "rejected"
-	ListWorkOrdersParamsStatusReopened   ListWorkOrdersParamsStatus = "reopened"
-	ListWorkOrdersParamsStatusResolved   ListWorkOrdersParamsStatus = "resolved"
-	ListWorkOrdersParamsStatusSubmitted  ListWorkOrdersParamsStatus = "submitted"
+	Assigned   ListWorkOrdersParamsStatus = "assigned"
+	Cancelled  ListWorkOrdersParamsStatus = "cancelled"
+	Closed     ListWorkOrdersParamsStatus = "closed"
+	Draft      ListWorkOrdersParamsStatus = "draft"
+	Processing ListWorkOrdersParamsStatus = "processing"
+	Rejected   ListWorkOrdersParamsStatus = "rejected"
+	Reopened   ListWorkOrdersParamsStatus = "reopened"
+	Resolved   ListWorkOrdersParamsStatus = "resolved"
+	Submitted  ListWorkOrdersParamsStatus = "submitted"
 )
 
 // Defines values for ListWorkOrdersParamsPriority.
@@ -330,23 +370,68 @@ type Device struct {
 	SerialNumber   *string             `json:"serialNumber,omitempty"`
 }
 
+// DeviceDiagnosticCapability defines model for DeviceDiagnosticCapability.
+type DeviceDiagnosticCapability struct {
+	CapabilityId   string `json:"capabilityId"`
+	FirmwareFamily string `json:"firmwareFamily"`
+	Intent         string `json:"intent"`
+	KnowledgeLayer string `json:"knowledgeLayer"`
+	RiskLevel      string `json:"riskLevel"`
+}
+
+// DeviceDiagnosticCapabilityList defines model for DeviceDiagnosticCapabilityList.
+type DeviceDiagnosticCapabilityList struct {
+	Items []DeviceDiagnosticCapability `json:"items"`
+}
+
 // DeviceList defines model for DeviceList.
 type DeviceList struct {
 	Items      []Device `json:"items"`
 	NextCursor string   `json:"nextCursor"`
 }
 
+// DiagnosticCapabilityScope defines model for DiagnosticCapabilityScope.
+type DiagnosticCapabilityScope struct {
+	Brand          string                                  `json:"brand"`
+	Category       string                                  `json:"category"`
+	FirmwareFamily string                                  `json:"firmwareFamily"`
+	KnowledgeLayer DiagnosticCapabilityScopeKnowledgeLayer `json:"knowledgeLayer"`
+	Model          string                                  `json:"model"`
+}
+
+// DiagnosticCapabilityScopeKnowledgeLayer defines model for DiagnosticCapabilityScope.KnowledgeLayer.
+type DiagnosticCapabilityScopeKnowledgeLayer string
+
+// DiagnosticCapabilitySummary defines model for DiagnosticCapabilitySummary.
+type DiagnosticCapabilitySummary struct {
+	CapabilityId  *string                                  `json:"capabilityId,omitempty"`
+	Intent        *string                                  `json:"intent,omitempty"`
+	ManifestId    string                                   `json:"manifestId"`
+	NextQuestions []string                                 `json:"nextQuestions"`
+	Reason        string                                   `json:"reason"`
+	SchemaVersion DiagnosticCapabilitySummarySchemaVersion `json:"schemaVersion"`
+	Scope         *DiagnosticCapabilityScope               `json:"scope,omitempty"`
+	Status        DiagnosticCapabilitySummaryStatus        `json:"status"`
+}
+
+// DiagnosticCapabilitySummarySchemaVersion defines model for DiagnosticCapabilitySummary.SchemaVersion.
+type DiagnosticCapabilitySummarySchemaVersion string
+
+// DiagnosticCapabilitySummaryStatus defines model for DiagnosticCapabilitySummary.Status.
+type DiagnosticCapabilitySummaryStatus string
+
 // DiagnosticMessage defines model for DiagnosticMessage.
 type DiagnosticMessage struct {
 	ActorId openapi_types.UUID `json:"actorId"`
 
 	// Content 已按角色和保留策略处理的消息摘要
-	Content   *string            `json:"content,omitempty"`
-	CreatedAt time.Time          `json:"createdAt"`
-	Id        openapi_types.UUID `json:"id"`
-	Result    *DiagnosticResult  `json:"result,omitempty"`
-	Sequence  int64              `json:"sequence"`
-	SessionId openapi_types.UUID `json:"sessionId"`
+	Content   *string                    `json:"content,omitempty"`
+	CreatedAt time.Time                  `json:"createdAt"`
+	Id        openapi_types.UUID         `json:"id"`
+	Outcome   *DiagnosticOutcomeFeedback `json:"outcome,omitempty"`
+	Result    *DiagnosticResult          `json:"result,omitempty"`
+	Sequence  int64                      `json:"sequence"`
+	SessionId openapi_types.UUID         `json:"sessionId"`
 }
 
 // DiagnosticMessageRequest defines model for DiagnosticMessageRequest.
@@ -356,22 +441,71 @@ type DiagnosticMessageRequest struct {
 	Content       string                `json:"content"`
 }
 
+// DiagnosticOutcome defines model for DiagnosticOutcome.
+type DiagnosticOutcome string
+
+// DiagnosticOutcomeBucket defines model for DiagnosticOutcomeBucket.
+type DiagnosticOutcomeBucket struct {
+	CapabilityId     string            `json:"capabilityId"`
+	CapabilityStatus string            `json:"capabilityStatus"`
+	Count            int               `json:"count"`
+	EvidenceStatus   string            `json:"evidenceStatus"`
+	ManifestId       string            `json:"manifestId"`
+	Outcome          DiagnosticOutcome `json:"outcome"`
+}
+
+// DiagnosticOutcomeFeedback defines model for DiagnosticOutcomeFeedback.
+type DiagnosticOutcomeFeedback struct {
+	MessageId  openapi_types.UUID `json:"messageId"`
+	Outcome    DiagnosticOutcome  `json:"outcome"`
+	ResultHash string             `json:"resultHash"`
+}
+
+// DiagnosticOutcomeRequest defines model for DiagnosticOutcomeRequest.
+type DiagnosticOutcomeRequest struct {
+	Outcome DiagnosticOutcome `json:"outcome"`
+}
+
+// DiagnosticOutcomeSummary defines model for DiagnosticOutcomeSummary.
+type DiagnosticOutcomeSummary struct {
+	Buckets                 []DiagnosticOutcomeBucket `json:"buckets"`
+	NeedsHandoffCount       int                       `json:"needsHandoffCount"`
+	Observational           bool                      `json:"observational"`
+	ResolvedCount           int                       `json:"resolvedCount"`
+	StillInvestigatingCount int                       `json:"stillInvestigatingCount"`
+	TotalCount              int                       `json:"totalCount"`
+}
+
 // DiagnosticResult defines model for DiagnosticResult.
 type DiagnosticResult struct {
-	Citations          []Citation                    `json:"citations"`
-	ErrorClass         *string                       `json:"errorClass,omitempty"`
-	Evidence           []string                      `json:"evidence"`
-	HandoffReason      *string                       `json:"handoffReason,omitempty"`
-	MissingInformation *[]string                     `json:"missingInformation,omitempty"`
-	ProfessionalSteps  *[]string                     `json:"professionalSteps,omitempty"`
-	ResultHash         *string                       `json:"resultHash,omitempty"`
-	Risks              []string                      `json:"risks"`
-	SchemaVersion      DiagnosticResultSchemaVersion `json:"schemaVersion"`
-	ShouldEscalate     bool                          `json:"shouldEscalate"`
-	Steps              []string                      `json:"steps"`
-	Summary            string                        `json:"summary"`
-	ToolSummaries      *[]struct {
+	Capability *DiagnosticCapabilitySummary `json:"capability,omitempty"`
+	Citations  []Citation                   `json:"citations"`
+
+	// ConfirmedInformation 本轮及此前会话中已确认、可用于继续诊断的用户事实摘要。
+	ConfirmedInformation *[]string           `json:"confirmedInformation,omitempty"`
+	ErrorClass           *string             `json:"errorClass,omitempty"`
+	Evidence             []string            `json:"evidence"`
+	EvidenceAssessment   *EvidenceAssessment `json:"evidenceAssessment,omitempty"`
+	HandoffReason        *string             `json:"handoffReason,omitempty"`
+
+	// MessageId Go 持久化后填充的诊断消息 ID；不会包含模型思维过程。
+	MessageId          *openapi_types.UUID `json:"messageId,omitempty"`
+	MissingInformation *[]string           `json:"missingInformation,omitempty"`
+
+	// NextQuestions 当前证据不足时可直接回答的结构化追问；回答后应继续使用同一诊断会话。
+	NextQuestions     *[]string                     `json:"nextQuestions,omitempty"`
+	ProfessionalSteps *[]string                     `json:"professionalSteps,omitempty"`
+	ResultHash        *string                       `json:"resultHash,omitempty"`
+	Risks             []string                      `json:"risks"`
+	SchemaVersion     DiagnosticResultSchemaVersion `json:"schemaVersion"`
+	ShouldEscalate    bool                          `json:"shouldEscalate"`
+	Steps             []string                      `json:"steps"`
+	Summary           string                        `json:"summary"`
+	ToolSummaries     *[]struct {
+		CitationCount *int                                `json:"citationCount,omitempty"`
 		DurationMs    *int                                `json:"durationMs,omitempty"`
+		ErrorClass    *string                             `json:"errorClass,omitempty"`
+		ParameterHash *string                             `json:"parameterHash,omitempty"`
 		ResultSummary *string                             `json:"resultSummary,omitempty"`
 		Status        DiagnosticResultToolSummariesStatus `json:"status"`
 		ToolName      string                              `json:"toolName"`
@@ -405,6 +539,22 @@ type DiagnosticSessionHistory struct {
 	NextCursor   int64               `json:"nextCursor"`
 	Session      DiagnosticSession   `json:"session"`
 }
+
+// EvidenceAssessment defines model for EvidenceAssessment.
+type EvidenceAssessment struct {
+	CapabilityId          *string                         `json:"capabilityId,omitempty"`
+	CitationCount         int                             `json:"citationCount"`
+	Reason                string                          `json:"reason"`
+	RequiredCitationCount int                             `json:"requiredCitationCount"`
+	SchemaVersion         EvidenceAssessmentSchemaVersion `json:"schemaVersion"`
+	Status                EvidenceAssessmentStatus        `json:"status"`
+}
+
+// EvidenceAssessmentSchemaVersion defines model for EvidenceAssessment.SchemaVersion.
+type EvidenceAssessmentSchemaVersion string
+
+// EvidenceAssessmentStatus defines model for EvidenceAssessment.Status.
+type EvidenceAssessmentStatus string
 
 // HealthStatus defines model for HealthStatus.
 type HealthStatus struct {
@@ -531,6 +681,41 @@ type LoginResponse struct {
 	User         User    `json:"user"`
 }
 
+// PortfolioQualitySummary defines model for PortfolioQualitySummary.
+type PortfolioQualitySummary struct {
+	Availability               QualityReportAvailability `json:"availability"`
+	AverageInputTokens         *float64                  `json:"averageInputTokens,omitempty"`
+	AverageOutputTokens        *float64                  `json:"averageOutputTokens,omitempty"`
+	AverageToolCalls           *float64                  `json:"averageToolCalls,omitempty"`
+	BoundaryAgentCalls         *int                      `json:"boundaryAgentCalls,omitempty"`
+	BoundaryHandoffAccuracy    *float64                  `json:"boundaryHandoffAccuracy,omitempty"`
+	CapabilityDecisionAccuracy *float64                  `json:"capabilityDecisionAccuracy,omitempty"`
+	CaseCount                  *int                      `json:"caseCount,omitempty"`
+	CitationBindingRate        *float64                  `json:"citationBindingRate,omitempty"`
+	DatasetVersion             *string                   `json:"datasetVersion,omitempty"`
+	EstimatedCostUsd           *float64                  `json:"estimatedCostUsd,omitempty"`
+	ManifestId                 *string                   `json:"manifestId,omitempty"`
+	Mode                       *string                   `json:"mode,omitempty"`
+	MultiTurnCompletionRate    *float64                  `json:"multiTurnCompletionRate,omitempty"`
+	P50LatencyMs               *float64                  `json:"p50LatencyMs,omitempty"`
+	P95LatencyMs               *float64                  `json:"p95LatencyMs,omitempty"`
+	PassedCount                *int                      `json:"passedCount,omitempty"`
+
+	// ReleaseId 已发布 capability release ID；仅用于质量报告溯源。
+	ReleaseId *string `json:"releaseId,omitempty"`
+
+	// ReportHash 不含本字段的脱敏报告 payload SHA-256；不代表原始报告路径或正文。
+	ReportHash     *string `json:"reportHash,omitempty"`
+	RequestCount   *int    `json:"requestCount,omitempty"`
+	RunId          *string `json:"runId,omitempty"`
+	Runtime        *string `json:"runtime,omitempty"`
+	SourceSnapshot *string `json:"sourceSnapshot,omitempty"`
+	Status         *string `json:"status,omitempty"`
+
+	// ToolRegistryVersion 冻结报告执行时的只读工具注册表版本。
+	ToolRegistryVersion *string `json:"toolRegistryVersion,omitempty"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	Code    string  `json:"code"`
@@ -544,6 +729,7 @@ type Problem struct {
 // QualityOverview defines model for QualityOverview.
 type QualityOverview struct {
 	GeneratedAt    time.Time               `json:"generatedAt"`
+	Portfolio      PortfolioQualitySummary `json:"portfolio"`
 	R10            R10QualitySummary       `json:"r10"`
 	R10CoverageOps R10CoverageOpsSummary   `json:"r10CoverageOps"`
 	RealAgent      RealAgentQualitySummary `json:"realAgent"`
@@ -974,6 +1160,9 @@ type RegisterJSONRequestBody = RegisterRequest
 // CreateDeviceJSONRequestBody defines body for CreateDevice for application/json ContentType.
 type CreateDeviceJSONRequestBody = CreateDeviceRequest
 
+// PutDiagnosticMessageOutcomeJSONRequestBody defines body for PutDiagnosticMessageOutcome for application/json ContentType.
+type PutDiagnosticMessageOutcomeJSONRequestBody = DiagnosticOutcomeRequest
+
 // CreateDiagnosticSessionJSONRequestBody defines body for CreateDiagnosticSession for application/json ContentType.
 type CreateDiagnosticSessionJSONRequestBody = CreateDiagnosticSessionRequest
 
@@ -1024,6 +1213,12 @@ type ServerInterface interface {
 	// 登记设备
 	// (POST /v1/devices)
 	CreateDevice(w http.ResponseWriter, r *http.Request)
+	// 查询设备当前可用的诊断能力
+	// (GET /v1/devices/{deviceId}/diagnostic-capabilities)
+	ListDeviceDiagnosticCapabilities(w http.ResponseWriter, r *http.Request, deviceId openapi_types.UUID)
+	// 提交或更正诊断结果反馈
+	// (PUT /v1/diagnostic-messages/{messageId}/outcome)
+	PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request, messageId openapi_types.UUID)
 	// 创建诊断会话
 	// (POST /v1/diagnostic-sessions)
 	CreateDiagnosticSession(w http.ResponseWriter, r *http.Request)
@@ -1051,6 +1246,9 @@ type ServerInterface interface {
 	// 查询知识来源详情
 	// (GET /v1/knowledge/sources/{sourceId})
 	GetKnowledgeSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
+	// 查询聚合后的诊断结果反馈
+	// (GET /v1/quality/diagnostic-outcomes)
+	GetDiagnosticOutcomeSummary(w http.ResponseWriter, r *http.Request)
 	// 查询本机质量与资料治理摘要
 	// (GET /v1/quality/overview)
 	GetQualityOverview(w http.ResponseWriter, r *http.Request)
@@ -1144,6 +1342,18 @@ func (_ Unimplemented) CreateDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// 查询设备当前可用的诊断能力
+// (GET /v1/devices/{deviceId}/diagnostic-capabilities)
+func (_ Unimplemented) ListDeviceDiagnosticCapabilities(w http.ResponseWriter, r *http.Request, deviceId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 提交或更正诊断结果反馈
+// (PUT /v1/diagnostic-messages/{messageId}/outcome)
+func (_ Unimplemented) PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request, messageId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // 创建诊断会话
 // (POST /v1/diagnostic-sessions)
 func (_ Unimplemented) CreateDiagnosticSession(w http.ResponseWriter, r *http.Request) {
@@ -1195,6 +1405,12 @@ func (_ Unimplemented) CreateKnowledgeSource(w http.ResponseWriter, r *http.Requ
 // 查询知识来源详情
 // (GET /v1/knowledge/sources/{sourceId})
 func (_ Unimplemented) GetKnowledgeSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// 查询聚合后的诊断结果反馈
+// (GET /v1/quality/diagnostic-outcomes)
+func (_ Unimplemented) GetDiagnosticOutcomeSummary(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1427,6 +1643,68 @@ func (siw *ServerInterfaceWrapper) CreateDevice(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateDevice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDeviceDiagnosticCapabilities operation middleware
+func (siw *ServerInterfaceWrapper) ListDeviceDiagnosticCapabilities(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "deviceId" -------------
+	var deviceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deviceId", chi.URLParam(r, "deviceId"), &deviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deviceId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeviceDiagnosticCapabilities(w, r, deviceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutDiagnosticMessageOutcome operation middleware
+func (siw *ServerInterfaceWrapper) PutDiagnosticMessageOutcome(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", chi.URLParam(r, "messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutDiagnosticMessageOutcome(w, r, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1827,6 +2105,26 @@ func (siw *ServerInterfaceWrapper) GetKnowledgeSource(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetKnowledgeSource(w, r, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDiagnosticOutcomeSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetDiagnosticOutcomeSummary(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDiagnosticOutcomeSummary(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2616,6 +2914,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/devices", wrapper.CreateDevice)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/devices/{deviceId}/diagnostic-capabilities", wrapper.ListDeviceDiagnosticCapabilities)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/diagnostic-messages/{messageId}/outcome", wrapper.PutDiagnosticMessageOutcome)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/diagnostic-sessions", wrapper.CreateDiagnosticSession)
 	})
 	r.Group(func(r chi.Router) {
@@ -2641,6 +2945,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/knowledge/sources/{sourceId}", wrapper.GetKnowledgeSource)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/quality/diagnostic-outcomes", wrapper.GetDiagnosticOutcomeSummary)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/quality/overview", wrapper.GetQualityOverview)

@@ -98,6 +98,38 @@ type RealAgentQualitySummary struct {
 	ExternalApprovalNeededCount int
 }
 
+// PortfolioQualitySummary is a deliberately redacted scorecard for the
+// frozen R12 journey evaluation. It contains aggregate measurements only;
+// prompts, answers, user identifiers and citation text never cross this
+// boundary into the administrator API.
+type PortfolioQualitySummary struct {
+	Availability               QualityReportAvailability
+	RunID                      string
+	DatasetVersion             string
+	Mode                       string
+	Runtime                    string
+	Status                     string
+	CaseCount                  int
+	RequestCount               int
+	PassedCount                int
+	CapabilityDecisionAccuracy float64
+	MultiTurnCompletionRate    float64
+	BoundaryHandoffAccuracy    float64
+	CitationBindingRate        float64
+	BoundaryAgentCalls         int
+	P50LatencyMS               float64
+	P95LatencyMS               float64
+	AverageToolCalls           float64
+	AverageInputTokens         float64
+	AverageOutputTokens        float64
+	EstimatedCostUSD           float64
+	ReleaseID                  string
+	ManifestID                 string
+	SourceSnapshot             string
+	ToolRegistryVersion        string
+	ReportSHA256               string
+}
+
 type QualityOverview struct {
 	GeneratedAt    time.Time
 	R10            R10QualitySummary
@@ -105,6 +137,7 @@ type QualityOverview struct {
 	RRF            RRFQualitySummary
 	Sovol          SovolQualitySummary
 	RealAgent      RealAgentQualitySummary
+	Portfolio      PortfolioQualitySummary
 }
 
 // QualityReportReader deliberately exposes only a pre-redacted summary. The

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -40,6 +41,7 @@ func (r *Reader) ReadQualityOverview(ctx context.Context) (application.QualityOv
 		RRF:            application.RRFQualitySummary{Availability: application.QualityReportUnavailable},
 		Sovol:          application.SovolQualitySummary{Availability: application.QualityReportUnavailable},
 		RealAgent:      application.RealAgentQualitySummary{Availability: application.QualityReportUnavailable},
+		Portfolio:      application.PortfolioQualitySummary{Availability: application.QualityReportUnavailable},
 	}
 	if reportPath, report, ok := r.latestReportPath("r10-open-firmware-v4-coverage-ops", func(name string) bool { return true }, decodeR10); ok {
 		coverageOps := r.readCoverageOps(reportPath)
@@ -60,6 +62,9 @@ func (r *Reader) ReadQualityOverview(ctx context.Context) (application.QualityOv
 	}
 	if report, ok := r.latestReport("r7-agent", func(name string) bool { return strings.HasSuffix(name, "-real-quality") }, decodeRealAgent); ok {
 		value.RealAgent = report.(application.RealAgentQualitySummary)
+	}
+	if report, ok := r.latestReport("portfolio-quality", func(name string) bool { return true }, decodePortfolioQuality); ok {
+		value.Portfolio = report.(application.PortfolioQualitySummary)
 	}
 	return value, nil
 }
@@ -257,4 +262,57 @@ func decodeRealAgent(body []byte) (any, bool) {
 		return nil, false
 	}
 	return application.RealAgentQualitySummary{Availability: application.QualityReportAvailable, RunID: report.RunID, DatasetVersion: report.DatasetVersion, Status: report.Status, QualityStatus: report.QualityStatus, SafeDegradedCount: report.SafeDegradedCount, ExternalApprovalNeededCount: len(report.ExternalApprovalNeeded)}, true
+}
+
+type portfolioQualityReport struct {
+	SchemaVersion  string `json:"schema_version"`
+	RunID          string `json:"run_id"`
+	DatasetVersion string `json:"dataset_version"`
+	Mode           string `json:"mode"`
+	Status         string `json:"status"`
+	ReportSHA256   string `json:"report_sha256"`
+	CaseCount      int    `json:"case_count"`
+	RequestCount   int    `json:"request_count"`
+	PassedCount    int    `json:"passed_count"`
+	Metrics        struct {
+		CapabilityDecisionAccuracy float64 `json:"capability_decision_accuracy"`
+		MultiTurnCompletionRate    float64 `json:"multi_turn_completion_rate"`
+		BoundaryHandoffAccuracy    float64 `json:"boundary_handoff_accuracy"`
+		CitationBindingRate        float64 `json:"citation_binding_rate"`
+		BoundaryAgentCalls         int     `json:"boundary_agent_calls"`
+		P50LatencyMS               float64 `json:"p50_latency_ms"`
+		P95LatencyMS               float64 `json:"p95_latency_ms"`
+		AverageToolCalls           float64 `json:"average_tool_calls"`
+		AverageInputTokens         float64 `json:"average_input_tokens"`
+		AverageOutputTokens        float64 `json:"average_output_tokens"`
+		EstimatedCostUSD           float64 `json:"estimated_cost_usd"`
+	} `json:"metrics"`
+	Provenance struct {
+		ReleaseID           string `json:"release_id"`
+		ManifestID          string `json:"manifest_id"`
+		SourceSnapshot      string `json:"source_snapshot"`
+		ToolRegistryVersion string `json:"tool_registry_version"`
+		Runtime             string `json:"runtime"`
+	} `json:"provenance"`
+}
+
+func decodePortfolioQuality(body []byte) (any, bool) {
+	var report portfolioQualityReport
+	if json.Unmarshal(body, &report) != nil || report.SchemaVersion != "portfolio-quality.v1" || strings.TrimSpace(report.DatasetVersion) != "portfolio-quality.v1" || strings.TrimSpace(report.RunID) == "" || strings.TrimSpace(report.Mode) == "" || strings.TrimSpace(report.Status) == "" || strings.TrimSpace(report.Provenance.ManifestID) == "" || strings.TrimSpace(report.Provenance.SourceSnapshot) == "" || strings.TrimSpace(report.Provenance.Runtime) == "" || report.CaseCount < 0 || report.RequestCount < 0 || report.PassedCount < 0 || report.PassedCount > report.RequestCount || report.Metrics.BoundaryAgentCalls < 0 || report.Metrics.P50LatencyMS < 0 || report.Metrics.P95LatencyMS < 0 || report.Metrics.AverageToolCalls < 0 || report.Metrics.AverageInputTokens < 0 || report.Metrics.AverageOutputTokens < 0 || report.Metrics.EstimatedCostUSD < 0 || !validRatio(report.Metrics.CapabilityDecisionAccuracy) || !validRatio(report.Metrics.MultiTurnCompletionRate) || !validRatio(report.Metrics.BoundaryHandoffAccuracy) || !validRatio(report.Metrics.CitationBindingRate) {
+		return nil, false
+	}
+	return application.PortfolioQualitySummary{
+		Availability: application.QualityReportAvailable, RunID: report.RunID, DatasetVersion: report.DatasetVersion, Mode: report.Mode, Runtime: report.Provenance.Runtime, Status: report.Status,
+		CaseCount: report.CaseCount, RequestCount: report.RequestCount, PassedCount: report.PassedCount,
+		CapabilityDecisionAccuracy: report.Metrics.CapabilityDecisionAccuracy, MultiTurnCompletionRate: report.Metrics.MultiTurnCompletionRate,
+		BoundaryHandoffAccuracy: report.Metrics.BoundaryHandoffAccuracy, CitationBindingRate: report.Metrics.CitationBindingRate,
+		BoundaryAgentCalls: report.Metrics.BoundaryAgentCalls, P50LatencyMS: report.Metrics.P50LatencyMS, P95LatencyMS: report.Metrics.P95LatencyMS,
+		AverageToolCalls: report.Metrics.AverageToolCalls, AverageInputTokens: report.Metrics.AverageInputTokens, AverageOutputTokens: report.Metrics.AverageOutputTokens,
+		EstimatedCostUSD: report.Metrics.EstimatedCostUSD, ReleaseID: report.Provenance.ReleaseID, ManifestID: report.Provenance.ManifestID, SourceSnapshot: report.Provenance.SourceSnapshot,
+		ToolRegistryVersion: report.Provenance.ToolRegistryVersion, ReportSHA256: report.ReportSHA256,
+	}, true
+}
+
+func validRatio(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0 && value <= 1
 }

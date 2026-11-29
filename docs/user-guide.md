@@ -2,14 +2,18 @@
 
 这份文档面向第一次运行项目的用户。项目采用本机原生进程，不需要 Docker；`make up` 负责检查并启动依赖、后端和前端，完成后自动打开网页。
 
+项目版本号按边界分别管理：公开 HTTP 地址使用 `/v1`；当前在线 Agent 使用 Pi 的 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`（v2 解码只保留给旧契约测试）；Python 只负责 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Knowledge MCP 工具契约为 `knowledge.read.v1`。因此看到 Agent v3 不代表网页 API 需要改成 `/v3`；只有公开请求或响应不兼容时才会新增公开版本。详见 [API 契约](api-contract.md)。
+
 ## 第一次准备
 
-请先准备 Go、Python 3.12、uv、Node.js/npm、PostgreSQL（启用 pgvector）、MinIO、`mc` 和 `curl`。macOS 用户可以使用 Homebrew 安装本机依赖。进入项目目录后执行：
+请先准备 Go 1.26.6、Python 3.12、uv、Node.js 26/npm、PostgreSQL（启用 pgvector）、MinIO、`mc` 和 `curl`。macOS 用户可以使用 Homebrew 安装本机依赖。进入项目目录后执行：
 
 ```bash
 cp .env.example .env
 cd services/ai && uv sync --locked
+cd ../agent-runtime && npm ci
 cd ../..
+make install-govulncheck
 make prepare-model
 ```
 
@@ -18,13 +22,13 @@ make prepare-model
 ## 日常启动与关闭
 
 ```bash
-make up       # 检查依赖，必要时启动本机 PostgreSQL、MinIO、AI、Go、Worker 和前端，并打开网页
+make up       # 启动 PostgreSQL、MinIO、Python 数据服务、Go、Worker 和前端；启用 Agent 时再启动 Pi
 make status   # 查看服务状态；不会显示密钥
 make restart  # 关闭后重新启动
 make down     # 关闭本项目启动的进程；只关闭本次由脚本自动启动的 PostgreSQL
 ```
 
-网页默认地址是 <http://127.0.0.1:18100>。Go API 使用 18080，Python AI 使用 18090，MinIO 控制台使用 19001。`make down` 不会删除数据库、MinIO 对象、模型缓存或评测报告，也不会停止用户在项目外手动启动的同名服务。
+网页默认地址是 <http://127.0.0.1:18100>。Go API 使用 18080，Python AI 使用 18090，Pi Agent Runtime 使用 18110，MinIO 控制台使用 19001。默认 `AGENT_ENABLED=false`，所以普通 `make up` 不启动 Pi，`make status` 会将其显示为 stopped；严格质量模式才启用它。`make down` 不会删除数据库、MinIO 对象、模型缓存或评测报告，也不会停止用户在项目外手动启动的同名服务。
 
 如果启动失败，先执行：
 
@@ -47,6 +51,15 @@ make check
 ```bash
 make deepseek-quality
 ```
+
+Voron 标杆能力的离线 Fixture 质量评测可单独运行：
+
+```bash
+make portfolio-quality
+make portfolio-quality-real  # 可选；外发治理或凭据不满足时为 not_run
+```
+
+前者运行 8 条冻结旅程并只输出脱敏质量、控制面性能和 release provenance；它不是生产准确率或 SLA。管理员网页中的“可复现性边界”只显示 release、manifest、工具注册表和截断指纹。后者只有在 `knowledge-egress.v1`、凭据和显式开关均满足时才会访问真实 Provider。
 
 该命令会先通过 Go 管理员治理流程同步 12 个固定、已审核且允许受控外发的 Klipper revision，再重启严格质量模式并运行 4 条固定设备问题。外部请求只包含本地 MCP 已签发批准标记的最多 3 个证据片段、引用信息和脱敏评测问题；RRF、用户上传资料、内部案例和未批准来源不会进入请求。结果保存为脱敏报告，命令返回非零表示质量门禁没有通过。
 
@@ -82,11 +95,33 @@ make r10-v4-cycle R10_V4_ARGS=--dry-run
 R10_COVERAGE_ACTOR_ID="管理员 UUID" make r10-v4-cycle
 ```
 
-v4 只从官方白名单发现固定 commit 的文本资料，最多每个缺口 3 个候选、每轮最多登记 16 个新 revision；未通过直接证据门的资料不会进入 active gold。完整约束、队列 blocker 和审计产物见 [`docs/r10-v4-coverage-ops.md`](r10-v4-coverage-ops.md)。
+v4 只从官方白名单发现固定 commit 的文本资料，最多每个缺口 3 个候选、每轮最多登记 16 个新 revision；未通过直接证据门的资料不会进入 active gold。完整约束、队列 blocker 和审计产物见 [R10 v4 覆盖运营](r10-v4-coverage-ops.md)。
 
 ## 网页入口
 
-登录后，普通用户进入诊断工作台，可以登记设备、提问、查看引用、转人工并处理自己的工单。客服、工程师和管理员额外可以打开“客服队列”，按队列范围、状态、优先级和负责人筛选工单，并在详情中完成既有的分派、状态流转、评论/内部备注和维修结果操作。管理员还可以打开“质量与资料控制台”，查看脱敏的 R10、RRF、Sovol 和严格 Agent 快照，以及上传、重试或撤销资料 revision。质量控制台只读取已有报告，不会从网页触发评测、Docling 解析、DeepSeek 调用或外发许可批准。
+登录后，普通用户进入诊断工作台，可以登记设备、提问、补答缺失字段、查看引用/范围/受控下一步、转人工并处理自己的工单。诊断结果持久化后可选择“已解决 / 继续排查 / 需要人工”；刷新后会恢复当前选择。客服、工程师和管理员额外可以打开“客服队列”，按队列范围、状态、优先级和负责人筛选工单，并在详情中完成既有的分派、状态流转、评论/内部备注和维修结果操作。管理员还可以打开“质量与资料控制台”，查看脱敏的 R10、RRF、Sovol、Agent 与 Portfolio 快照、用户结果聚合，以及上传、重试或撤销资料 revision。质量控制台只读取已有报告和聚合，不会从网页触发评测、Docling 解析、DeepSeek 调用或外发许可批准。
+
+## 本地演示与证据边界
+
+准备好本机 `.env`、已迁移的 PostgreSQL、MinIO、至少一个 active 的已审核 Ender-3 V2 revision 和固定模型缓存后，可以运行：
+
+```bash
+make demo
+make demo-eval
+AGENT_PROVIDER=fixture make pi-local-eval
+```
+
+`make demo` 启动本地工作台，`make demo-eval` 通过真实 Go API 验证诊断、引用、人工接管、工单确认、幂等和事件读取；`pi-local-eval` 验证 Go → Pi → MCP 的固定路由、工具白名单、引用协议和安全降级。检查入口还可以使用：
+
+```bash
+curl http://127.0.0.1:18080/healthz
+curl http://127.0.0.1:18080/readyz
+curl http://127.0.0.1:18080/metrics
+```
+
+演示报告只保留问题哈希、引用/版本 ID、结果哈希、状态和计数，不保存会话令牌、确认令牌、完整问题、模型响应或原始资料。需要真实 DeepSeek 质量时，必须显式运行质量命令，并使用已审核、允许受控外发的资料；本地 Fixture 只证明契约和安全门禁，不能代表真实模型质量。
+
+当前可以展示 Go 控制面、混合检索、能力范围/证据包、受限单 Agent、引用校验、人工接管、工单状态机、协作、幂等、审计、诊断/工单 SSE 恢复、Fixture 质量记分卡和观察性结果反馈。不能描述为已完成的能力包括通用设备覆盖、生产级高并发队列、附件/图片分析、工单 WebSocket、Docker Compose、真实维修成功率、生产 SLA 或真实打印机控制。后续演示与测试顺序见 [开发计划](development-plan.md)；历史 R4/R6 报告只用于追溯当时的契约和质量证据。
 
 ## 常见问题
 

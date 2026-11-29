@@ -1,6 +1,6 @@
 # R10 v1—v3 多品牌开源固件评测记录
 
-> 本文保留 R10 v1—v3 的历史实现和评测对照。当前快照是 [`r10-v4-coverage-ops.md`](r10-v4-coverage-ops.md) 与 [`20260809T160518Z/report.json`](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json)：3 条 supported、47 条 coverage gap，质量通过但覆盖受限。不得把本文的 v3 18/32 与 v4 结果混算。
+> 本文保留 R10 v1—v3 的历史实现和评测对照。当前快照是 [`R10-V4-COVERAGE-OPS.md`](R10-V4-COVERAGE-OPS.md) 与 [`20260809T160518Z/report.json`](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json)：3 条 supported、47 条 coverage gap，质量通过但覆盖受限。不得把本文的 v3 18/32 与 v4 结果混算。
 
 ## v3 AI 收口状态（历史）
 
@@ -34,7 +34,7 @@ R10 绑定数据集保留两个文件：
 - `eval/multibrand/r10-open-firmware-v1.json`：60 条 scaffold，历史骨架不覆盖；
 - `eval/multibrand/r10-open-firmware-v1-bound.json`：60 条真实绑定，50 条正向、10 条负向，包含 source/revision/chunk ID、来源快照和 BGE-M3 snapshot。
 
-绑定器当前使用本机自动绑定 reviewer 标识，只证明 ID、状态和引用关系存在；v2 reviewed 数据集 `eval/multibrand/r10-open-firmware-v2-reviewed.json` 是人工历史复核结果，v3 则由 `local-ai-reviewer-v1` 在直接证据门下生成新的 AI-reviewed 数据集。AI 只批准本地使用的固定原件，不写人工 reviewer 或外发许可。v2/v3 评测、私有审核表、Sovol 重试和 RRF 隔离记录见 [`r10-review-and-candidates.md`](r10-review-and-candidates.md)。
+绑定器当前使用本机自动绑定 reviewer 标识，只证明 ID、状态和引用关系存在；v2 reviewed 数据集 `eval/multibrand/r10-open-firmware-v2-reviewed.json` 是人工历史复核结果，v3 则由 `local-ai-reviewer-v1` 在直接证据门下生成新的 AI-reviewed 数据集。AI 只批准本地使用的固定原件，不写人工 reviewer 或外发许可。v2/v3 评测、私有审核表、Sovol 重试和 RRF 隔离记录见 [`R10-REVIEW-AND-CANDIDATES.md`](R10-REVIEW-AND-CANDIDATES.md)。
 
 ## v1/v2 历史评测对照（保留）
 

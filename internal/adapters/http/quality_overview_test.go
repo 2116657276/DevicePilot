@@ -25,6 +25,7 @@ func (httpQualityReader) ReadQualityOverview(context.Context) (application.Quali
 	return application.QualityOverview{
 		R10:            application.R10QualitySummary{Availability: application.QualityReportAvailable, Status: "quality_passed_coverage_limited", SupportedPositiveCount: 18},
 		R10CoverageOps: application.R10CoverageOpsSummary{Availability: application.QualityReportAvailable, RunID: "20260809T120000Z", HighRiskTargetCount: 13, SupportedCount: 2, BlockedCount: 11, Items: []application.R10CoverageQueueItem{{CaseID: "r10-marlin-02", Brand: "Creality", Model: "Ender-3 V2", FirmwareFamily: "marlin", RiskLevel: "high", MissingEvidence: "safety_boundary", CandidateCount: 1, CandidateSourceIDs: []string{"source-1"}, Status: "coverage_gap", BlockerCode: "no_direct_evidence"}}},
+		Portfolio:      application.PortfolioQualitySummary{Availability: application.QualityReportAvailable, ReleaseID: "r10-v4-initial-2026-08-20", ManifestID: "r10-v4-initial", SourceSnapshot: "source-snapshot", ToolRegistryVersion: "knowledge.read.v1", ReportSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	}, nil
 }
 
@@ -78,6 +79,13 @@ func TestQualityOverviewAPIIsAdminOnlyAndReturnsSummary(t *testing.T) {
 				CandidateSourceIDs []string `json:"candidateSourceIds"`
 			} `json:"items"`
 		} `json:"r10CoverageOps"`
+		Portfolio struct {
+			ReleaseID           string `json:"releaseId"`
+			ManifestID          string `json:"manifestId"`
+			SourceSnapshot      string `json:"sourceSnapshot"`
+			ToolRegistryVersion string `json:"toolRegistryVersion"`
+			ReportHash          string `json:"reportHash"`
+		} `json:"portfolio"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		t.Fatal(err)
@@ -87,6 +95,9 @@ func TestQualityOverviewAPIIsAdminOnlyAndReturnsSummary(t *testing.T) {
 	}
 	if body.R10CoverageOps.Availability != "available" || body.R10CoverageOps.HighRiskTargetCount != 13 || len(body.R10CoverageOps.Items) != 1 || body.R10CoverageOps.Items[0].CaseID != "r10-marlin-02" || body.R10CoverageOps.Items[0].CandidateSourceIDs[0] != "source-1" {
 		t.Fatalf("coverage operations response = %#v", body.R10CoverageOps)
+	}
+	if body.Portfolio.ReleaseID != "r10-v4-initial-2026-08-20" || body.Portfolio.ManifestID != "r10-v4-initial" || body.Portfolio.SourceSnapshot != "source-snapshot" || body.Portfolio.ToolRegistryVersion != "knowledge.read.v1" || body.Portfolio.ReportHash != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+		t.Fatalf("portfolio provenance response = %#v", body.Portfolio)
 	}
 	customerLogin, err := app.Login(context.Background(), application.LoginCommand{Email: customer.Email, Password: "correct horse"})
 	if err != nil {

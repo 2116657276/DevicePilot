@@ -137,6 +137,18 @@ describe("API client", () => {
     expect(headers.get("Authorization")).toBe("Bearer admin-session");
   });
 
+  it("writes diagnostic outcomes without exposing session data", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ messageId: "message-1", resultHash: "a".repeat(64), outcome: "resolved" }), { status: 200 }),
+    );
+
+    await api.submitDiagnosticOutcome("customer-session", "message-1", "resolved");
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/diagnostic-messages/message-1/outcome");
+    expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ outcome: "resolved" }));
+    expect((fetchMock.mock.calls[0][1]?.headers as Headers).get("Authorization")).toBe("Bearer customer-session");
+  });
+
   it("keeps multipart upload headers browser-managed while sending the idempotency key", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ id: "revision", sourceId: "fixture", revision: "v1", contentSha256: "a".repeat(64), fileMediaType: "text/plain", status: "pending", parserVersion: "", createdAt: "2026-08-09T00:00:00Z", updatedAt: "2026-08-09T00:00:00Z" }), { status: 202 }),

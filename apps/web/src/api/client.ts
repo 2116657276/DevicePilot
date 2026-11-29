@@ -2,11 +2,16 @@ import type { components } from "./generated";
 
 export type User = components["schemas"]["User"];
 export type Device = components["schemas"]["Device"];
+export type DeviceDiagnosticCapability = components["schemas"]["DeviceDiagnosticCapability"];
+export type DeviceDiagnosticCapabilityList = components["schemas"]["DeviceDiagnosticCapabilityList"];
 export type LoginResponse = components["schemas"]["LoginResponse"];
 export type DiagnosticSession = components["schemas"]["DiagnosticSession"];
 export type DiagnosticSessionHistory = components["schemas"]["DiagnosticSessionHistory"];
 export type DiagnosticMessage = components["schemas"]["DiagnosticMessage"];
 export type DiagnosticResult = components["schemas"]["DiagnosticResult"];
+export type DiagnosticOutcome = components["schemas"]["DiagnosticOutcome"];
+export type DiagnosticOutcomeFeedback = components["schemas"]["DiagnosticOutcomeFeedback"];
+export type DiagnosticOutcomeSummary = components["schemas"]["DiagnosticOutcomeSummary"];
 export type Citation = components["schemas"]["Citation"];
 export type WorkOrderDraft = components["schemas"]["WorkOrderDraft"];
 export type WorkOrder = components["schemas"]["WorkOrder"];
@@ -188,6 +193,9 @@ export const api = {
   createDevice(token: string, body: CreateDeviceRequest) {
     return request<Device>("/v1/devices", { method: "POST", body: JSON.stringify(body) }, token);
   },
+  listDeviceDiagnosticCapabilities(token: string, deviceId: string) {
+    return request<DeviceDiagnosticCapabilityList>(`/v1/devices/${encodeURIComponent(deviceId)}/diagnostic-capabilities`, {}, token);
+  },
   createDiagnosticSession(token: string, deviceId: string) {
     return request<DiagnosticSession>(
       "/v1/diagnostic-sessions",
@@ -207,6 +215,13 @@ export const api = {
         headers: { "Idempotency-Key": key },
         body: JSON.stringify({ content }),
       },
+      token,
+    );
+  },
+  submitDiagnosticOutcome(token: string, messageId: string, outcome: DiagnosticOutcome) {
+    return request<DiagnosticOutcomeFeedback>(
+      `/v1/diagnostic-messages/${encodeURIComponent(messageId)}/outcome`,
+      { method: "PUT", body: JSON.stringify({ outcome }) },
       token,
     );
   },
@@ -283,6 +298,9 @@ export const api = {
   },
   getQualityOverview(token: string) {
     return request<QualityOverview>("/v1/quality/overview", {}, token);
+  },
+  getDiagnosticOutcomeSummary(token: string) {
+    return request<DiagnosticOutcomeSummary>("/v1/quality/diagnostic-outcomes", {}, token);
   },
   listKnowledgeSources(token: string, options: { reviewStatus?: KnowledgeSource["reviewStatus"]; cursor?: string; pageSize?: number } = {}) {
     const query = new URLSearchParams({ pageSize: String(options.pageSize ?? 20) });

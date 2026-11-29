@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -36,11 +38,16 @@ type Config struct {
 	WorkerActorID                  uuid.UUID
 	ParserVersion                  string
 	AgentEnabled                   bool
-	AgentProvider                  string
+	PiAgentServiceURL              string
 	AgentModel                     string
 	MCPEnabled                     bool
 	MCPAllowedOrigins              []string
 	QualityReportsDir              string
+	CapabilityManifestPath         string
+	CapabilityDatasetPath          string
+	CapabilitySourceRegistryPath   string
+	CapabilityReleaseDatasetPath   string
+	CapabilityRuntimeReleasePath   string
 }
 
 func Load() (Config, error) {
@@ -109,7 +116,7 @@ func Load() (Config, error) {
 		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"),
 		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: boolEnv("MINIO_USE_SSL", false), MinIOBucket: valueOr("MINIO_BUCKET", "devicecopilot"),
 		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
-		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: boolEnv("AGENT_ENABLED", false), AgentProvider: valueOr("AGENT_PROVIDER", "deepseek"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: boolEnv("MCP_ENABLED", false), MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"),
+		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: boolEnv("AGENT_ENABLED", false), PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: boolEnv("MCP_ENABLED", false), MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
 	}, nil
 }
 
@@ -120,7 +127,31 @@ func (c Config) ValidateForAPI() error {
 	if c.AppEnv == "production" && c.DatabaseAutoMigrate {
 		return fmt.Errorf("DATABASE_AUTO_MIGRATE must be false in production")
 	}
+	if c.AgentEnabled {
+		if strings.TrimSpace(c.InternalSharedSecret) == "" {
+			return fmt.Errorf("INTERNAL_SHARED_SECRET is required when AGENT_ENABLED=true")
+		}
+		if !c.MCPEnabled {
+			return fmt.Errorf("MCP_ENABLED must be true when AGENT_ENABLED=true")
+		}
+		if !isLocalHTTPServiceURL(c.PiAgentServiceURL) {
+			return fmt.Errorf("PI_AGENT_SERVICE_URL must be a local HTTP service URL when AGENT_ENABLED=true")
+		}
+	}
 	return nil
+}
+
+func isLocalHTTPServiceURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "http" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
+		return false
+	}
+	host := parsed.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	address := net.ParseIP(host)
+	return address != nil && address.IsLoopback()
 }
 
 func (c Config) ValidateForWorker() error {

@@ -70,6 +70,21 @@ func (failingAgent) Run(context.Context, AgentRunRequest) (AgentResult, error) {
 	return AgentResult{}, domain.ErrDependency
 }
 
+type deadlineAgent struct {
+	request          AgentRunRequest
+	contextRemaining time.Duration
+}
+
+func (a *deadlineAgent) Run(ctx context.Context, request AgentRunRequest) (AgentResult, error) {
+	a.request = request
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return AgentResult{}, errors.New("agent context missing deadline")
+	}
+	a.contextRemaining = time.Until(deadline)
+	return AgentResult{Result: handoffTestResult()}, nil
+}
+
 func newTestService(t *testing.T, runner AgentRunner) (*Service, *memory.Store, identity.User) {
 	t.Helper()
 	store := memory.NewStore()
@@ -240,6 +255,29 @@ func TestDiagnosticAgentFailureProducesHumanHandoff(t *testing.T) {
 	}
 	if !result.ShouldEscalate || len(result.Citations) != 0 {
 		t.Fatalf("handoff result = %#v", result)
+	}
+}
+
+func TestDiagnosticAgentBudgetLeavesOneSecondForHTTPAndPersistence(t *testing.T) {
+	runner := &deadlineAgent{}
+	service, _, user := newTestService(t, runner)
+	device, err := service.CreateDevice(context.Background(), CreateDeviceCommand{Actor: user, Brand: "Creality", Model: "Ender-3 V2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.CreateDiagnosticSession(context.Background(), CreateDiagnosticSessionCommand{Actor: user, DeviceID: device.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SendDiagnosticMessage(context.Background(), SendDiagnosticMessageCommand{Actor: user, SessionID: session.ID, Content: "固定预算验证", IdempotencyKey: "diagnostic-budget-key-01"}); err != nil {
+		t.Fatal(err)
+	}
+	wantDeadline := time.Date(2026, 8, 2, 0, 0, 29, 0, time.UTC)
+	if !runner.request.Deadline.Equal(wantDeadline) {
+		t.Fatalf("Pi request deadline = %s, want %s", runner.request.Deadline, wantDeadline)
+	}
+	if runner.contextRemaining <= 29*time.Second || runner.contextRemaining > 30*time.Second {
+		t.Fatalf("agent context remaining = %s, want (29s,30s]", runner.contextRemaining)
 	}
 }
 

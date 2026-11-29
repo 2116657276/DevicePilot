@@ -1,65 +1,73 @@
 # DeviceCopilot
 
-DeviceCopilot 是面向开放桌面 3D 打印设备的可审计售后诊断与工单协作项目。它把版本化资料、PostgreSQL/pgvector 混合检索、只读 Agent、引用校验、人工接管和工单确认串成一条本机可复现链路。
+DeviceCopilot 是一个本机优先、可审计的开放桌面 3D 打印设备诊断 Agent 项目。它的重点不是扩大模型权限，而是把版本化资料、型号/固件范围、只读检索、证据引用、人工接管和工单确认放进 Go 控制面的确定性门禁中。
 
-项目验证的是资料追溯、型号/固件隔离和安全降级边界，不执行真实打印机串口控制、G-code、固件刷写或自动维修动作，也不宣称覆盖所有打印机或具备厂商认证维修能力。
+当前在线链路是：`Go capability/evidence gate → TypeScript Pi 单 Agent → Go Knowledge MCP → Go validation`。Go 负责鉴权、业务规则、事务、审计和全部业务写入；Pi 只能调用七个只读 `knowledge.read.v1` 工具；Python 只做 Docling、BGE-M3 和离线评测。`needs_clarification` 与 `boundary` 直接由 Go 返回，不调用 Pi。完整边界见 [架构](docs/architecture.md) 与 [Agent 设计](docs/agent-design.md)。
 
-## 当前状态（2026-08-12）
+## 项目要解决什么
 
-- 最新 R10 v4：[`20260809T160518Z`](eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json) 为 3 条 supported、47 条 coverage gap；supported Recall@10=1，coverage-gap failure 和负向门禁失败均为 0，引用 4/4 可访问，状态为 `quality_passed_coverage_limited`。其中 13 条首轮高风险项都有可审计 blocker，R10 不能标记为完整覆盖。
-- R10 v1 的 32 个 revision、564 个 chunk/embedding 是冻结分母；v2/v3（含 v3 的 18/32）均为独立历史快照，不能与 v4 计数相加或互相替代。v4 重新按当前来源快照判定，15 条 v3 supported 在 v4 变为 coverage gap；这反映评测口径更严格、资料覆盖仍不足，不是可宣称的质量提升。Sovol 和 RRF 不计入 R10 分母。
-- 严格 DeepSeek：最新 4 条固定质量场景 4/4 通过，`safe_degraded_count=0`，报告为 [`20260809T103558Z-real-quality`](eval/reports/generated/r7-agent/20260809T103558Z-real-quality/report.json)。它只在显式质量命令中运行。
-- Sovol PDF 已独立解析验收；RRF 三份资料作为 `reprap_firmware` 生态层独立 active，不绑定品牌/型号。
-- 本次审计读取到的本机库为 37 个 active revision、630 个 chunk/embedding，应用迁移版本为 12；这是本地演示规模，不代表服务覆盖率或生产 SLA。
-- 本轮 Portfolio 工程改进已完成主要代码批次：Go 默认本机绑定、注册/诊断资源控制、MCP batch 预算、一次性 token 脱敏持久化，以及前端诊断—工单—协作闭环、错误重试、角色状态操作、会话失效处理、工作人员客服队列和路由懒加载均已通过本机门禁。最终评审与剩余风险见 [`docs/engineering-review-2026-08-12.md`](docs/engineering-review-2026-08-12.md)。
-- 后续本机加固已补齐 API 安全响应头、MCP actor 并发与 768 KiB 累计响应上限，并通过 React vendor 分包把入口 chunk 从约 803 KiB 降至约 544 KiB；Vite 的大 chunk warning、跨实例共享限流、高并发/运营级客服队列、工单 WebSocket、附件/图片扫描和开发依赖审计仍如实保留为后续风险。
+普通 RAG 可以检索后回答；设备诊断还必须先确认设备、固件、意图和证据适用范围，并在资料不足时停下。这个项目用“已发布能力切片 + evidence packet”约束模型：模型只能在 Go 授权的引用范围内组织说明，Go 会再次复核 citation、revision、chunk、内容哈希、设备适用范围和安全规则。
 
-## 立即运行
+```mermaid
+flowchart LR
+    U["Web 工作台"] --> G["Go 业务控制面"]
+    G --> C["Capability / evidence gate"]
+    C -->|supported| PI["Pi single Agent"]
+    C -->|clarification / boundary| H["Go 结构化追问或人工接管"]
+    PI --> MCP["Go Knowledge MCP\nknowledge.read.v1"]
+    MCP --> G
+    PI --> M["受保护 Provider / 本地 Fixture"]
+    G --> DB["PostgreSQL + pgvector"]
+    G --> O["MinIO"]
+    W["River Worker"] --> PY["Python Docling / BGE-M3"]
+```
 
-面向使用者的完整说明在 [`docs/user-guide.md`](docs/user-guide.md)：
+## 当前可证明的能力
+
+- R10 v4 的承诺域固定为 3 条 `supported` capability；47 条 `coverage_gap` 保持为显式 handoff 边界，不能以宽泛关键词绕过。
+- 同一诊断 session 保存有限的已确认事实和待补字段；补答改变结构化能力决策，而不是把完整对话或思维过程喂回模型。
+- `evidence-packet.v1` 将 capability、source、revision、chunk、hash、knowledge layer 和适用范围绑定到允许的引用；不匹配或证据不足时安全接管。
+- published release 绑定 manifest、冻结 case set、来源/审核/Embedding 快照、runtime、模型/Prompt 标识和工具注册表；启动与发布评测会失败关闭。
+- `portfolio-quality.v1` 用 8 条冻结旅程记录质量、控制面性能、工具数、Token 与估算成本；用户可提交三态结果反馈，管理员只读取脱敏聚合。
+
+这些内容不代表完整 3D 打印机覆盖、真实模型准确率、真实维修成功率、厂商认证或生产 SLA。最新 Fixture 快照及其复现边界见 [R13 质量证据](docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md)。
+
+## 本机运行
 
 ```bash
 cp .env.example .env
-cd services/ai && uv sync --locked
-cd ../..
+cd services/ai && uv sync --locked && cd ../..
+cd services/agent-runtime && npm ci && cd ../..
 make prepare-model
+make install-govulncheck
 make up
 ```
 
-常用命令：
+普通 `make up` 不触发资料发现或模型外发。常用验证命令：
 
 ```bash
-make status    # 查看状态
-make restart   # 重启本机服务
-make down      # 关闭本项目启动的进程
-make check     # 快速代码、测试和前端检查，不调用 DeepSeek
-make deepseek-quality  # 同步固定来源许可并运行真实严格质量评测
+make check
+make portfolio-quality
+make release-scan
+AGENT_PROVIDER=fixture make pi-local-eval
 ```
 
-`make check` 会运行 Go 普通测试与 race、Python pytest/Ruff、前端 strict typecheck/Vitest/build、OpenAPI/迁移/数据集门禁；前端没有额外引入 ESLint/Prettier，避免为小型本机 Portfolio 增加无必要依赖；`govulncheck` 未安装时会明确显示 skipped。浏览器 mock 回归可单独运行 `make web-e2e-mock`。当前本机验证不执行 Docker、Docker Compose 或 OrbStack；容器验证必须先获得明确授权。
+项目声明 Node 26，`govulncheck` 固定为 `v1.7.0` 并安装到被 Git 忽略的 `bin/`。真实质量抽样只能通过显式的 `make portfolio-quality-real` 进入；外发治理、凭据或环境不满足时必须如实报告 `not_run`。
 
-默认网页地址是 <http://127.0.0.1:18100>。登录用户使用诊断工作台；客服、工程师和管理员可以进入 `/work-orders` 浏览最小客服队列并处理工单，管理员还可以进入 `/operations` 查看脱敏质量快照和资料治理状态。
+## 当前开发方向
 
-## 关键边界
+后端的能力、证据、发布和反馈闭环已完成。下一轮优先让前端的“设备选择 → 诊断 → 补答 → 证据/下一步 → 反馈”体验更顺畅，并补少量可复现的浏览器与契约测试；知识扩展和 Team 路由都必须满足独立的触发条件。完整顺序、进入条件和退出条件见 [当前开发计划](docs/development-plan.md)。
 
-- Go 负责鉴权、权限、事务、状态机、审计和正式业务写入；Python 负责文档解析、Embedding 和 Agent 适配，不直接连接业务数据库。
-- Agent 只能调用登记的只读 Knowledge 工具；工单必须由 Go 的确认接口创建。
-- 普通 `make up` 保持外部 Agent 关闭。`make deepseek-quality` 只允许固定、已审核的 12 个 Klipper revision 外发最多 3 个证据片段；RRF、本地用户资料、内部案例和未批准来源始终不进入外部模型请求。
-- PostgreSQL + pgvector 是唯一数据库和向量检索方案；不引入 MySQL、Qdrant、Redis、Docker 或新的公开业务接口。
+## 安全与非目标
 
-## 文档
+项目不执行真实打印机控制、G-code、固件刷写或自动维修。Pi 不访问 Shell、文件系统、SQL、任意 URL、Redis、MinIO 或业务写接口；不保存思维链、完整 Prompt、完整工具正文、API Key 或用户会话 token。原始资料、模型缓存、`.env`、MinIO 数据和完整模型响应不进入 Git。
 
-建议按职责阅读，而不是在多份文档中反复比对状态：
+建议阅读顺序：
 
-- 使用项目：[`docs/user-guide.md`](docs/user-guide.md)
-- 架构和边界：[`docs/architecture.md`](docs/architecture.md)
-- 本轮工程评审与改进计划：[`docs/engineering-review-2026-08-12.md`](docs/engineering-review-2026-08-12.md)、[`实施计划`](docs/superpowers/plans/2026-08-12-devicecopilot-portfolio-improvement.md)
-- 当前阶段、待办与审计事实：[`docs/roadmap.md`](docs/roadmap.md)、[`docs/current-priorities.md`](docs/current-priorities.md)、[`docs/progress-audit.md`](docs/progress-audit.md)
-- R10 覆盖运营与评测：[`docs/r10-v4-coverage-ops.md`](docs/r10-v4-coverage-ops.md)、[`docs/evaluation.md`](docs/evaluation.md)
-- 资料来源与许可证：[`docs/data-sources.md`](docs/data-sources.md)、[`docs/provenance.md`](docs/provenance.md)
-- 运维与完整验证：[`docs/runbook.md`](docs/runbook.md)
-- 历史阶段和验收入口：[`docs/next-phase.md`](docs/next-phase.md)
+1. [当前开发计划](docs/development-plan.md)
+2. [系统架构](docs/architecture.md)
+3. [评测规范](docs/evaluation.md)
+4. [资料来源与许可](docs/data-sources.md)
+5. [本机运行手册](docs/runbook.md)
 
-开发和审阅仍须遵守 [`AGENTS.md`](AGENTS.md)。历史验收文档保留当时事实，不作为当前状态来源。
-
-仓库自有代码使用 Apache-2.0；第三方资料、库、模型和原始文件遵循各自许可证或条款。`.env`、原始资料、MinIO 对象、模型缓存和完整模型响应不提交到仓库。
+仓库自有代码使用 Apache-2.0；第三方资料、模型和库遵循各自许可证或使用条款。

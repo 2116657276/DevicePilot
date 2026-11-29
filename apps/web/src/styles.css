@@ -69,9 +69,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .workspace-card .ant-card-head-title, .operations-card .ant-card-head-title { font-weight: 650; }
 .workspace-card h3.ant-typography, .workspace-card h4.ant-typography { margin: 7px 0 14px; letter-spacing: -.025em; }
 .model-picker-card .ant-select { margin-top: 10px; }
+.device-registration { width: 100%; margin-top: 16px; padding-top: 14px; border-top: 1px solid #edf0f3; }
+.device-registration .ant-space-item { width: 100%; }
+.device-registration .ant-typography { font-size: 12px; line-height: 1.55; }
 .context-card .ant-typography-secondary { margin: 13px 0 16px; font-size: 12px; line-height: 1.7; }
 .registered-device { display: grid; gap: 5px; padding: 12px; border-left: 3px solid #277a6a; background: #f0f8f5; }
 .registered-device .ant-typography-secondary { margin: 0; }
+.capability-catalog { display: grid; gap: 9px; }
+.capability-catalog .ant-alert { margin-top: 2px; }
 .evidence-note { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px !important; background: #172a3c; border-color: #172a3c; color: #f5fbfc; }
 .evidence-note .anticon { margin-top: 3px; color: #80c6b6; }
 .evidence-note > div { display: grid; gap: 4px; }
@@ -87,6 +92,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .blank-result .anticon { margin-bottom: 14px; color: #91a2b4; font-size: 31px; }
 .blank-result h4.ant-typography { margin-bottom: 5px; }
 .diagnostic-result-card { border: 1px solid #e0e6eb; box-shadow: none; }
+.diagnostic-stages { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: #536579; font-size: 13px; }
+.diagnostic-stages li { display: inline-flex; align-items: center; gap: 7px; }
+.diagnostic-stages .stage-marker { width: 7px; height: 7px; border-radius: 50%; background: #4d8b72; }
+.diagnostic-stages li[data-status="attention"] .stage-marker { background: #c58b35; }
 .result-card-heading h3.ant-typography { margin: 6px 0 0; font-size: 24px; letter-spacing: -.035em; }
 .diagnostic-summary { margin: 0 !important; color: #26364a; font-size: 15px; line-height: 1.8; }
 .result-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 26px; }
@@ -151,6 +160,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .metric-strip .ant-statistic-content { font-size: 26px; font-weight: 680; letter-spacing: -.04em; }
 .quality-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid #e8edf1; }
 .quality-status-line .ant-typography { font-size: 12px; }
+.quality-provenance { display: grid; gap: 9px; padding-top: 14px; border-top: 1px solid #e8edf1; color: #526174; font-size: 12px; }
+.quality-provenance summary { cursor: pointer; color: #314459; font-weight: 650; }
+.quality-provenance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.quality-provenance .ant-typography { font-size: 12px; overflow-wrap: anywhere; }
 .coverage-queue-card { overflow: hidden; }
 .coverage-queue-card .ant-card-head-title { font-size: 14px; }
 .coverage-queue-summary { display: grid; grid-template-columns: repeat(3, minmax(90px, .3fr)) minmax(260px, 1fr); gap: 16px; align-items: center; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #e8edf1; }

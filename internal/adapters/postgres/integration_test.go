@@ -368,7 +368,7 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 		ErrorClass:     "",
 		Citations:      []diagnosis.Citation{},
 		ToolSummaries: []diagnosis.ToolSummary{{
-			ToolName: "search_knowledge", Status: "empty", ParameterHash: hashBytes([]byte("r5-parameters")),
+			ToolName: "search_knowledge", Status: "denied", ParameterHash: hashBytes([]byte("r5-parameters")),
 			CitationCount: 0, ResultSummary: "items=0, citations=0",
 		}},
 		WorkOrderDraft: &diagnosis.WorkOrderDraft{DraftID: uuid.New(), DraftHash: "draft-hash", DeviceID: deviceID, Description: "请人工复核", SuggestedPriority: "normal", ConfirmationRequired: true, OneTimeConfirmationToken: "persist-me-not"},
@@ -376,7 +376,11 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	record := application.DiagnosticRecord{
 		Actor: actor, MessageID: messageID, SessionID: sessionID, DeviceID: deviceID, Content: "R5 observability fixture",
 		IdempotencyKey: "r5-observability-key-0001", RequestHash: hashBytes([]byte("r5-request")), Result: result, CreatedAt: now,
-		Agent: application.AgentRunRecord{ID: runID, Provider: "fixed", Model: "r5-fixed", SchemaVersion: "agent.result.v1", InputHash: hashBytes([]byte("r5-request")), Status: "handed_off", HandoffReason: "safety_risk", StartedAt: now, FinishedAt: now, CreatedAt: now},
+		Agent: application.AgentRunRecord{
+			ID: runID, Provider: "fixed", Model: "r5-fixed", SchemaVersion: "agent.result.v2", InputHash: hashBytes([]byte("r5-request")), Status: "handed_off", HandoffReason: "safety_risk",
+			Runtime: "pi", Route: "handoff", ModelCalls: 3, ToolCalls: 0, ToolTurns: 1, DeferredToolCalls: 7, CancellationReason: "runtime_timeout",
+			OrchestrationVersion: "pi-single.v2", SafetyPolicyVersion: "device-safety.v1", StartedAt: now, FinishedAt: now, CreatedAt: now,
+		},
 		Audit: audit.Entry{ID: uuid.New(), ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now},
 	}
 	if _, err := store.RecordDiagnostic(ctx, record); err != nil {
@@ -423,6 +427,33 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	}
 	if agentRuns != 1 || messages != 1 || tools != 1 || citations != 0 {
 		t.Fatalf("observability counts = runs:%d messages:%d tools:%d citations:%d", agentRuns, messages, tools, citations)
+	}
+	var toolCalls, toolTurns, deferredToolCalls int
+	var cancellationReason *string
+	if err := store.Pool.QueryRow(ctx, `SELECT tool_calls, tool_turns, deferred_tool_calls, cancellation_reason FROM agent_runs WHERE id = $1`, runID).Scan(&toolCalls, &toolTurns, &deferredToolCalls, &cancellationReason); err != nil {
+		t.Fatal(err)
+	}
+	if toolCalls != 0 || toolTurns != 1 || deferredToolCalls != 7 || cancellationReason == nil || *cancellationReason != "runtime_timeout" {
+		t.Fatalf("pi execution metadata = calls:%d turns:%d deferred:%d cancellation:%v", toolCalls, toolTurns, deferredToolCalls, cancellationReason)
+	}
+	nonCancelled := record
+	nonCancelled.MessageID = uuid.New()
+	nonCancelled.IdempotencyKey = "r5-observability-key-0002"
+	nonCancelled.RequestHash = hashBytes([]byte("r5-request-2"))
+	nonCancelled.Result.WorkOrderDraft = nil
+	nonCancelled.Agent.ID = uuid.New()
+	nonCancelled.Agent.InputHash = nonCancelled.RequestHash
+	nonCancelled.Agent.CancellationReason = ""
+	nonCancelled.Audit.ID = uuid.New()
+	if _, err := store.RecordDiagnostic(ctx, nonCancelled); err != nil {
+		t.Fatal(err)
+	}
+	var normalCancellationReason *string
+	if err := store.Pool.QueryRow(ctx, `SELECT cancellation_reason FROM agent_runs WHERE id = $1`, nonCancelled.Agent.ID).Scan(&normalCancellationReason); err != nil {
+		t.Fatal(err)
+	}
+	if normalCancellationReason != nil {
+		t.Fatalf("non-cancelled handoff persisted cancellation reason %q", *normalCancellationReason)
 	}
 	if _, err := store.RecordDiagnostic(ctx, record); err != nil {
 		t.Fatalf("idempotent diagnostic replay failed: %v", err)
@@ -717,6 +748,97 @@ func TestPostgresKnowledgeHybridSearchIntegration(t *testing.T) {
 	}
 }
 
+func TestPostgresExternalEgressRequiresCatalogPublicApprovedScope(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not configured")
+	}
+	ctx := context.Background()
+	store, err := New(ctx, databaseURL, 4, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: application.UnavailableKnowledgeRevisionHandler{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	knowledgeStore := store.WithKnowledgeTaskInserter(queue)
+	service, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{Store: knowledgeStore, Objects: memory.NewObjectStore(), Clock: platform.RealClock{}, IDs: platform.RandomIDs{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	actorID := uuid.New()
+	actor := identity.User{ID: actorID, Email: "egress-catalog-" + actorID.String() + "@example.test", DisplayName: "Catalog Egress Admin", Role: identity.RoleAdmin, CreatedAt: now}
+	if _, err := store.Pool.Exec(ctx, `INSERT INTO users (id, email, password_hash, display_name, role, created_at) VALUES ($1, $2, $3, $4, $5, $6)`, actor.ID, actor.Email, "integration", actor.DisplayName, actor.Role, actor.CreatedAt); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "catalog-egress-" + actorID.String()
+	t.Cleanup(func() {
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM river_job WHERE args->>'revision_id' IN (SELECT r.id::text FROM document_revisions r JOIN knowledge_documents d ON d.id = r.document_id JOIN knowledge_sources s ON s.id = d.source_id WHERE s.source_id LIKE $1)`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM document_embeddings WHERE chunk_id IN (SELECT c.id FROM document_chunks c JOIN document_revisions r ON r.id = c.revision_id JOIN knowledge_documents d ON d.id = r.document_id JOIN knowledge_sources s ON s.id = d.source_id WHERE s.source_id LIKE $1)`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM document_chunks WHERE revision_id IN (SELECT r.id FROM document_revisions r JOIN knowledge_documents d ON d.id = r.document_id JOIN knowledge_sources s ON s.id = d.source_id WHERE s.source_id LIKE $1)`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM document_revisions WHERE document_id IN (SELECT d.id FROM knowledge_documents d JOIN knowledge_sources s ON s.id = d.source_id WHERE s.source_id LIKE $1)`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM knowledge_documents WHERE source_id IN (SELECT id FROM knowledge_sources WHERE source_id LIKE $1)`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM knowledge_sources WHERE source_id LIKE $1`, prefix+"%")
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM idempotency_records WHERE actor_id = $1`, actor.ID)
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM audit_logs WHERE actor_id = $1`, actor.ID)
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, actor.ID)
+	})
+
+	var productModelID uuid.UUID
+	if err := store.Pool.QueryRow(ctx, `SELECT id FROM product_models WHERE brand = 'Creality' AND model = 'Ender-3 V2' AND status <> 'retired'`).Scan(&productModelID); err != nil {
+		t.Fatalf("catalog model fixture is missing: %v", err)
+	}
+	register := func(source hybridFixtureSource, chunks []hybridFixtureChunk) application.RegisteredKnowledge {
+		source.SourceID = prefix + "-" + source.SourceID
+		return registerHybridFixture(t, ctx, service, actor, source, chunks)
+	}
+	sourceScoped := register(hybridFixtureSource{SourceID: "source", Title: "Catalog source scope", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality", ApplicableModel: "Ender-3 V2"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence source", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	revisionScoped := register(hybridFixtureSource{SourceID: "revision", Title: "Catalog revision scope", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence revision", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	if _, err := store.Pool.Exec(ctx, `UPDATE document_revisions SET applicable_models = $1 WHERE id = $2`, []byte(`["Ender-3 V2"]`), revisionScoped.Revision.ID); err != nil {
+		t.Fatal(err)
+	}
+	chunkScoped := register(hybridFixtureSource{SourceID: "chunk", Title: "Catalog chunk scope", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence chunk", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1", ApplicableModels: []string{"Ender-3 V2"}}})
+	legacyFlag := register(hybridFixtureSource{SourceID: "legacy", Title: "Legacy external flag", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, AllowExternalProcessing: true, ApplicableBrand: "Creality", ApplicableModel: "Ender-3 V2"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence legacy", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	register(hybridFixtureSource{SourceID: "unbound", Title: "Unbound public", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence unbound", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	register(hybridFixtureSource{SourceID: "mismatch", Title: "Mismatched public", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality", ApplicableModel: "CR-10"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence mismatch", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	register(hybridFixtureSource{SourceID: "pending", Title: "Pending public", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewPending, ApplicableBrand: "Creality", ApplicableModel: "Ender-3 V2"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence pending", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	register(hybridFixtureSource{SourceID: "internal", Title: "Internal scoped", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityInternal, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Creality", ApplicableModel: "Ender-3 V2"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence internal", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+	register(hybridFixtureSource{SourceID: "private", Title: "Private scoped", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPrivate, ReviewStatus: knowledge.ReviewApproved, OwnerID: &actor.ID, ApplicableBrand: "Creality", ApplicableModel: "Ender-3 V2"}, []hybridFixtureChunk{{Title: "Catalog temperature", Section: "Safety", Content: "catalog temperature evidence private", Page: 1, Vector: fixedVector(0, 1), ModelVersion: "catalog-v1"}})
+
+	hits, err := service.Search(ctx, actor, knowledge.SearchQuery{Text: "catalog temperature evidence", Brand: "Creality", Model: "Ender-3 V2", ProductModelID: productModelID, ExternalEgressOnly: true, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool, len(hits))
+	for _, hit := range hits {
+		seen[hit.SourceID] = true
+	}
+	for _, sourceID := range []string{sourceScoped.Source.SourceID, revisionScoped.Source.SourceID, chunkScoped.Source.SourceID, legacyFlag.Source.SourceID} {
+		if !seen[sourceID] {
+			t.Errorf("approved public catalog egress source %q was filtered: %#v", sourceID, hits)
+		}
+	}
+	for _, sourceID := range []string{prefix + "-unbound", prefix + "-mismatch", prefix + "-pending", prefix + "-internal", prefix + "-private"} {
+		if seen[sourceID] {
+			t.Errorf("unsafe catalog egress source %q was returned: %#v", sourceID, hits)
+		}
+	}
+	if len(hits) != 4 {
+		t.Fatalf("catalog external egress hits = %#v, want four governed sources", hits)
+	}
+	withoutCatalog := knowledge.SearchQuery{Text: "catalog temperature evidence", Brand: "Creality", Model: "Ender-3 V2", ExternalEgressOnly: true, Limit: 20}
+	flagOnlyHits, err := service.Search(ctx, actor, withoutCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flagOnlyHits) != 1 || flagOnlyHits[0].SourceID != legacyFlag.Source.SourceID {
+		t.Fatalf("unresolved catalog query widened external egress: %#v", flagOnlyHits)
+	}
+}
+
 func registerHybridFixture(t *testing.T, ctx context.Context, service *application.KnowledgeService, actor identity.User, source hybridFixtureSource, fixtureChunks []hybridFixtureChunk) application.RegisteredKnowledge {
 	t.Helper()
 	if len(fixtureChunks) == 0 {
@@ -732,10 +854,14 @@ func registerHybridFixture(t *testing.T, ctx context.Context, service *applicati
 	if strings.TrimSpace(source.ApplicableFirmwareFamily) != "" {
 		firmwareFamilies = []string{source.ApplicableFirmwareFamily}
 	}
+	applicableModels := []string(nil)
+	if strings.TrimSpace(source.ApplicableModel) != "" {
+		applicableModels = []string{source.ApplicableModel}
+	}
 	command := application.RegisterKnowledgeSourceCommand{
 		Actor: actor, SourceID: source.SourceID, Title: source.Title, Publisher: "Integration fixture", CanonicalURL: "https://example.test/" + source.SourceID,
 		RetrievedAt: now, Revision: source.Revision, License: "integration-test", AllowedUse: "test indexing", DeclaredSHA256: hashBytes(content),
-		ApplicableBrands: []string{source.ApplicableBrand}, ApplicableModels: []string{source.ApplicableModel}, ApplicableFirmwareFamilies: firmwareFamilies, DocumentType: source.DocumentType, Language: source.Language,
+		ApplicableBrands: []string{source.ApplicableBrand}, ApplicableModels: applicableModels, ApplicableFirmwareFamilies: firmwareFamilies, DocumentType: source.DocumentType, Language: source.Language,
 		AllowExternalProcessing: source.AllowExternalProcessing, Visibility: source.Visibility, OwnerID: source.OwnerID, ReviewStatus: source.ReviewStatus, ContentType: "text/plain", Content: content,
 	}
 	if source.ReviewStatus == knowledge.ReviewApproved {

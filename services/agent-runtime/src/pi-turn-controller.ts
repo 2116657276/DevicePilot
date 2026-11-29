@@ -1,0 +1,264 @@
+import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+
+import { ControlledHandoffError } from "./contracts.js";
+import {
+  MAX_REAL_MCP_CALLS,
+  MAX_TOOL_TURNS,
+  type RunBudget,
+} from "./run-budget.js";
+
+export const TOOL_CALL_DEFERRED = "tool_call_deferred";
+const MAX_RECORDED_DEFERRED_TOOL_CALLS = MAX_TOOL_TURNS * MAX_REAL_MCP_CALLS;
+const FINAL_SYNTHESIS_PROMPT = [
+  "现在进行唯一的最终合成。只能使用对话中已有的知识工具结果，不得请求或假设新证据。",
+  "仅返回初始任务要求的 JSON object；citationIndexes 只能引用已有证据索引。",
+  "证据不足、冲突、型号不清或风险不可控时设置 shouldEscalate=true。",
+].join("\n");
+
+export function shouldStartFinalSynthesis(budget: RunBudget): boolean {
+  return budget.toolTurns >= MAX_TOOL_TURNS
+    || budget.toolCalls >= MAX_REAL_MCP_CALLS
+    || (budget.canStartFinalSynthesis() && budget.toolRequestTimeoutMs() < 1);
+}
+
+type PiAgent = AgentSession["agent"];
+
+export interface PiTurnSession {
+  agent: {
+    beforeToolCall?: NonNullable<PiAgent["beforeToolCall"]>;
+    shouldStopAfterTurn?: NonNullable<PiAgent["shouldStopAfterTurn"]>;
+    streamFunction: PiAgent["streamFunction"];
+    continue(): Promise<void>;
+  };
+  setActiveToolsByName(toolNames: string[]): void;
+  readonly messages: AgentSession["messages"];
+  prompt(text: string, options?: { expandPromptTemplates?: boolean; source?: "rpc" }): Promise<void>;
+}
+
+interface PiTurnControllerOptions {
+  session: PiTurnSession;
+  budget: RunBudget;
+  signal?: AbortSignal;
+  timeoutSignal?: (timeoutMs: number) => AbortSignal;
+  onStats?(stats: { toolTurns: number; deferredToolCalls: number; modelCalls: number }): void;
+}
+
+type PiTurnPhase = "tool" | "final";
+
+/** Keeps Pi's public agent loop bounded to one real knowledge call per assistant turn. */
+export class PiTurnController {
+  readonly #session: PiTurnSession;
+  readonly #budget: RunBudget;
+  readonly #signal: AbortSignal | undefined;
+  readonly #timeoutSignal: (timeoutMs: number) => AbortSignal;
+  readonly #onStats: PiTurnControllerOptions["onStats"];
+  readonly #seenToolTurns = new WeakSet<object>();
+  #deferredToolCalls = 0;
+  #modelCalls = 0;
+  #terminalReason = "";
+  #installed = false;
+  #phase: PiTurnPhase = "tool";
+  #toolProviderRequestId = 0;
+  #toolPhaseTimedOut = false;
+  #finalWindowLatched = false;
+  #finalPhaseTimedOut = false;
+
+  constructor(options: PiTurnControllerOptions) {
+    this.#session = options.session;
+    this.#budget = options.budget;
+    this.#signal = options.signal;
+    this.#timeoutSignal = options.timeoutSignal ?? ((timeoutMs) => AbortSignal.timeout(timeoutMs));
+    this.#onStats = options.onStats;
+  }
+
+  get stats() {
+    return {
+      toolTurns: this.#budget.toolTurns,
+      deferredToolCalls: this.#deferredToolCalls,
+      modelCalls: this.#modelCalls,
+    };
+  }
+
+  install(): void {
+    if (this.#installed) return;
+    this.#installed = true;
+
+    const previousBeforeToolCall = this.#session.agent.beforeToolCall;
+    this.#session.agent.beforeToolCall = async (context, signal) => {
+      if (this.#seenToolTurns.has(context.assistantMessage)) {
+        this.#deferredToolCalls = Math.min(MAX_RECORDED_DEFERRED_TOOL_CALLS, this.#deferredToolCalls + 1);
+        this.#publishStats();
+        return { block: true, reason: TOOL_CALL_DEFERRED };
+      }
+
+      if (!this.#budget.reserveToolTurn()) {
+        this.#terminalReason = "runtime_timeout";
+        return { block: true, reason: "runtime_timeout", terminate: true };
+      }
+      this.#seenToolTurns.add(context.assistantMessage);
+      this.#publishStats();
+      return previousBeforeToolCall?.(context, signal);
+    };
+
+    const previousShouldStop = this.#session.agent.shouldStopAfterTurn;
+    this.#session.agent.shouldStopAfterTurn = async (context, signal) => {
+      const hasToolCalls = context.message.content.some((part) => part.type === "toolCall");
+      if (hasToolCalls && !this.#seenToolTurns.has(context.message)) {
+        if (this.#budget.reserveToolTurn()) {
+          this.#seenToolTurns.add(context.message);
+          this.#publishStats();
+        } else {
+          this.#terminalReason = "runtime_timeout";
+        }
+      }
+      const previous = await previousShouldStop?.(context, signal);
+      return this.#terminalReason !== "" || previous === true || hasToolCalls || context.toolResults.length > 0;
+    };
+
+    const previousStreamFunction = this.#session.agent.streamFunction;
+    this.#session.agent.streamFunction = (model, context, options) => {
+      const remainingMs = this.#phase === "tool"
+        ? this.#budget.toolRequestTimeoutMs()
+        : this.#budget.modelRequestTimeoutMs();
+      if (this.#phase === "tool" && remainingMs < 1) {
+        this.#toolPhaseTimedOut = true;
+        this.#terminalReason = "runtime_timeout";
+        return runtimeTimeoutStream(model);
+      }
+      const timeoutMs = Math.max(1, Math.floor(remainingMs));
+      const phaseSignal = this.#timeoutSignal(timeoutMs);
+      if (this.#phase === "tool") {
+        const requestId = ++this.#toolProviderRequestId;
+        this.#toolPhaseTimedOut = false;
+        const markToolPhaseTimeout = () => {
+          if (requestId !== this.#toolProviderRequestId) return;
+          this.#toolPhaseTimedOut = true;
+          this.#latchFinalWindowOrTimeout();
+        };
+        if (phaseSignal.aborted) markToolPhaseTimeout();
+        else phaseSignal.addEventListener("abort", markToolPhaseTimeout, { once: true });
+      } else {
+        const markFinalPhaseTimeout = () => { this.#finalPhaseTimedOut = true; };
+        if (phaseSignal.aborted) markFinalPhaseTimeout();
+        else phaseSignal.addEventListener("abort", markFinalPhaseTimeout, { once: true });
+      }
+      const additionalSignals = [this.#signal, options?.signal]
+        .filter((signal): signal is AbortSignal => signal !== undefined);
+      const signal = additionalSignals.length === 0 ? phaseSignal : AbortSignal.any([phaseSignal, ...additionalSignals]);
+      return previousStreamFunction(model, context, {
+        ...options,
+        signal,
+        timeoutMs,
+        maxRetries: 0,
+        maxRetryDelayMs: 0,
+      });
+    };
+  }
+
+  async prompt(text: string): Promise<void> {
+    this.#phase = "tool";
+    this.#assertToolPhaseRunnable();
+    this.#modelCalls += 1;
+    this.#publishStats();
+    await this.#session.prompt(text, { expandPromptTemplates: false, source: "rpc" });
+    this.#publishStats();
+    this.#assertRunnable();
+  }
+
+  async run(initialPrompt: string, shouldSynthesize: () => boolean): Promise<void> {
+    await this.prompt(initialPrompt);
+    let last = this.#lastAssistantMessage();
+    while (last?.content.some((part) => part.type === "toolCall")) {
+      if (shouldSynthesize() || this.#budget.toolTurns >= MAX_TOOL_TURNS) break;
+      await this.continueToolTurn();
+      last = this.#lastAssistantMessage();
+    }
+    if (!last) return;
+    if (last.stopReason === "error" || last.stopReason === "aborted") {
+      if (this.#toolPhaseTimedOut && this.#finalWindowLatched) await this.finalSynthesis();
+      return;
+    }
+    await this.finalSynthesis();
+  }
+
+  async continueToolTurn(): Promise<void> {
+    this.#phase = "tool";
+    this.#assertToolPhaseRunnable();
+    this.#modelCalls += 1;
+    this.#publishStats();
+    await this.#session.agent.continue();
+    this.#publishStats();
+    this.#assertRunnable();
+  }
+
+  async finalSynthesis(): Promise<void> {
+    this.#assertRunnable();
+    if (!this.#finalWindowLatched && !this.#budget.canStartFinalSynthesis()) {
+      throw new ControlledHandoffError("runtime_timeout");
+    }
+    this.#toolProviderRequestId += 1;
+    this.#toolPhaseTimedOut = false;
+    this.#finalWindowLatched = false;
+    this.#finalPhaseTimedOut = false;
+    this.#phase = "final";
+    this.#session.setActiveToolsByName([]);
+    this.#modelCalls += 1;
+    this.#publishStats();
+    await this.#session.prompt(FINAL_SYNTHESIS_PROMPT, { expandPromptTemplates: false, source: "rpc" });
+    this.#publishStats();
+    if (this.#finalPhaseTimedOut) throw new ControlledHandoffError("runtime_timeout");
+    this.#assertRunnable();
+  }
+
+  #assertRunnable(): void {
+    if (this.#signal?.aborted) throw new ControlledHandoffError("runtime_timeout");
+    if (this.#terminalReason) throw new ControlledHandoffError(this.#terminalReason);
+    if (this.#budget.modelRequestTimeoutMs() < 1) throw new ControlledHandoffError("runtime_timeout");
+  }
+
+  #assertToolPhaseRunnable(): void {
+    this.#assertRunnable();
+    if (this.#budget.toolRequestTimeoutMs() < 1) throw new ControlledHandoffError("runtime_timeout");
+  }
+
+  #latchFinalWindowOrTimeout(): void {
+    if (this.#signal?.aborted || this.#budget.modelRequestTimeoutMs() < 1) {
+      this.#terminalReason = "runtime_timeout";
+      return;
+    }
+    this.#finalWindowLatched = true;
+  }
+
+  #lastAssistantMessage(): AssistantMessage | undefined {
+    return this.#session.messages.filter((message): message is AssistantMessage => message.role === "assistant").at(-1);
+  }
+
+  #publishStats(): void {
+    this.#onStats?.(this.stats);
+  }
+}
+
+function runtimeTimeoutStream(model: Parameters<PiAgent["streamFunction"]>[0]) {
+  const stream = createAssistantMessageEventStream();
+  const error: AssistantMessage = {
+    role: "assistant",
+    content: [],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "aborted",
+    errorMessage: "runtime_timeout",
+    timestamp: Date.now(),
+  };
+  queueMicrotask(() => stream.push({ type: "error", reason: "aborted", error }));
+  return stream;
+}

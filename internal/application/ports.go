@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
@@ -44,25 +45,75 @@ type DraftCandidate struct {
 	SuggestedPriority workorder.Priority
 }
 
+// ConversationContext is a bounded, server-owned continuation state. It
+// contains only confirmed facts and outstanding structured questions; raw
+// history and model reasoning traces never cross the Agent boundary.
+type ConversationContext struct {
+	Turn                    int
+	ConfirmedFacts          []string
+	ConfirmedIntent         string
+	ConfirmedFirmwareFamily string
+	CapabilityID            string
+	CapabilityStatus        capability.Status
+	OutstandingQuestions    []string
+}
+
+type EvidenceSelector struct {
+	SourceID    string
+	Revision    string
+	ChunkID     string
+	ChunkSHA256 string
+}
+
+type EvidencePolicy struct {
+	CapabilityID          string
+	ManifestID            string
+	Brand                 string
+	Model                 string
+	FirmwareFamily        string
+	KnowledgeLayer        string
+	RequiredCitationCount int
+	Selectors             []EvidenceSelector
+}
+
 type AgentRunRequest struct {
 	RunID        uuid.UUID
 	Actor        identity.User
 	Session      diagnosis.Session
 	Device       device.Device
 	Question     string
+	Context      ConversationContext
+	Evidence     *EvidencePolicy
 	Deadline     time.Time
 	SessionToken string
 }
 
 type AgentResult struct {
-	Result   diagnosis.Result
-	Draft    *DraftCandidate
-	Provider string
-	Model    string
+	Result               diagnosis.Result
+	Draft                *DraftCandidate
+	Provider             string
+	Model                string
+	SchemaVersion        string
+	Runtime              string
+	Route                string
+	ModelCalls           int
+	ToolCalls            int
+	ToolTurns            int
+	DeferredToolCalls    int
+	CancellationReason   string
+	InputTokens          int
+	OutputTokens         int
+	EstimatedCostUSD     float64
+	OrchestrationVersion string
+	SafetyPolicyVersion  string
 }
 
 type AgentRunner interface {
 	Run(ctx context.Context, request AgentRunRequest) (AgentResult, error)
+}
+
+type AgentRuntimeReporter interface {
+	RuntimeMetadata() (runtime, schemaVersion, orchestrationVersion string)
 }
 
 type DiagnosticRecord struct {
@@ -90,7 +141,26 @@ type DiagnosticMessageRecord struct {
 	ActorID   uuid.UUID
 	Content   string
 	Result    diagnosis.Result
+	Outcome   *diagnosis.OutcomeFeedback
 	CreatedAt time.Time
+}
+
+type DiagnosticOutcomeBucket struct {
+	ManifestID       string
+	CapabilityID     string
+	CapabilityStatus string
+	EvidenceStatus   string
+	Outcome          diagnosis.Outcome
+	Count            int
+}
+
+type DiagnosticOutcomeSummary struct {
+	TotalCount              int
+	ResolvedCount           int
+	StillInvestigatingCount int
+	NeedsHandoffCount       int
+	Observational           bool
+	Buckets                 []DiagnosticOutcomeBucket
 }
 
 type DiagnosticSessionHistory struct {
@@ -120,17 +190,29 @@ type WorkOrderEventPage struct {
 // excludes prompts, provider responses, tokens, attachments, and model
 // reasoning traces.
 type AgentRunRecord struct {
-	ID            uuid.UUID
-	Provider      string
-	Model         string
-	SchemaVersion string
-	InputHash     string
-	Status        string
-	HandoffReason string
-	ErrorClass    string
-	StartedAt     time.Time
-	FinishedAt    time.Time
-	CreatedAt     time.Time
+	ID                   uuid.UUID
+	Provider             string
+	Model                string
+	SchemaVersion        string
+	InputHash            string
+	Status               string
+	HandoffReason        string
+	ErrorClass           string
+	Runtime              string
+	Route                string
+	ModelCalls           int
+	ToolCalls            int
+	ToolTurns            int
+	DeferredToolCalls    int
+	CancellationReason   string
+	InputTokens          int
+	OutputTokens         int
+	EstimatedCostUSD     float64
+	OrchestrationVersion string
+	SafetyPolicyVersion  string
+	StartedAt            time.Time
+	FinishedAt           time.Time
+	CreatedAt            time.Time
 }
 
 type ConfirmDraftCommand struct {
@@ -200,6 +282,8 @@ type Store interface {
 	GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error)
 	GetDiagnosticSessionHistory(ctx context.Context, actor identity.User, id uuid.UUID, after, limit int64) (DiagnosticSessionHistory, error)
 	RecordDiagnostic(ctx context.Context, record DiagnosticRecord) (diagnosis.Result, error)
+	UpsertDiagnosticOutcome(ctx context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome, auditEntry audit.Entry) (diagnosis.OutcomeFeedback, error)
+	GetDiagnosticOutcomeSummary(ctx context.Context, actor identity.User) (DiagnosticOutcomeSummary, error)
 	ValidateCitations(ctx context.Context, actor identity.User, deviceID uuid.UUID, citations []diagnosis.Citation) error
 
 	ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error)

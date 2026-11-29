@@ -17,6 +17,10 @@ import (
 // Visibility determines who may use a registered source in retrieval.
 type Visibility string
 
+// ExternalEgressPolicyVersion identifies the retrieval-time governance rule
+// applied before evidence can enter an external model request.
+const ExternalEgressPolicyVersion = "knowledge-egress.v1"
+
 const (
 	VisibilityPublic   Visibility = "public"
 	VisibilityInternal Visibility = "internal"
@@ -203,8 +207,9 @@ type SearchQuery struct {
 	// the activation state at that time; it is not exposed publicly.
 	RevisionUpdatedBefore *time.Time
 	// ExternalEgressOnly is an internal safety fence. When set, retrieval may
-	// return only active, approved material whose source explicitly permits
-	// external model processing.
+	// return only active, approved material permitted by the explicit source
+	// flag or the narrow catalog/public/model-scope exception identified by
+	// ExternalEgressPolicyVersion.
 	ExternalEgressOnly bool
 	// ExternalFirmwareAssertion is set only by the explicitly enabled internal
 	// egress path when the quality fixture supplies a verified firmware scope.
@@ -215,20 +220,26 @@ type SearchQuery struct {
 }
 
 type SearchHit struct {
-	ChunkID                    uuid.UUID
-	ChunkIndex                 int
-	DocumentID                 uuid.UUID
-	RevisionID                 uuid.UUID
-	SourceID                   string
-	Title                      string
-	Section                    string
-	Page                       int
-	Excerpt                    string
-	ContentHash                string
-	SourceURL                  string
-	SourceRevision             string
-	License                    string
-	AllowExternalProcessing    bool
+	ChunkID                 uuid.UUID
+	ChunkIndex              int
+	DocumentID              uuid.UUID
+	RevisionID              uuid.UUID
+	SourceID                string
+	Title                   string
+	Section                 string
+	Page                    int
+	Excerpt                 string
+	ContentHash             string
+	SourceURL               string
+	SourceRevision          string
+	License                 string
+	AllowExternalProcessing bool
+	// ExternalEgressApproved records that the current read path has passed the
+	// effective external-egress policy. It is distinct from
+	// AllowExternalProcessing, which preserves the source manifest's explicit
+	// flag for audit and governance. The field is populated by the application
+	// layer only for an external-egress request.
+	ExternalEgressApproved     bool
 	Visibility                 Visibility
 	DocumentType               string
 	Language                   string

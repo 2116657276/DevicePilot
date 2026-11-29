@@ -2,7 +2,13 @@
 
 ## 当前实现状态
 
-当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟和登录结果指标；Agent、工具、检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
+当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟和登录结果指标；本轮还接入经 Go 校验后的诊断结果计数。Agent、工具、检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
+
+## 2026-08-21 R12 质量与结果信号
+
+R12/R13 的质量记分卡不是 Prometheus 指标。`portfolio-quality.v1` 报告离线记录冻结旅程的能力决策准确率、多轮完成率、边界 handoff 准确率、citation binding、边界 Agent 调用数、P50/P95、工具调用、Token 和估算成本；它还绑定 published release、manifest、来源/审核/Embedding、工具注册表、迁移和报告 hash。管理员 API 只读取这些脱敏聚合字段。报告不包含问题、Prompt、完整回答、用户标识、引用正文或本地路径，Fixture/真实抽样也不转换为生产 SLA。
+
+用户结果反馈写入 `diagnostic_outcomes` 表，由 Go 绑定 `diagnostic_message_id`、`result_hash`、manifest/能力/能力状态/证据状态和三态结果。`GET /v1/quality/diagnostic-outcomes` 只返回聚合计数与 `observational` 标记，不返回 actor、时间、消息、问题、回答或引用正文。样本量小于 10 时只能作观察数据；反馈不增加 Prometheus 标签，也不自动写回知识库、评测集或能力发布包。
 
 ## 结构化日志
 
@@ -12,9 +18,9 @@ Go 使用 `log/slog` 输出结构化日志，Python 使用等价的 JSON 字段�
 
 ## 指标
 
-R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标仅覆盖 HTTP 请求、请求延迟和登录结果。Agent、工具、检索、River、解析/Embedding、引用校验、幂等冲突和实时连接指标是后续业务接入时的目标，不应从名称出现在规格中推断为已经导出。目标指标集合如下：
+R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标覆盖 HTTP 请求、请求延迟、登录结果和经 Go 校验的诊断结果。Agent、工具、检索、River、解析/Embedding、引用校验、幂等冲突和实时连接指标是后续业务接入时的目标，不应从名称出现在规格中推断为已经导出。目标指标集合如下：
 
-- 当前已导出：HTTP 请求量、状态码和延迟分位数；登录成功、失败和限流结果；
+- 当前已导出：HTTP 请求量、状态码和延迟分位数；登录成功、失败和限流结果；诊断执行结果的能力状态、证据状态和是否转人工的有限枚举计数；
 - 后续目标：SSE/WebSocket 连接数、重连数和补偿事件数；
 - 后续目标：Agent run 数量、成功率、平均耗时、最大步数命中和人工接管率；
 - 后续目标：工具调用成功率、超时率、参数拒绝数和每工具延迟；
@@ -23,17 +29,18 @@ R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标仅覆�
 - 后续目标：文档解析/OCR/Embedding 成功率、低质量文档数和索引对账差异；
 - 后续目标：工单各状态数量、非法状态转移和幂等冲突数。
 
-指标标签不能包含用户原文、序列号、URL 查询参数或高基数 token。Prometheus 客户端已在 R5.4 接入，OpenTelemetry 仍待后续阶段；观测接口不应成为业务依赖，指标不可用时不影响业务事务和人工接管。
+指标标签不能包含用户原文、序列号、URL 查询参数或高基数 token。诊断结果计数只在 Application 返回已经验证的结果后递增，不能把 Pi 候选输出、原始 handoff 原因或引用正文写进标签。Prometheus 客户端已在 R5.4 接入，OpenTelemetry 仍待后续阶段；观测接口不应成为业务依赖，指标不可用时不影响业务事务和人工接管。
 
 ## 指标名称和标签白名单
 
-实现时使用稳定 snake_case 名称，标签只允许以下低基数字段。当前可查询的指标为前三项，其余名称是后续接入规格：
+实现时使用稳定 snake_case 名称，标签只允许以下低基数字段。当前可查询的指标为前四项，其余名称是后续接入规格：
 
 | 指标 | 允许标签 |
 | --- | --- |
 | `http_requests_total` | `route`、`method`、`status` |
 | `http_request_duration_seconds` | `route`、`method` |
 | `login_attempts_total` | `outcome` |
+| `diagnostic_outcomes_total` | `capability_status`、`evidence_status`、`escalated` |
 | `agent_runs_total` | `provider`、`outcome` |
 | `agent_handoffs_total` | `reason` |
 | `tool_executions_total` | `tool`、`outcome` |
@@ -46,7 +53,7 @@ R5 只接入一个成熟 Prometheus 客户端，当前可查询的指标仅覆�
 | `citation_validation_failures_total` | `reason` |
 | `workorder_idempotency_conflicts_total` | `action` |
 
-禁止把 user ID、设备序列号、source URL、query、token、agent run ID 或原始错误内容作为指标标签。
+`diagnostic_outcomes_total` 名称是历史兼容的“Go 已验证诊断执行结果”计数，不是 `diagnostic_outcomes` 用户反馈表的指标。用户反馈只通过管理员数据库聚合接口读取，绝不以 capability、user 或 message 作为 Prometheus 标签。禁止把 user ID、设备 ID、会话 ID、设备序列号、source URL、query、token、agent run ID、citation、模型输出、原始 handoff 原因或原始错误内容作为指标标签。
 
 ## Trace 和 Span 命名
 

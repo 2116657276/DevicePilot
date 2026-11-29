@@ -36,7 +36,7 @@ func TestR7LiveFixtureAgentAdapter(t *testing.T) {
 	if err != nil {
 		t.Fatal("R7_AGENT_ACTOR_ID must be a UUID")
 	}
-	runner, err := NewHTTPRunner(HTTPRunnerOptions{BaseURL: baseURL, SharedSecret: secret, Timeout: 35 * time.Second})
+	runner, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: baseURL, SharedSecret: secret, Timeout: 35 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

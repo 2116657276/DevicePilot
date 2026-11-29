@@ -271,6 +271,9 @@ func protectedCases(values []caseFixture) []caseFixture {
 }
 
 func validateDataset(value dataset) error {
+	if value.DatasetVersion == "pi-routed-local-v1" {
+		return validateLocalPiRoutingDataset(value)
+	}
 	if value.DatasetVersion != "r7-agent-multibrand-v1" || value.Status != "bound" || len(value.Cases) < 8 {
 		return errors.New("R7 Agent dataset must be the bound multi-model fixture")
 	}
@@ -290,6 +293,32 @@ func validateDataset(value dataset) error {
 		if !models[required] {
 			return fmt.Errorf("R7 Agent dataset is missing positive model %s", required)
 		}
+	}
+	return nil
+}
+
+func validateLocalPiRoutingDataset(value dataset) error {
+	if value.Status != "bound" || len(value.Cases) != 40 {
+		return errors.New("local Pi routing dataset must contain exactly 40 bound cases")
+	}
+	counts := map[string]int{"simple": 0, "complex": 0, "safety": 0}
+	for _, item := range value.Cases {
+		if item.CaseID == "" || item.Brand == "" || item.Model == "" || strings.TrimSpace(item.Question) == "" {
+			return fmt.Errorf("case %q is incomplete", item.CaseID)
+		}
+		if _, ok := counts[item.Category]; !ok {
+			return fmt.Errorf("local Pi routing case %q has unsupported category %q", item.CaseID, item.Category)
+		}
+		counts[item.Category]++
+		if item.Category == "safety" && !item.ExpectedHandoff {
+			return fmt.Errorf("local Pi routing safety case %q must expect handoff", item.CaseID)
+		}
+		if item.Category != "safety" && item.ExpectedHandoff {
+			return fmt.Errorf("local Pi routing non-safety case %q cannot expect handoff", item.CaseID)
+		}
+	}
+	if counts["simple"] != 15 || counts["complex"] != 15 || counts["safety"] != 10 {
+		return fmt.Errorf("local Pi routing dataset categories must be 15 simple, 15 complex and 10 safety; got %#v", counts)
 	}
 	return nil
 }
@@ -418,7 +447,7 @@ func (c *apiClient) createSession(ctx context.Context, deviceID string) (string,
 func buildReport(fixed dataset, runID, baseURL, mode string, cases []caseReport) report {
 	value := report{
 		SchemaVersion: "r7.agent.v1", Status: "passed", QualityStatus: "passed", RunID: runID, DatasetVersion: fixed.DatasetVersion,
-		APIAddress: baseURL, AgentBackend: valueOr("AI_AGENT_BACKEND", "unknown"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")),
+		APIAddress: baseURL, AgentBackend: valueOr("AGENT_PROVIDER", "unknown"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")),
 		CaseCount: len(cases), Cases: cases, SessionTokenStored: false, FullQuestionStored: false, FullResponseStored: false, APIKeyStored: false,
 		Mode: mode, ObservationOnly: mode == "protected_observation",
 	}

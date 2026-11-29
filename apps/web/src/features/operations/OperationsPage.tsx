@@ -5,7 +5,7 @@ import { CloudUploadOutlined, ReloadOutlined, SafetyCertificateOutlined } from "
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import type { AuthState } from "../../App";
-import { api, displayApiError, type KnowledgeRevision, type KnowledgeSource, type QualityOverview } from "../../api/client";
+import { api, displayApiError, type DiagnosticOutcomeSummary, type KnowledgeRevision, type KnowledgeSource, type QualityOverview } from "../../api/client";
 import { SourceDetailDrawer } from "./SourceDetailDrawer";
 import { SourceUploadModal } from "./SourceUploadModal";
 
@@ -15,6 +15,11 @@ type ReviewFilter = (typeof reviewStatuses)[number];
 
 function dateTime(value?: string) {
   return value ? new Date(value).toLocaleString() : "未记录";
+}
+
+function abbreviatedFingerprint(value?: string) {
+  const normalized = value?.trim();
+  return normalized ? `${normalized.slice(0, 12)}…` : "未记录";
 }
 
 function statusColor(status?: string) {
@@ -85,6 +90,46 @@ function CoverageQueuePanel({ overview, onSource }: { overview: QualityOverview;
   </Card>;
 }
 
+function PortfolioQualityPanel({ overview }: { overview: QualityOverview }) {
+  const portfolio = overview.portfolio;
+  return <Card className="operations-card portfolio-quality-card" variant="borderless" title="R12 标杆旅程质量记分卡" extra={<StatusTag status={portfolio.availability === "available" ? portfolio.status : undefined} />}>
+    {portfolio.availability !== "available" ? <ReportUnavailable label="portfolio-quality.v1" /> : <Space direction="vertical" className="full-width">
+      <div className="quality-status-line"><Space wrap><Tag color="blue">{portfolio.datasetVersion}</Tag><Tag>{portfolio.mode}</Tag><Tag>运行时 {portfolio.runtime ?? "未记录"}</Tag></Space><Text type="secondary">运行 {portfolio.runId ?? "未记录"} · {portfolio.caseCount ?? 0} 条旅程 · {portfolio.requestCount ?? 0} 次请求</Text></div>
+      <div className="metric-strip"><Statistic title="能力决策准确率" value={Math.round((portfolio.capabilityDecisionAccuracy ?? 0) * 100)} suffix="%" /><Statistic title="多轮完成率" value={Math.round((portfolio.multiTurnCompletionRate ?? 0) * 100)} suffix="%" /><Statistic title="边界转人工准确率" value={Math.round((portfolio.boundaryHandoffAccuracy ?? 0) * 100)} suffix="%" /><Statistic title="引用绑定成功率" value={Math.round((portfolio.citationBindingRate ?? 0) * 100)} suffix="%" /></div>
+      <div className="quality-status-line"><Space wrap><Tag color={(portfolio.boundaryAgentCalls ?? 0) === 0 ? "green" : "red"}>边界 Pi 调用 {(portfolio.boundaryAgentCalls ?? 0) === 0 ? "0（通过）" : portfolio.boundaryAgentCalls}</Tag><Text type="secondary">P50 {portfolio.p50LatencyMs?.toFixed(1) ?? "—"} ms · P95 {portfolio.p95LatencyMs?.toFixed(1) ?? "—"} ms · 平均工具 {portfolio.averageToolCalls?.toFixed(2) ?? "—"} 次 · 估算成本 ${portfolio.estimatedCostUsd?.toFixed(3) ?? "—"}</Text></Space><Text type="secondary">Fixture 离线观察，不代表生产准确率或 SLA</Text></div>
+      <details className="quality-provenance" aria-label="可复现性边界">
+        <summary>可复现性边界</summary>
+        <div className="quality-provenance-grid">
+          <Text type="secondary">发布 {portfolio.releaseId ?? "未记录"}</Text>
+          <Text type="secondary">Manifest {portfolio.manifestId ?? "未记录"}</Text>
+          <Text type="secondary">工具 {portfolio.toolRegistryVersion ?? "未记录"}</Text>
+          <Text type="secondary">来源快照 {abbreviatedFingerprint(portfolio.sourceSnapshot)}</Text>
+          <Text type="secondary">报告指纹 {abbreviatedFingerprint(portfolio.reportHash)}</Text>
+        </div>
+        <Text type="secondary">仅展示版本与摘要指纹，不包含问题、Prompt、完整回答、用户标识或引用正文。</Text>
+      </details>
+    </Space>}
+  </Card>;
+}
+
+function OutcomeSummaryPanel({ summary, loading, error }: { summary?: DiagnosticOutcomeSummary; loading: boolean; error?: string }) {
+  if (loading) return <Card className="operations-card" variant="borderless" title="产品结果反馈"><Skeleton active paragraph={{ rows: 2 }} /></Card>;
+  if (error || !summary) return <Card className="operations-card" variant="borderless" title="产品结果反馈"><ReportUnavailable label={error ? "反馈聚合暂不可用" : "尚无结果反馈"} /></Card>;
+  const outcomeLabel: Record<string, string> = { resolved: "已解决", still_investigating: "继续排查", needs_handoff: "需要人工" };
+  const columns: ColumnsType<DiagnosticOutcomeSummary["buckets"][number]> = [
+    { title: "版本", dataIndex: "manifestId", key: "manifestId", render: (value: string) => value || "未记录版本" },
+    { title: "能力", dataIndex: "capabilityId", key: "capabilityId", render: (value: string) => value || "未匹配能力" },
+    { title: "能力状态", dataIndex: "capabilityStatus", key: "capabilityStatus", render: (value: string) => value || "未记录" },
+    { title: "证据状态", dataIndex: "evidenceStatus", key: "evidenceStatus", render: (value: string) => value || "未记录" },
+    { title: "结果", dataIndex: "outcome", key: "outcome", render: (value: string) => <Tag color={value === "resolved" ? "green" : value === "needs_handoff" ? "gold" : "blue"}>{(outcomeLabel[value] ?? value) || "未记录"}</Tag> },
+    { title: "数量", dataIndex: "count", key: "count", width: 72 },
+  ];
+  return <Card className="operations-card outcome-summary-card" variant="borderless" title="产品结果反馈" extra={summary.observational ? <Tag color="gold">观察数据（样本不足）</Tag> : <Tag color="green">可用于趋势观察</Tag>}>
+    <div className="metric-strip"><Statistic title="反馈总量" value={summary.totalCount} /><Statistic title="解决率" value={summary.totalCount ? Math.round(summary.resolvedCount / summary.totalCount * 100) : 0} suffix="%" /><Statistic title="继续排查率" value={summary.totalCount ? Math.round(summary.stillInvestigatingCount / summary.totalCount * 100) : 0} suffix="%" /><Statistic title="人工需求率" value={summary.totalCount ? Math.round(summary.needsHandoffCount / summary.totalCount * 100) : 0} suffix="%" /></div>
+    <Table rowKey={(value) => `${value.manifestId}:${value.capabilityId}:${value.capabilityStatus}:${value.evidenceStatus}:${value.outcome}`} size="small" columns={columns} dataSource={summary.buckets} pagination={false} locale={{ emptyText: "尚无反馈" }} />
+  </Card>;
+}
+
 function QualityOverviewPanel({ overview, loading, error, onRefresh, onSource }: { overview?: QualityOverview; loading: boolean; error?: string; onRefresh: () => void; onSource: (sourceId: string) => void }) {
   if (loading) return <Card className="operations-card" variant="borderless"><Skeleton active paragraph={{ rows: 5 }} /></Card>;
   if (!overview) return <Card className="operations-card" variant="borderless"><Empty description={error || "质量摘要暂不可用"}><Button onClick={onRefresh}>重新读取本机报告</Button></Empty></Card>;
@@ -102,6 +147,7 @@ function QualityOverviewPanel({ overview, loading, error, onRefresh, onSource }:
         <div className="quality-status-line"><Space wrap><StatusTag status={r10.qualityStatus} /><StatusTag status={r10.safetyStatus} /><StatusTag status={r10.coverageStatus} /></Space><Text type="secondary">完成于 {dateTime(r10.finishedAt)} · {r10.performanceRequestCount ?? 0} 次性能请求</Text></div>
       </> : <ReportUnavailable label={`R10 ${r10.datasetVersion ?? "质量快照"}`} />}
     </Card>
+    <PortfolioQualityPanel overview={overview} />
     <CoverageQueuePanel overview={overview} onSource={onSource} />
     <section className="verification-grid">
       <Card className="operations-card verification-card" variant="borderless" title="Sovol PDF 独立验收" extra={<StatusTag status={overview.sovol.availability === "available" ? overview.sovol.status : undefined} />}>
@@ -129,6 +175,7 @@ export function OperationsPage({ auth }: { auth: AuthState }) {
   const reviewFilter = (searchParams.get("reviewStatus") || "all") as ReviewFilter;
   const sourceId = searchParams.get("source") || "";
   const overviewQuery = useQuery({ queryKey: ["quality-overview"], queryFn: () => api.getQualityOverview(auth.token), refetchInterval: 30_000 });
+  const outcomeQuery = useQuery({ queryKey: ["diagnostic-outcomes"], queryFn: () => api.getDiagnosticOutcomeSummary(auth.token), refetchInterval: 30_000, enabled: auth.user.role === "admin" });
   const sourcesQuery = useQuery({ queryKey: ["knowledge-sources", reviewFilter, cursor], queryFn: () => api.listKnowledgeSources(auth.token, { reviewStatus: reviewFilter === "all" ? undefined : reviewFilter, cursor: cursor || undefined, pageSize: 20 }) });
   const detailQuery = useQuery({ queryKey: ["knowledge-source", sourceId], queryFn: () => api.getKnowledgeSource(auth.token, sourceId), enabled: Boolean(sourceId) });
   const retryMutation = useMutation({ mutationFn: (revisionId: string) => api.retryKnowledgeRevision(auth.token, revisionId) });
@@ -150,6 +197,7 @@ export function OperationsPage({ auth }: { auth: AuthState }) {
 
   return <section className="operations-page" aria-label="质量与资料控制台">
     <QualityOverviewPanel overview={overviewQuery.data} loading={overviewQuery.isLoading} error={overviewQuery.error ? displayApiError(overviewQuery.error) : undefined} onRefresh={() => void overviewQuery.refetch()} onSource={setSource} />
+    <OutcomeSummaryPanel summary={outcomeQuery.data} loading={outcomeQuery.isLoading} error={outcomeQuery.error ? displayApiError(outcomeQuery.error) : undefined} />
     <section className="source-registry-section">
       <div className="section-heading"><div><Text className="header-eyebrow">SOURCE GOVERNANCE</Text><Title level={3}>资料注册表</Title><Text type="secondary">只显示登记元数据和 revision 状态；正文、chunk 与评测问题永不在浏览器中展示。</Text></div><Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setUploadOpen(true)}>登记资料</Button></div>
       {actionError && <Alert className="workspace-alert" type="error" showIcon message={actionError} closable onClose={() => setActionError("")} />}

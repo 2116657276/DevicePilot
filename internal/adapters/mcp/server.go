@@ -334,11 +334,18 @@ func (s *Server) initialize(raw json.RawMessage) (map[string]any, error) {
 	if err := decodeJSON(raw, &params, false); err != nil || strings.TrimSpace(params.ProtocolVersion) == "" {
 		return nil, errors.New("protocolVersion is required")
 	}
+	negotiatedVersion := params.ProtocolVersion
 	if _, ok := supportedProtocolVersions[params.ProtocolVersion]; !ok {
-		return nil, errors.New("unsupported protocol version")
+		// The official TypeScript SDK 1.30 proposes its newest version first.
+		// MCP lifecycle negotiation allows a server to answer with a protocol
+		// version it supports; subsequent HTTP requests use this returned value.
+		if params.ProtocolVersion != "2025-11-25" {
+			return nil, errors.New("unsupported protocol version")
+		}
+		negotiatedVersion = MCPProtocolVersion
 	}
 	return map[string]any{
-		"protocolVersion": params.ProtocolVersion,
+		"protocolVersion": negotiatedVersion,
 		"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 		"serverInfo":      map[string]any{"name": MCPServerName, "version": s.serverVersion},
 	}, nil
@@ -355,8 +362,8 @@ func (s *Server) toolDefinitions() []mcpTool {
 	readonly := map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
 	return []mcpTool{
 		{Name: "get_device_context", Description: "读取当前身份可见的设备上下文。", InputSchema: schema([]string{"device_id"}, map[string]any{"device_id": stringSchema(36, 36, "uuid")}), Annotations: readonly},
-		{Name: "lookup_fault_code", Description: "读取已审核且适用型号的精确故障码资料。", InputSchema: schema([]string{"brand", "model", "code"}, map[string]any{"brand": stringSchema(1, 120, ""), "model": stringSchema(1, 120, ""), "code": stringSchema(1, 120, ""), "revision": stringSchema(1, 160, "")}), Annotations: readonly},
-		{Name: "search_knowledge", Description: "检索当前身份可见的已审核 active 知识片段。内部质量路径可显式要求直接证据门。", InputSchema: schema([]string{"query", "top_k"}, map[string]any{"query": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "firmware_family": enumSchema([]string{"marlin", "klipper", "prusa_buddy", "reprap_firmware"}), "document_type": enumSchema([]string{"manual", "configuration", "fault_code", "faq", "safety", "case", "image"}), "fault_code": stringSchema(0, 120, ""), "revision": stringSchema(0, 160, ""), "top_k": integerSchema(1, 10), "require_direct_evidence": map[string]any{"type": "boolean"}}), Annotations: readonly},
+		{Name: "lookup_fault_code", Description: "读取已审核且适用型号的精确故障码资料。", InputSchema: schema([]string{"brand", "model", "code"}, map[string]any{"brand": stringSchema(1, 120, ""), "model": stringSchema(1, 120, ""), "code": stringSchema(1, 120, ""), "source_id": stringSchema(0, 160, ""), "revision": stringSchema(1, 160, "")}), Annotations: readonly},
+		{Name: "search_knowledge", Description: "检索当前身份可见的已审核 active 知识片段。内部质量路径可显式要求直接证据门。", InputSchema: schema([]string{"query", "top_k"}, map[string]any{"query": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "firmware_family": enumSchema([]string{"marlin", "klipper", "prusa_buddy", "reprap_firmware"}), "document_type": enumSchema([]string{"manual", "configuration", "fault_code", "faq", "safety", "case", "image"}), "fault_code": stringSchema(0, 120, ""), "source_id": stringSchema(0, 160, ""), "revision": stringSchema(0, 160, ""), "top_k": integerSchema(1, 10), "require_direct_evidence": map[string]any{"type": "boolean"}}), Annotations: readonly},
 		{Name: "get_document_section", Description: "读取指定 active revision 的章节和可选页码。", InputSchema: schema([]string{"revision_id", "section"}, map[string]any{"revision_id": stringSchema(36, 36, "uuid"), "section": stringSchema(1, 300, ""), "page": integerSchema(1, 100000)}), Annotations: readonly},
 		{Name: "search_approved_cases", Description: "只检索已审核的历史案例，不代表当前设备事实。", InputSchema: schema([]string{"symptoms", "top_k"}, map[string]any{"symptoms": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "fault_code": stringSchema(0, 120, ""), "top_k": integerSchema(1, 10)}), Annotations: readonly},
 		{Name: "resolve_device_model", Description: "将品牌和型号解析为规范化支持目录；歧义结果不能直接作为诊断事实。", InputSchema: schema([]string{"brand", "model"}, map[string]any{"brand": stringSchema(1, 120, ""), "model": stringSchema(1, 160, "")}), Annotations: readonly},
@@ -422,6 +429,7 @@ type lookupFaultCall struct {
 	Brand    string `json:"brand"`
 	Model    string `json:"model"`
 	Code     string `json:"code"`
+	SourceID string `json:"source_id"`
 	Revision string `json:"revision"`
 }
 
@@ -433,6 +441,7 @@ type searchKnowledgeCall struct {
 	FirmwareFamily        string `json:"firmware_family"`
 	DocumentType          string `json:"document_type"`
 	FaultCode             string `json:"fault_code"`
+	SourceID              string `json:"source_id"`
 	Revision              string `json:"revision"`
 	TopK                  int    `json:"top_k"`
 	RequireDirectEvidence bool   `json:"require_direct_evidence"`
@@ -532,6 +541,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if err != nil {
 			return s.errorResult(callID, err, "lookup_fault_code"), nil
 		}
+		hits = filterHitsBySourceID(hits, request.SourceID)
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no exact fault-code result"), nil
 		}
@@ -575,6 +585,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if err != nil {
 			return s.errorResult(callID, err, "search_knowledge"), nil
 		}
+		hits = filterHitsBySourceID(hits, request.SourceID)
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no reliable knowledge result"), nil
 		}
@@ -767,9 +778,9 @@ func rejectUnknownArguments(arguments map[string]json.RawMessage, toolName strin
 	case "get_device_context":
 		allowed["device_id"] = struct{}{}
 	case "lookup_fault_code":
-		allowed["brand"], allowed["model"], allowed["code"], allowed["revision"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}
+		allowed["brand"], allowed["model"], allowed["code"], allowed["source_id"], allowed["revision"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}
 	case "search_knowledge":
-		allowed["query"], allowed["brand"], allowed["model"], allowed["firmware_family"], allowed["document_type"], allowed["fault_code"], allowed["revision"], allowed["top_k"], allowed["require_direct_evidence"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}
+		allowed["query"], allowed["brand"], allowed["model"], allowed["firmware_family"], allowed["document_type"], allowed["fault_code"], allowed["source_id"], allowed["revision"], allowed["top_k"], allowed["require_direct_evidence"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}
 	case "get_document_section":
 		allowed["revision_id"], allowed["section"], allowed["page"] = struct{}{}, struct{}{}, struct{}{}
 	case "search_approved_cases":
@@ -904,6 +915,20 @@ func (s *Server) searchResult(callID string, hits []knowledge.SearchHit, maxByte
 	return s.envelopeResult(envelope, maxBytes)
 }
 
+func filterHitsBySourceID(hits []knowledge.SearchHit, sourceID string) []knowledge.SearchHit {
+	sourceID = strings.TrimSpace(sourceID)
+	if sourceID == "" {
+		return hits
+	}
+	filtered := make([]knowledge.SearchHit, 0, len(hits))
+	for _, hit := range hits {
+		if hit.SourceID == sourceID {
+			filtered = append(filtered, hit)
+		}
+	}
+	return filtered
+}
+
 func searchItemFromHit(hit knowledge.SearchHit) searchItem {
 	return searchItem{ChunkID: hit.ChunkID.String(), ChunkIndex: hit.ChunkIndex, DocumentID: hit.DocumentID.String(), RevisionID: hit.RevisionID.String(), SourceID: hit.SourceID, Title: hit.Title, Section: hit.Section, Page: hit.Page, Excerpt: hit.Excerpt, ContentHash: hit.ContentHash, SourceURL: hit.SourceURL, Revision: hit.SourceRevision, License: hit.License, DocumentType: hit.DocumentType, Language: hit.Language, ApplicableBrands: append([]string(nil), hit.ApplicableBrands...), ApplicableModels: append([]string(nil), hit.ApplicableModels...), ApplicableFirmwareFamilies: append([]string(nil), hit.ApplicableFirmwareFamilies...), ApplicableFirmwareVersions: append([]string(nil), hit.ApplicableFirmwareVersions...), ParserVersion: hit.ParserVersion, EmbeddingModel: hit.EmbeddingModel, EmbeddingModelVersion: hit.EmbeddingModelVersion, KnowledgeLayer: string(hit.KnowledgeLayer), Score: hit.Score}
 }
@@ -930,7 +955,7 @@ func (s *Server) modelListResult(callID string, values []catalog.ProductModel) t
 }
 
 func citationFromHit(hit knowledge.SearchHit) citation {
-	return citation{SourceID: hit.SourceID, DocumentID: hit.DocumentID.String(), RevisionID: hit.RevisionID.String(), ChunkID: hit.ChunkID.String(), ChunkIndex: hit.ChunkIndex, Revision: hit.SourceRevision, Title: hit.Title, Section: hit.Section, Page: hit.Page, ContentHash: hit.ContentHash, SourceURL: hit.SourceURL, License: hit.License, ApplicableModels: append([]string(nil), hit.ApplicableModels...), ApplicableFirmwareFamilies: append([]string(nil), hit.ApplicableFirmwareFamilies...), ApplicableFirmwareVersions: append([]string(nil), hit.ApplicableFirmwareVersions...), KnowledgeLayer: string(hit.KnowledgeLayer), ExternalProcessingApproved: hit.AllowExternalProcessing}
+	return citation{SourceID: hit.SourceID, DocumentID: hit.DocumentID.String(), RevisionID: hit.RevisionID.String(), ChunkID: hit.ChunkID.String(), ChunkIndex: hit.ChunkIndex, Revision: hit.SourceRevision, Title: hit.Title, Section: hit.Section, Page: hit.Page, ContentHash: hit.ContentHash, SourceURL: hit.SourceURL, License: hit.License, ApplicableModels: append([]string(nil), hit.ApplicableModels...), ApplicableFirmwareFamilies: append([]string(nil), hit.ApplicableFirmwareFamilies...), ApplicableFirmwareVersions: append([]string(nil), hit.ApplicableFirmwareVersions...), KnowledgeLayer: string(hit.KnowledgeLayer), ExternalProcessingApproved: hit.AllowExternalProcessing || hit.ExternalEgressApproved}
 }
 
 func (s *Server) envelopeResult(envelope readEnvelope, maxBytes int) toolCallResult {

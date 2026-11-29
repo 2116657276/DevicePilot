@@ -9,7 +9,7 @@
 
 ## 决策
 
-仓库代码和文档公开，使用 Apache-2.0。`data/raw/`、MinIO 对象、私有演示账号和完整报告默认不提交；仓库只保留来源登记、哈希、许可明确的最小夹具、脱敏评测样本和可复现脚本。第三方资料依照各自许可证和条款，在 `THIRD_PARTY_NOTICES.md` 和 `docs/provenance.md` 中说明。
+仓库代码和文档公开，使用 Apache-2.0。`data/raw/`、MinIO 对象、私有演示账号和完整报告默认不提交；仓库只保留来源登记、哈希、许可明确的最小夹具、脱敏评测样本和可复现脚本。第三方资料依照各自许可证和条款，在 `THIRD-PARTY-NOTICES.md` 和 `docs/PROVENANCE.md` 中说明。
 
 ## 后果
 

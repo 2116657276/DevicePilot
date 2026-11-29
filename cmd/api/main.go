@@ -13,6 +13,7 @@ import (
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/agent"
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/ai"
+	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
 	httpadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/http"
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/mcp"
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/minio"
@@ -42,22 +43,52 @@ func main() {
 		os.Exit(1)
 	}
 	defer store.Close()
-	agentRunner := application.AgentRunner(agent.Unavailable{})
-	if cfg.AgentEnabled {
-		if strings.TrimSpace(cfg.AIServiceURL) == "" || strings.TrimSpace(cfg.InternalSharedSecret) == "" {
-			logger.Error("agent is enabled but AI_SERVICE_URL or INTERNAL_SHARED_SECRET is missing")
-			os.Exit(1)
-		}
-		agentRunner, err = agent.NewHTTPRunner(agent.HTTPRunnerOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Provider: cfg.AgentProvider, Model: cfg.AgentModel, Timeout: 35 * time.Second})
-		if err != nil {
-			logger.Error("build agent runner", "error", err)
-			os.Exit(1)
-		}
-		logger.Info("diagnostic agent enabled", "service", cfg.AIServiceURL)
+	agentRunner, err := buildAgentRunner(cfg)
+	if err != nil {
+		logger.Error("build agent runner", "error", err)
+		os.Exit(1)
 	}
+	if cfg.AgentEnabled {
+		logger.Info("diagnostic agent enabled", "runtime", "pi", "service", cfg.PiAgentServiceURL, "orchestration_version", "pi-single.v2")
+	}
+	capabilityManifest, err := capabilityadapter.LoadManifest(cfg.CapabilityManifestPath)
+	if err != nil {
+		logger.Error("load capability manifest", "path", cfg.CapabilityManifestPath, "error", err)
+		os.Exit(1)
+	}
+	capabilityDataset, err := capabilityadapter.LoadR10Dataset(cfg.CapabilityDatasetPath)
+	if err != nil {
+		logger.Error("load capability dataset", "path", cfg.CapabilityDatasetPath, "error", err)
+		os.Exit(1)
+	}
+	sourceRegistry, err := capabilityadapter.LoadSourceRegistryDir(cfg.CapabilitySourceRegistryPath)
+	if err != nil {
+		logger.Error("load capability source registry", "path", cfg.CapabilitySourceRegistryPath, "error", err)
+		os.Exit(1)
+	}
+	if err := capabilityadapter.ValidateReleaseArtifacts(capabilityManifest, capabilityDataset, sourceRegistry); err != nil {
+		logger.Error("validate capability release artifacts", "manifest", cfg.CapabilityManifestPath, "dataset", cfg.CapabilityDatasetPath, "source_registry", cfg.CapabilitySourceRegistryPath, "error", err)
+		os.Exit(1)
+	}
+	releaseDataset, err := capabilityadapter.LoadCapabilityReleaseDataset(cfg.CapabilityReleaseDatasetPath)
+	if err != nil {
+		logger.Error("load capability release dataset", "path", cfg.CapabilityReleaseDatasetPath, "error", err)
+		os.Exit(1)
+	}
+	runtimeRelease, err := capabilityadapter.LoadRuntimeCapabilityRelease(cfg.CapabilityRuntimeReleasePath)
+	if err != nil {
+		logger.Error("load runtime capability release", "path", cfg.CapabilityRuntimeReleasePath, "error", err)
+		os.Exit(1)
+	}
+	releaseReport, err := application.ValidatePublishedCapabilityRelease(runtimeRelease, capabilityManifest, releaseDataset)
+	if err != nil {
+		logger.Error("validate published capability release", "release", runtimeRelease.ReleaseID, "manifest", cfg.CapabilityManifestPath, "release_dataset", cfg.CapabilityReleaseDatasetPath, "runtime_release", cfg.CapabilityRuntimeReleasePath, "error", err)
+		os.Exit(1)
+	}
+	logger.Info("published capability release validated", "release", runtimeRelease.ReleaseID, "manifest", capabilityManifest.ManifestID, "dataset", capabilityManifest.DatasetVersion, "capabilities", len(capabilityManifest.Capabilities), "cases", releaseReport.CaseCount)
 	app, err := application.NewService(application.ServiceOptions{
 		Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{},
-		Passwords: application.BcryptPasswordHasher{}, Agent: agentRunner, SessionTTL: cfg.SessionTTL, DraftTTL: cfg.DraftTTL,
+		Passwords: application.BcryptPasswordHasher{}, Agent: agentRunner, CapabilityManifest: &capabilityManifest, SessionTTL: cfg.SessionTTL, DraftTTL: cfg.DraftTTL,
 	})
 	if err != nil {
 		logger.Error("build application", "error", err)
@@ -114,6 +145,16 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("shutdown api", "error", err)
 	}
+}
+
+func buildAgentRunner(cfg config.Config) (application.AgentRunner, error) {
+	if !cfg.AgentEnabled {
+		return agent.Unavailable{}, nil
+	}
+	return agent.NewPiHTTPRunner(agent.HTTPRunnerOptions{
+		BaseURL: cfg.PiAgentServiceURL, SharedSecret: cfg.InternalSharedSecret,
+		Provider: "pi", Model: cfg.AgentModel, Timeout: 30 * time.Second,
+	})
 }
 
 func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *postgres.Store) (*application.KnowledgeService, *postgres.Store, *riveradapter.Client, error) {

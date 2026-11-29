@@ -11,8 +11,6 @@ from uuid import uuid4
 import httpx
 from fastapi import FastAPI, Header, HTTPException, status
 
-from app.agent.contracts import AgentRequest, AgentResult
-from app.agent.runner import AgentExecutionError, AgentRunner, build_default_runner
 from app.embeddings.service import BGEM3Embedder, EmbeddingProvider
 from app.parsing.contracts import (
     DocumentParseRequest,
@@ -121,11 +119,9 @@ def create_app(
     *,
     shared_secret: str | None = None,
     service: DocumentParserService | None = None,
-    agent_runner: AgentRunner | None = None,
 ) -> FastAPI:
     configured_secret = os.getenv("INTERNAL_SHARED_SECRET", "") if shared_secret is None else shared_secret
     parser_service = service or build_default_service()
-    configured_agent = agent_runner if agent_runner is not None else build_default_runner()
     app = FastAPI(title="DeviceCopilot AI", version="0.1.0")
 
     @app.post(
@@ -170,33 +166,6 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
-
-    @app.post(
-        "/internal/v1/agent/run",
-        response_model=AgentResult,
-        response_model_by_alias=True,
-        response_model_exclude_none=True,
-        include_in_schema=False,
-    )
-    async def agent_run_endpoint(
-        request: AgentRequest,
-        x_internal_shared_secret: str = Header(default=""),
-        x_agent_session_token: str = Header(default=""),
-    ) -> AgentResult:
-        if not configured_secret or not hmac.compare_digest(x_internal_shared_secret, configured_secret):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials")
-        if not x_agent_session_token.strip():
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="agent session token is required")
-        if configured_agent is None:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="agent backend is not configured")
-        try:
-            return await configured_agent.run(request, session_token=x_agent_session_token)
-        except AgentExecutionError as exc:
-            if exc.code in {"unauthorized", "forbidden"}:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=exc.code) from exc
-            if exc.code in {"validation_error", "protocol_error"}:
-                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.code) from exc
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.code) from exc
 
     return app
 

@@ -1,6 +1,6 @@
 # ADR 0003：Go 业务控制面与 Python AI 边车分工
 
-- 状态：已接受
+- 状态：已被 ADR 0010 部分取代
 - 日期：2026-08-02
 
 ## 背景
@@ -9,11 +9,11 @@ Go 适合稳定的企业业务、事务和并发，Python 生态更适合 Doclin
 
 ## 决策
 
-Go 负责身份、授权、领域规则、事务、数据库写入、MinIO 权限、MCP 只读适配、实时通道和审计。Python 只负责 PydanticAI、DeepSeek、解析、OCR 适配、Embedding 和离线评测，通过内部 HTTP/MCP 契约与 Go 通信。Python 不持有业务数据库连接，不创建正式工单。
+Go 负责身份、授权、领域规则、事务、数据库写入、MinIO 权限、MCP 只读适配、实时通道和审计。本 ADR 原定由 Python 同时负责在线 Agent 与 AI 数据处理；自 2026-08-12 起，在线 Agent 与 DeepSeek 编排职责迁移到 ADR 0010 定义的 TypeScript Pi Runtime，Python 保留解析、OCR 适配、Embedding 和离线评测。TypeScript 和 Python 都不持有业务数据库连接，也不能创建正式工单。
 
 ## 后果
 
-模型和解析器可以独立迭代，Go 能在边界重新验证结果；需要维护两个进程和版本化内部契约，必须加入超时、鉴权、契约测试和可观测性。
+模型运行时和解析器可以独立迭代，Go 能在边界重新验证结果；目标形态需要维护 Go、TypeScript、Python 三个职责单一的进程和版本化内部契约，必须加入超时、鉴权、契约测试和跨进程可观测性。
 
 ## 拒绝的方案
 

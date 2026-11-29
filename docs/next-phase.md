@@ -1,23 +1,24 @@
-# 历史执行入口
+# 历史执行索引
 
-本文保留为历史导航，不再承担当前待办清单的职责。原 R10 v3 执行计划和 R5–R9 阶段说明描述的是当时的来源快照、资料规模和验收状态；它们不能覆盖 2026-08-10 的 R10 v4 结论。
+本文只索引历史材料，不承担当前待办职责。当前优先级和阶段门禁见 [开发计划](development-plan.md)。历史文档必须按其数据集、来源快照、运行时间和当时工具链阅读，不能覆盖当前状态。
 
-## 当前应查看哪里
+## 当前入口
 
-- 当前阶段与完成门禁： [路线图](roadmap.md)
-- 当前待处理事项： [当前工作优先级](current-priorities.md)
-- 当前审计事实与限制： [进度审计](progress-audit.md)
-- R10 v4 操作、队列与 blocker： [R10 v4 资料覆盖运营闭环](r10-v4-coverage-ops.md)
-- 日常运行： [本机使用指南](user-guide.md)；维护与验证： [本机运行手册](runbook.md)
+- 正在做什么：[开发计划](development-plan.md)
+- 产品里程碑：[路线图](roadmap.md)
+- 已验证事实与限制：[进度审计](progress-audit.md)
+- 架构与运行时边界：[系统架构](architecture.md)、[Agent 设计](agent-design.md)
+- 运行、资料和评测：[运行手册](runbook.md)、[评测规范](evaluation.md)、[资料溯源](provenance.md)
 
-## 保留的历史资料
+## 历史材料
 
-| 历史范围 | 入口 |
-| --- | --- |
-| R0–R5 架构、验收与 API/数据库规格 | [架构](architecture.md)、[API 契约](api-contract.md)、[数据库说明](database.md)、[第一阶段验收](acceptance-phase1.md) |
-| R6 演示与 R7 多品牌激活 | [演示说明](demo.md)、[R7 激活记录](r7-multibrand-activation.md) |
-| R8 协作与事件补偿 | ADR 0007 与 [ADR 0008](adr/0008-work-order-event-compensation.md) |
-| R9 本机交付 | [ADR 0009](adr/0009-local-native-delivery.md) 与历史 R9 报告 |
-| R10 v1/v2/v3 | [R10 开源固件记录](r10-open-firmware.md)、[R10 人工复核记录](r10-review-and-candidates.md)、[R10 v3 AI 复核](r10-v3-ai-review.md) |
+| 范围 | 入口 | 阅读边界 |
+| --- | --- | --- |
+| R0–R5 架构、验收、API 与数据模型 | [第一阶段验收](acceptance-phase1.md)、[API 契约](api-contract.md)、[数据库说明](database.md) | 早期实现事实；不覆盖当前 Node、迁移和质量报告口径 |
+| R6–R9 演示、多品牌、协作和本机交付 | [R7 激活记录](r7-multibrand-activation.md)、ADR 0007—0010 | 历史评测和本机路线，不自动代表当前能力发布 |
+| R10 v1–v3 | [R10 开源固件记录](r10-open-firmware.md)、[review 记录](r10-review-and-candidates.md)、[v3 AI review](r10-v3-ai-review.md) | 独立快照，不能与 R10 v4 的 3/47 相加 |
+| R10 v4 与覆盖运营 | [覆盖运营闭环](r10-v4-coverage-ops.md) | 当前资料边界和 blocker 的操作记录 |
+| R11/R12/R13 设计与实施 | `docs/superpowers/specs/`、`docs/superpowers/plans/`、ADR 0011—0013 | 日期化决策和执行证据；以当时状态为准 |
+| Pi 历史迁移评测 | [Pi 评测快照](evaluations/pi-single-equivalence-2026-08-13.md) | 迁移对照，不是当前 Provider 质量承诺 |
 
-历史资料不得删除或改写为当前状态；引用它们时必须同时标明对应数据集版本、来源快照和报告日期。
+被 Git 忽略的 `eval/reports/generated/` 目录保存本机生成工件。当前可对外引用的脱敏证据应使用 `docs/evaluations/` 中的提交快照，或提供对应的复现命令，而不是引用本机绝对路径。

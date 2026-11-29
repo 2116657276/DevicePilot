@@ -163,7 +163,7 @@ curl -fsS \
 
 ```text
 export R1_DB_NAME=devicecopilot_r1_smoke_20260802
-export R1_DATABASE_URL="postgres://zhoujianlin@127.0.0.1:5432/$R1_DB_NAME?sslmode=disable"
+export R1_DATABASE_URL="postgres://devicecopilot@127.0.0.1:5432/$R1_DB_NAME?sslmode=disable"
 
 createdb "$R1_DB_NAME"
 psql "$R1_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector;'
@@ -268,7 +268,7 @@ scripts/devicecopilot.sh ingest \
 
 本次真实 smoke 已保存的关键运行事实：Python 3.12.13、Docling 本地解析、`BAAI/bge-m3`、1024 维归一化向量；本机模型 snapshot 为 `5617a9f61b028005a4858fdac845db406aefb181`，当前项目缓存位于 `data/models/bge-m3/`，历史用户级缓存位于 `~/.cache/devicecopilot/`。重新执行时应使用独立的 smoke PostgreSQL 和 MinIO bucket；当前持久 R2 演示数据库为 `devicecopilot_r1_20260802`，bucket 为 `devicecopilot-audit`，不得在清理步骤中删除它们。共享密钥只在两个本机进程的环境变量中使用，不写入仓库。
 
-R1 通过后，将以下内容写入 `eval/reports/<dataset-version>/<run-id>/`，并更新 [`acceptance-r1.md`](acceptance-r1.md)、[`progress-audit.md`](progress-audit.md) 和 [`next-phase.md`](next-phase.md)：
+R1 通过后，将以下内容写入 `eval/reports/<dataset-version>/<run-id>/`，并更新 [`ACCEPTANCE-R1.md`](ACCEPTANCE-R1.md)、[`PROGRESS-AUDIT.md`](PROGRESS-AUDIT.md) 和 [`NEXT-PHASE.md`](NEXT-PHASE.md)：
 
 - manifest 文件哈希、原始文件哈希、来源 revision、许可证和审核记录；
 - Python、Docling、BGE-M3 模型名与缓存 snapshot、Embedding 版本、维度和批次；
@@ -276,6 +276,6 @@ R1 通过后，将以下内容写入 `eval/reports/<dataset-version>/<run-id>/`�
 - 完整命令、运行时间、失败重试和清理结果；
 - 真实 active revision 上的第一组引用和检索样本。
 
-上述证据和 R2 的 60 条检索评测已经完成，R4 的受保护真实 Agent 联调、R5.2 的 30 条确定性场景与 11 项故障矩阵、R5.3 管理员知识库 API、R5.4 统一错误/列表游标/Prometheus 指标/登录限流也已完成；当前项目进入 R6 前端前置检查。持久 R2 演示使用 `scripts/devicecopilot.sh r2-ingest` 导入已批准的 Creality/Marlin Ender-3 V2 文本资料，再使用 `scripts/devicecopilot.sh eval --dataset eval/retrieval/r2-ender3-v2-v1.json` 生成指标；Prusa、pending PDF、源码和固件 ZIP 不进入活动索引。R6 前置检查完成前不创建前端业务代码、不启用 WebSocket、不处理未审核用户资料，也不接入正式工单写工具。本文只记录 R1 事实，当前状态以 [`docs/roadmap.md`](roadmap.md) 和 [`docs/next-phase.md`](next-phase.md) 为准。
+上述证据和 R2 的 60 条检索评测已经完成，R4 的受保护真实 Agent 联调、R5.2 的 30 条确定性场景与 11 项故障矩阵、R5.3 管理员知识库 API、R5.4 统一错误/列表游标/Prometheus 指标/登录限流也已完成；当前项目进入 R6 前端前置检查。持久 R2 演示使用 `scripts/devicecopilot.sh r2-ingest` 导入已批准的 Creality/Marlin Ender-3 V2 文本资料，再使用 `scripts/devicecopilot.sh eval --dataset eval/retrieval/r2-ender3-v2-v1.json` 生成指标；Prusa、pending PDF、源码和固件 ZIP 不进入活动索引。R6 前置检查完成前不创建前端业务代码、不启用 WebSocket、不处理未审核用户资料，也不接入正式工单写工具。本文只记录 R1 事实，当前状态以 [`docs/ROADMAP.md`](ROADMAP.md) 和 [`docs/NEXT-PHASE.md`](NEXT-PHASE.md) 为准。
 
 本机已完成上述 R2 历史基线：当时为 9 个 active revision、43 个 chunk/Embedding；60 条问题（50 条切片内问题、10 条无结果/转人工边界问题）最终报告位于 `eval/reports/generated/r2-ender3-v2-v1/20260802T150402Z/`，Recall@5/10 为 1.00，MRR 为 0.99，nDCG@5 为 0.9926，型号过滤、故障码命中、版本一致、引用可访问和无结果准确率均为 1.00，失败样本为 0。该报告不代表当前多品牌资料状态。

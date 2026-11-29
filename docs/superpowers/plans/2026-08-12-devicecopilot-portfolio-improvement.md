@@ -1,5 +1,7 @@
 # DeviceCopilot Portfolio Improvement Implementation Plan
 
+> 历史计划：本计划在 ADR 0010 之前完成。在线 Agent 的后续迁移与多 Agent 实施不以本文为当前规范，当前入口见 `docs/adr/0010-pi-agent-runtime.md`。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在不引入过度架构的前提下，修复高置信安全/正确性问题，并把现有 React 工作台补成可完整演示的前后端业务闭环。

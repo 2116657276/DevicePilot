@@ -34,6 +34,70 @@ func TestLoadUsesR2LocalHTTPDefaults(t *testing.T) {
 	if config.QualityReportsDir != "eval/reports/generated" {
 		t.Fatalf("QualityReportsDir = %q, want eval/reports/generated", config.QualityReportsDir)
 	}
+	if config.CapabilityManifestPath != "data/capabilities/diagnostic-capabilities.v1.json" {
+		t.Fatalf("CapabilityManifestPath = %q, want default manifest path", config.CapabilityManifestPath)
+	}
+	if config.CapabilityDatasetPath != "eval/multibrand/r10-open-firmware-v4-coverage-ops.json" {
+		t.Fatalf("CapabilityDatasetPath = %q, want frozen R10 dataset path", config.CapabilityDatasetPath)
+	}
+	if config.CapabilitySourceRegistryPath != "data/source-registry" {
+		t.Fatalf("CapabilitySourceRegistryPath = %q, want source registry path", config.CapabilitySourceRegistryPath)
+	}
+	if config.CapabilityReleaseDatasetPath != "eval/capability/capability-release-v1.json" {
+		t.Fatalf("CapabilityReleaseDatasetPath = %q, want default release dataset path", config.CapabilityReleaseDatasetPath)
+	}
+	if config.CapabilityRuntimeReleasePath != "data/capabilities/diagnostic-runtime-release.v1.json" {
+		t.Fatalf("CapabilityRuntimeReleasePath = %q, want default runtime release path", config.CapabilityRuntimeReleasePath)
+	}
+}
+
+func TestLoadReadsPiAgentServiceURL(t *testing.T) {
+	t.Setenv("PI_AGENT_SERVICE_URL", "http://127.0.0.1:18110")
+	config, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.PiAgentServiceURL != "http://127.0.0.1:18110" {
+		t.Fatalf("PiAgentServiceURL = %q", config.PiAgentServiceURL)
+	}
+}
+
+func TestValidateForAPIRequiresLocalPiURLWhenAgentEnabled(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseURL string
+	}{
+		{name: "missing"},
+		{name: "external host", baseURL: "http://agent.example.com:18110"},
+		{name: "https", baseURL: "https://127.0.0.1:18110"},
+		{name: "credentials", baseURL: "http://user:pass@127.0.0.1:18110"},
+		{name: "query", baseURL: "http://127.0.0.1:18110?token=secret"},
+		{name: "path", baseURL: "http://127.0.0.1:18110/internal/v2/agent/run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := Config{DatabaseURL: "postgres://local", AgentEnabled: true, MCPEnabled: true, InternalSharedSecret: "shared", PiAgentServiceURL: tt.baseURL}
+			if err := config.ValidateForAPI(); err == nil {
+				t.Fatalf("ValidateForAPI accepted Pi URL %q", tt.baseURL)
+			}
+		})
+	}
+}
+
+func TestValidateForAPIAcceptsLoopbackPiURLWhenAgentEnabled(t *testing.T) {
+	for _, baseURL := range []string{"http://127.0.0.1:18110", "http://localhost:18110", "http://[::1]:18110/"} {
+		config := Config{DatabaseURL: "postgres://local", AgentEnabled: true, MCPEnabled: true, InternalSharedSecret: "shared", PiAgentServiceURL: baseURL}
+		if err := config.ValidateForAPI(); err != nil {
+			t.Fatalf("ValidateForAPI rejected Pi URL %q: %v", baseURL, err)
+		}
+	}
+}
+
+func TestValidateForAPIAllowsMissingPiURLWhenAgentDisabled(t *testing.T) {
+	config := Config{DatabaseURL: "postgres://local"}
+	if err := config.ValidateForAPI(); err != nil {
+		t.Fatalf("ValidateForAPI rejected disabled Agent config: %v", err)
+	}
 }
 
 func TestLoadHonorsQualityReportsDirectory(t *testing.T) {

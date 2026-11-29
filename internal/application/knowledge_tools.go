@@ -145,6 +145,9 @@ func (t *KnowledgeTools) lookupFaultCode(ctx context.Context, actor identity.Use
 	if searchErr != nil {
 		return nil, searchErr
 	}
+	if externalEgressOnly {
+		markExternalEgressApproved(result)
+	}
 	if auditErr != nil {
 		return nil, auditErr
 	}
@@ -246,6 +249,9 @@ func (t *KnowledgeTools) searchKnowledgeAtWithEgress(ctx context.Context, actor 
 		// only matches the added alias.
 		result = ApplyDirectEvidenceGate(semanticQuery, result).Hits
 	}
+	if searchErr == nil && externalEgressOnly {
+		markExternalEgressApproved(result)
+	}
 	if auditErr := t.auditSearch(ctx, actor, "search_knowledge", uuid.Nil, searchQuery, result, searchErr); searchErr != nil {
 		return nil, searchErr
 	} else if auditErr != nil {
@@ -269,6 +275,9 @@ func (t *KnowledgeTools) getDocumentSection(ctx context.Context, actor identity.
 	}
 	searchQuery := knowledge.SearchQuery{Section: section, Page: page, RevisionID: revisionID, ExternalEgressOnly: externalEgressOnly, Limit: limit}
 	result, searchErr := t.search.Search(ctx, actor, searchQuery)
+	if searchErr == nil && externalEgressOnly {
+		markExternalEgressApproved(result)
+	}
 	if auditErr := t.auditSearch(ctx, actor, "get_document_section", revisionID, searchQuery, result, searchErr); searchErr != nil {
 		return nil, searchErr
 	} else if auditErr != nil {
@@ -285,6 +294,12 @@ func (t *KnowledgeTools) SearchApprovedCasesExternal(ctx context.Context, actor 
 	// Internal cases are never eligible for external model processing, even if
 	// an individual source was later marked egress-allowed.
 	return []knowledge.SearchHit{}, nil
+}
+
+func markExternalEgressApproved(hits []knowledge.SearchHit) {
+	for index := range hits {
+		hits[index].ExternalEgressApproved = true
+	}
 }
 
 func (t *KnowledgeTools) searchApprovedCases(ctx context.Context, actor identity.User, query, brand, model, faultCode string, limit int, externalEgressOnly bool) ([]knowledge.SearchHit, error) {

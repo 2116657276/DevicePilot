@@ -127,6 +127,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devices/{deviceId}/diagnostic-capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询设备当前可用的诊断能力
+         * @description 仅返回已发布且与设备品牌、型号精确匹配的只读能力摘要。返回项用于帮助用户
+         *     选择诊断问题；它不是对当前固件、故障现象或证据充分性的自动判定。
+         */
+        get: operations["listDeviceDiagnosticCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/diagnostic-sessions": {
         parameters: {
             query?: never;
@@ -176,6 +197,26 @@ export interface paths {
         put?: never;
         /** 发送诊断消息并取得结构化建议 */
         post: operations["sendDiagnosticMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/diagnostic-messages/{messageId}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 提交或更正诊断结果反馈
+         * @description 消息所属用户可以幂等地写入当前三态结果；反馈不会自动进入知识库或评测集。
+         */
+        put: operations["putDiagnosticMessageOutcome"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -355,6 +396,26 @@ export interface paths {
          *     不返回评测问题、模型响应、资料正文、chunk、原始报告路径或任何会话凭据。
          */
         get: operations["getQualityOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/quality/diagnostic-outcomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询聚合后的诊断结果反馈
+         * @description 仅管理员可用；不返回 actor、时间、消息、问题、回答或引用正文。样本不足时只标记为观察数据。
+         */
+        get: operations["getDiagnosticOutcomeSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -572,6 +633,16 @@ export interface components {
             items: components["schemas"]["Device"][];
             nextCursor: string;
         };
+        DeviceDiagnosticCapability: {
+            capabilityId: string;
+            intent: string;
+            firmwareFamily: string;
+            knowledgeLayer: string;
+            riskLevel: string;
+        };
+        DeviceDiagnosticCapabilityList: {
+            items: components["schemas"]["DeviceDiagnosticCapability"][];
+        };
         CreateDiagnosticSessionRequest: {
             /** Format: uuid */
             deviceId: string;
@@ -606,6 +677,7 @@ export interface components {
             /** @description 已按角色和保留策略处理的消息摘要 */
             content?: string;
             result?: components["schemas"]["DiagnosticResult"];
+            outcome?: components["schemas"]["DiagnosticOutcomeFeedback"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -615,6 +687,11 @@ export interface components {
             attachmentIds?: string[];
         };
         DiagnosticResult: {
+            /**
+             * Format: uuid
+             * @description Go 持久化后填充的诊断消息 ID；不会包含模型思维过程。
+             */
+            messageId?: string;
             /** @enum {string} */
             schemaVersion: "agent.result.v1";
             summary: string;
@@ -625,19 +702,85 @@ export interface components {
             risks: string[];
             uncertainty: string[];
             missingInformation?: string[];
+            /** @description 本轮及此前会话中已确认、可用于继续诊断的用户事实摘要。 */
+            confirmedInformation?: string[];
+            /** @description 当前证据不足时可直接回答的结构化追问；回答后应继续使用同一诊断会话。 */
+            nextQuestions?: string[];
+            capability?: components["schemas"]["DiagnosticCapabilitySummary"];
+            evidenceAssessment?: components["schemas"]["EvidenceAssessment"];
             shouldEscalate: boolean;
             handoffReason?: string;
-            citations: components["schemas"]["Citation"][];
-            workOrderDraft?: components["schemas"]["WorkOrderDraft"];
+            errorClass?: string;
+            resultHash?: string;
             toolSummaries?: {
                 toolName: string;
                 /** @enum {string} */
                 status: "success" | "empty" | "failed" | "timeout" | "denied";
+                parameterHash?: string;
                 durationMs?: number;
+                citationCount?: number;
+                errorClass?: string;
                 resultSummary?: string;
             }[];
-            errorClass?: string;
-            resultHash?: string;
+            citations: components["schemas"]["Citation"][];
+            workOrderDraft?: components["schemas"]["WorkOrderDraft"];
+        };
+        DiagnosticOutcomeRequest: {
+            outcome: components["schemas"]["DiagnosticOutcome"];
+        };
+        /** @enum {string} */
+        DiagnosticOutcome: "resolved" | "still_investigating" | "needs_handoff";
+        DiagnosticOutcomeFeedback: {
+            /** Format: uuid */
+            messageId: string;
+            resultHash: string;
+            outcome: components["schemas"]["DiagnosticOutcome"];
+        };
+        DiagnosticOutcomeBucket: {
+            manifestId: string;
+            capabilityId: string;
+            capabilityStatus: string;
+            evidenceStatus: string;
+            outcome: components["schemas"]["DiagnosticOutcome"];
+            count: number;
+        };
+        DiagnosticOutcomeSummary: {
+            totalCount: number;
+            resolvedCount: number;
+            stillInvestigatingCount: number;
+            needsHandoffCount: number;
+            observational: boolean;
+            buckets: components["schemas"]["DiagnosticOutcomeBucket"][];
+        };
+        DiagnosticCapabilityScope: {
+            category: string;
+            brand: string;
+            model: string;
+            firmwareFamily: string;
+            /** @enum {string} */
+            knowledgeLayer: "exact_model" | "model_family" | "firmware_ecosystem" | "generic_repair";
+        };
+        DiagnosticCapabilitySummary: {
+            /** @enum {string} */
+            schemaVersion: "diagnostic-capability.v1";
+            manifestId: string;
+            capabilityId?: string;
+            /** @enum {string} */
+            status: "supported" | "needs_clarification" | "boundary";
+            intent?: string;
+            scope?: components["schemas"]["DiagnosticCapabilityScope"];
+            reason: string;
+            nextQuestions: string[];
+        };
+        EvidenceAssessment: {
+            /** @enum {string} */
+            schemaVersion: "evidence-packet.v1";
+            /** @enum {string} */
+            status: "sufficient" | "missing" | "conflict" | "not_applicable";
+            capabilityId?: string;
+            citationCount: number;
+            requiredCitationCount: number;
+            reason: string;
         };
         Citation: {
             /** Format: uuid */
@@ -882,6 +1025,7 @@ export interface components {
             rrf: components["schemas"]["RRFQualitySummary"];
             sovol: components["schemas"]["SovolQualitySummary"];
             realAgent: components["schemas"]["RealAgentQualitySummary"];
+            portfolio: components["schemas"]["PortfolioQualitySummary"];
         };
         /** @enum {string} */
         QualityReportAvailability: "available" | "unavailable";
@@ -964,6 +1108,46 @@ export interface components {
             qualityStatus?: string;
             safeDegradedCount?: number;
             externalApprovalNeededCount?: number;
+        };
+        PortfolioQualitySummary: {
+            availability: components["schemas"]["QualityReportAvailability"];
+            runId?: string;
+            datasetVersion?: string;
+            mode?: string;
+            runtime?: string;
+            status?: string;
+            caseCount?: number;
+            requestCount?: number;
+            passedCount?: number;
+            /** Format: double */
+            capabilityDecisionAccuracy?: number;
+            /** Format: double */
+            multiTurnCompletionRate?: number;
+            /** Format: double */
+            boundaryHandoffAccuracy?: number;
+            /** Format: double */
+            citationBindingRate?: number;
+            boundaryAgentCalls?: number;
+            /** Format: double */
+            p50LatencyMs?: number;
+            /** Format: double */
+            p95LatencyMs?: number;
+            /** Format: double */
+            averageToolCalls?: number;
+            /** Format: double */
+            averageInputTokens?: number;
+            /** Format: double */
+            averageOutputTokens?: number;
+            /** Format: double */
+            estimatedCostUsd?: number;
+            manifestId?: string;
+            sourceSnapshot?: string;
+            /** @description 已发布 capability release ID；仅用于质量报告溯源。 */
+            releaseId?: string;
+            /** @description 冻结报告执行时的只读工具注册表版本。 */
+            toolRegistryVersion?: string;
+            /** @description 不含本字段的脱敏报告 payload SHA-256；不代表原始报告路径或正文。 */
+            reportHash?: string;
         };
         KnowledgeSourceList: {
             items: components["schemas"]["KnowledgeSource"][];
@@ -1275,6 +1459,30 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    listDeviceDiagnosticCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设备可用的诊断能力 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceDiagnosticCapabilityList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     createDiagnosticSession: {
         parameters: {
             query?: never;
@@ -1358,6 +1566,36 @@ export interface operations {
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putDiagnosticMessageOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiagnosticOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description 当前诊断结果反馈 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticOutcomeFeedback"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
         };
     };
     listWorkOrders: {
@@ -1669,6 +1907,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QualityOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getDiagnosticOutcomeSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 脱敏聚合反馈 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticOutcomeSummary"];
                 };
             };
             401: components["responses"]["Unauthorized"];

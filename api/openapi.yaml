@@ -160,6 +160,34 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationError'
+  /v1/devices/{deviceId}/diagnostic-capabilities:
+    get:
+      tags: [devices]
+      operationId: listDeviceDiagnosticCapabilities
+      security:
+        - bearerAuth: []
+      summary: 查询设备当前可用的诊断能力
+      description: |
+        仅返回已发布且与设备品牌、型号精确匹配的只读能力摘要。返回项用于帮助用户
+        选择诊断问题；它不是对当前固件、故障现象或证据充分性的自动判定。
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 设备可用的诊断能力
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDiagnosticCapabilityList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/diagnostic-sessions:
     post:
       tags: [diagnosis]
@@ -241,6 +269,42 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/diagnostic-messages/{messageId}/outcome:
+    put:
+      tags: [diagnosis]
+      operationId: putDiagnosticMessageOutcome
+      security:
+        - bearerAuth: []
+      summary: 提交或更正诊断结果反馈
+      description: 消息所属用户可以幂等地写入当前三态结果；反馈不会自动进入知识库或评测集。
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiagnosticOutcomeRequest'
+      responses:
+        '200':
+          description: 当前诊断结果反馈
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticOutcomeFeedback'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /v1/work-orders:
     get:
       tags: [work-orders]
@@ -587,6 +651,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QualityOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/quality/diagnostic-outcomes:
+    get:
+      tags: [quality]
+      operationId: getDiagnosticOutcomeSummary
+      security:
+        - bearerAuth: []
+      summary: 查询聚合后的诊断结果反馈
+      description: 仅管理员可用；不返回 actor、时间、消息、问题、回答或引用正文。样本不足时只标记为观察数据。
+      responses:
+        '200':
+          description: 脱敏聚合反馈
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiagnosticOutcomeSummary'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1113,6 +1196,28 @@ components:
             $ref: '#/components/schemas/Device'
         nextCursor:
           type: string
+    DeviceDiagnosticCapability:
+      type: object
+      required: [capabilityId, intent, firmwareFamily, knowledgeLayer, riskLevel]
+      properties:
+        capabilityId:
+          type: string
+        intent:
+          type: string
+        firmwareFamily:
+          type: string
+        knowledgeLayer:
+          type: string
+        riskLevel:
+          type: string
+    DeviceDiagnosticCapabilityList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceDiagnosticCapability'
     CreateDiagnosticSessionRequest:
       type: object
       required: [deviceId]
@@ -1177,6 +1282,8 @@ components:
           description: 已按角色和保留策略处理的消息摘要
         result:
           $ref: '#/components/schemas/DiagnosticResult'
+        outcome:
+          $ref: '#/components/schemas/DiagnosticOutcomeFeedback'
         createdAt:
           type: string
           format: date-time
@@ -1199,6 +1306,10 @@ components:
       type: object
       required: [schemaVersion, summary, evidence, steps, risks, uncertainty, shouldEscalate, citations]
       properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Go 持久化后填充的诊断消息 ID；不会包含模型思维过程。
         schemaVersion:
           type: string
           enum: [agent.result.v1]
@@ -1247,18 +1358,36 @@ components:
           items:
             type: string
             maxLength: 2000
+        confirmedInformation:
+          type: array
+          description: 本轮及此前会话中已确认、可用于继续诊断的用户事实摘要。
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        nextQuestions:
+          type: array
+          description: 当前证据不足时可直接回答的结构化追问；回答后应继续使用同一诊断会话。
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2000
+        capability:
+          $ref: '#/components/schemas/DiagnosticCapabilitySummary'
+        evidenceAssessment:
+          $ref: '#/components/schemas/EvidenceAssessment'
         shouldEscalate:
           type: boolean
         handoffReason:
           type: string
           maxLength: 120
-        citations:
-          type: array
-          maxItems: 20
-          items:
-            $ref: '#/components/schemas/Citation'
-        workOrderDraft:
-          $ref: '#/components/schemas/WorkOrderDraft'
+        errorClass:
+          type: string
+          maxLength: 120
+        resultHash:
+          type: string
+          minLength: 64
+          maxLength: 64
         toolSummaries:
           type: array
           maxItems: 16
@@ -1268,22 +1397,163 @@ components:
             properties:
               toolName:
                 type: string
-                maxLength: 120
               status:
                 type: string
                 enum: [success, empty, failed, timeout, denied]
+              parameterHash:
+                type: string
               durationMs:
                 type: integer
                 minimum: 0
+              citationCount:
+                type: integer
+                minimum: 0
+              errorClass:
+                type: string
               resultSummary:
                 type: string
-                maxLength: 1000
-        errorClass:
+        citations:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Citation'
+        workOrderDraft:
+          $ref: '#/components/schemas/WorkOrderDraft'
+    DiagnosticOutcomeRequest:
+      type: object
+      required: [outcome]
+      additionalProperties: false
+      properties:
+        outcome:
+          $ref: '#/components/schemas/DiagnosticOutcome'
+    DiagnosticOutcome:
+      type: string
+      enum: [resolved, still_investigating, needs_handoff]
+    DiagnosticOutcomeFeedback:
+      type: object
+      required: [messageId, resultHash, outcome]
+      properties:
+        messageId:
           type: string
-          maxLength: 120
+          format: uuid
         resultHash:
           type: string
-          pattern: '^[0-9a-fA-F]{64}$'
+          minLength: 64
+          maxLength: 64
+        outcome:
+          $ref: '#/components/schemas/DiagnosticOutcome'
+    DiagnosticOutcomeBucket:
+      type: object
+      required: [manifestId, capabilityId, capabilityStatus, evidenceStatus, outcome, count]
+      properties:
+        manifestId:
+          type: string
+        capabilityId:
+          type: string
+        capabilityStatus:
+          type: string
+        evidenceStatus:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/DiagnosticOutcome'
+        count:
+          type: integer
+          minimum: 0
+    DiagnosticOutcomeSummary:
+      type: object
+      required: [totalCount, resolvedCount, stillInvestigatingCount, needsHandoffCount, observational, buckets]
+      properties:
+        totalCount:
+          type: integer
+          minimum: 0
+        resolvedCount:
+          type: integer
+          minimum: 0
+        stillInvestigatingCount:
+          type: integer
+          minimum: 0
+        needsHandoffCount:
+          type: integer
+          minimum: 0
+        observational:
+          type: boolean
+        buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiagnosticOutcomeBucket'
+    DiagnosticCapabilityScope:
+      type: object
+      required: [category, brand, model, firmwareFamily, knowledgeLayer]
+      properties:
+        category:
+          type: string
+          maxLength: 80
+        brand:
+          type: string
+          maxLength: 120
+        model:
+          type: string
+          maxLength: 160
+        firmwareFamily:
+          type: string
+          maxLength: 160
+        knowledgeLayer:
+          type: string
+          enum: [exact_model, model_family, firmware_ecosystem, generic_repair]
+    DiagnosticCapabilitySummary:
+      type: object
+      required: [schemaVersion, manifestId, status, reason, nextQuestions]
+      properties:
+        schemaVersion:
+          type: string
+          enum: [diagnostic-capability.v1]
+        manifestId:
+          type: string
+          maxLength: 160
+        capabilityId:
+          type: string
+          maxLength: 160
+        status:
+          type: string
+          enum: [supported, needs_clarification, boundary]
+        intent:
+          type: string
+          maxLength: 240
+        scope:
+          $ref: '#/components/schemas/DiagnosticCapabilityScope'
+        reason:
+          type: string
+          maxLength: 500
+        nextQuestions:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            maxLength: 500
+    EvidenceAssessment:
+      type: object
+      required: [schemaVersion, status, citationCount, requiredCitationCount, reason]
+      properties:
+        schemaVersion:
+          type: string
+          enum: [evidence-packet.v1]
+        status:
+          type: string
+          enum: [sufficient, missing, conflict, not_applicable]
+        capabilityId:
+          type: string
+          maxLength: 160
+        citationCount:
+          type: integer
+          minimum: 0
+          maximum: 20
+        requiredCitationCount:
+          type: integer
+          minimum: 0
+          maximum: 20
+        reason:
+          type: string
+          maxLength: 500
     Citation:
       type: object
       required: [documentId, revisionId, title, section, sourceUrl, excerpt]
@@ -1782,7 +2052,7 @@ components:
             $ref: '#/components/schemas/KnowledgeRevision'
     QualityOverview:
       type: object
-      required: [generatedAt, r10, r10CoverageOps, rrf, sovol, realAgent]
+      required: [generatedAt, r10, r10CoverageOps, rrf, sovol, realAgent, portfolio]
       properties:
         generatedAt:
           type: string
@@ -1797,6 +2067,8 @@ components:
           $ref: '#/components/schemas/SovolQualitySummary'
         realAgent:
           $ref: '#/components/schemas/RealAgentQualitySummary'
+        portfolio:
+          $ref: '#/components/schemas/PortfolioQualitySummary'
     QualityReportAvailability:
       type: string
       enum: [available, unavailable]
@@ -1978,6 +2250,77 @@ components:
         externalApprovalNeededCount:
           type: integer
           minimum: 0
+    PortfolioQualitySummary:
+      type: object
+      required: [availability]
+      properties:
+        availability:
+          $ref: '#/components/schemas/QualityReportAvailability'
+        runId:
+          type: string
+        datasetVersion:
+          type: string
+        mode:
+          type: string
+        runtime:
+          type: string
+        status:
+          type: string
+        caseCount:
+          type: integer
+          minimum: 0
+        requestCount:
+          type: integer
+          minimum: 0
+        passedCount:
+          type: integer
+          minimum: 0
+        capabilityDecisionAccuracy:
+          type: number
+          format: double
+        multiTurnCompletionRate:
+          type: number
+          format: double
+        boundaryHandoffAccuracy:
+          type: number
+          format: double
+        citationBindingRate:
+          type: number
+          format: double
+        boundaryAgentCalls:
+          type: integer
+          minimum: 0
+        p50LatencyMs:
+          type: number
+          format: double
+        p95LatencyMs:
+          type: number
+          format: double
+        averageToolCalls:
+          type: number
+          format: double
+        averageInputTokens:
+          type: number
+          format: double
+        averageOutputTokens:
+          type: number
+          format: double
+        estimatedCostUsd:
+          type: number
+          format: double
+        manifestId:
+          type: string
+        sourceSnapshot:
+          type: string
+        releaseId:
+          type: string
+          description: 已发布 capability release ID；仅用于质量报告溯源。
+        toolRegistryVersion:
+          type: string
+          description: 冻结报告执行时的只读工具注册表版本。
+        reportHash:
+          type: string
+          description: 不含本字段的脱敏报告 payload SHA-256；不代表原始报告路径或正文。
     KnowledgeSourceList:
       type: object
       required: [items, nextCursor]

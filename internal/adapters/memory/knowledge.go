@@ -15,6 +15,7 @@ import (
 	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/catalog"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
 )
@@ -406,7 +407,7 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 			continue
 		}
 		source, ok := s.knowledgeSources[document.SourceID]
-		if !ok || !knowledgeAccessible(source, actor) || source.ReviewStatus != knowledge.ReviewApproved || query.ExternalEgressOnly && !source.AllowExternalProcessing || !scopeMatches(source.ApplicableBrands, query.Brand) || !modelsMatch(source.ApplicableModels, append(append([]string(nil), revision.ApplicableModels...), chunk.ApplicableModels...), query.Model) {
+		if !ok || !knowledgeAccessible(source, actor) || source.ReviewStatus != knowledge.ReviewApproved || !scopeMatches(source.ApplicableBrands, query.Brand) || !modelsMatch(source.ApplicableModels, append(append([]string(nil), revision.ApplicableModels...), chunk.ApplicableModels...), query.Model) {
 			continue
 		}
 		layer := effectiveKnowledgeLayer(source.KnowledgeLayer, revision.KnowledgeLayer)
@@ -435,6 +436,9 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 				}
 			}
 		} else if strings.TrimSpace(query.FirmwareFamily) != "" && !firmwareScopeMatches(source.ApplicableFirmwareFamilies, revision.ApplicableFirmwareFamilies, query.FirmwareFamily) {
+			continue
+		}
+		if query.ExternalEgressOnly && !externalEgressAllowed(source, revision, chunk, query, s.productModels) {
 			continue
 		}
 		text := strings.ToLower(chunk.Title + " " + chunk.Section + " " + chunk.Content)
@@ -492,6 +496,47 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 		result = result[:limit]
 	}
 	return result, nil
+}
+
+// externalEgressAllowed preserves the explicit source-level permission while
+// permitting a narrower exception for reviewed public material tied to the
+// catalog-resolved device. The exception requires a non-empty catalog ID and
+// an explicit model scope on the source, revision, or chunk; generic and
+// unbound material never qualifies for external model processing.
+func externalEgressAllowed(source knowledge.SourceRegistration, revision knowledge.DocumentRevision, chunk knowledge.Chunk, query knowledge.SearchQuery, productModels map[uuid.UUID]catalog.ProductModel) bool {
+	if source.AllowExternalProcessing {
+		return true
+	}
+	if query.ProductModelID == uuid.Nil || source.ReviewStatus != knowledge.ReviewApproved || source.Visibility != knowledge.VisibilityPublic || strings.TrimSpace(query.Brand) == "" || strings.TrimSpace(query.Model) == "" {
+		return false
+	}
+	model, ok := productModels[query.ProductModelID]
+	if !ok || !model.Matches(query.Brand, query.Model) {
+		return false
+	}
+	modelNames := append([]string{model.Model, model.Family}, model.Aliases...)
+	return strictModelScopeMatches(source.ApplicableModels, revision.ApplicableModels, chunk.ApplicableModels, modelNames)
+}
+
+func strictModelScopeMatches(sourceModels, revisionModels, chunkModels, requested []string) bool {
+	values := append(append(append([]string(nil), sourceModels...), revisionModels...), chunkModels...)
+	if len(values) == 0 || len(requested) == 0 {
+		return false
+	}
+	for _, value := range values {
+		// A wildcard is useful for ordinary local retrieval, but it is not an
+		// explicit registered-model scope and therefore cannot authorize the
+		// catalog egress exception.
+		if strings.TrimSpace(value) == "*" {
+			continue
+		}
+		for _, candidate := range requested {
+			if strings.EqualFold(strings.TrimSpace(value), strings.TrimSpace(candidate)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func knowledgeCursorBefore(source knowledge.SourceRegistration, cursor application.KnowledgeSourceCursor) bool {

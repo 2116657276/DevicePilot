@@ -1,40 +1,45 @@
 # 当前进度与事实审计
 
-审核日期：2026-08-10。本页记录当前工作区、已生成报告和本机验证的交叉核对结果；它不改写历史数据集、验收报告或来源 manifest。
+> 审计日期：2026-08-22。本文记录当前可核对结论，不重写历史快照；当前待办见 [开发计划](development-plan.md)。
 
 ## 审计结论
 
-项目的业务链路、本机运行方式和前端工作台均可验证，R10 当前不是“完成”，而是 quality_passed_coverage_limited：已支持场景的检索质量、引用和安全门禁通过，但资料覆盖仍不足。当前本机数据库迁移版本为 12；审计读取到 37 个 active revision、630 个 chunk/embedding。它们是本机演示环境事实，不代表产品覆盖率、生产并发或 SLA。
+DeviceCopilot 的后端主闭环已完成，能够在 Go 控制面内执行能力范围解析、有界多轮状态、evidence packet、citation/适用范围复核、原子持久化、published release 绑定和结果反馈聚合。当前不应继续为了“架构完整”增加数据库、缓存、Team 或工具；下一轮价值主要在前端主旅程和少量强证据测试。
 
-## 当前证据
+R10 v4 的结论仍是“质量通过、覆盖受限”：3 条 `supported` 是当前承诺域，47 条 `coverage_gap` 是应当 handoff 的产品边界。任何文档、页面或简历表述都不能把它改写为完整机型覆盖、生产准确率、真实维修成功率或 SLA。
 
-| 项目 | 最新事实 | 证据 |
+## 当前可核对事实
+
+| 范围 | 当前事实 | 证据入口 |
 | --- | --- | --- |
-| R10 v4 | 3 supported、47 coverage gap、0 supported miss、0 coverage-gap failure、0 负向门禁失败；citation 4/4；5 个固件切片各 1000 次请求无失败 | [R10 v4 报告](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json) |
-| 高风险覆盖队列 | 13 条：9 个 blocked_dependency、4 个 no_allowed_candidate；没有未审资料被激活 | [coverage queue](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/coverage-queue.json) |
-| 严格 DeepSeek | 4 条固定质量场景通过，safe_degraded_count=0；只使用受控、已审批证据 | [严格质量报告](../eval/reports/generated/r7-agent/20260809T103558Z-real-quality/report.json) |
-| Sovol PDF | 解析、正文、页码、1024 维 embedding 和 citation 均通过独立验收 | [Sovol 报告](../eval/reports/generated/sovol-pdf/20260809T103020Z/report.json) |
-| RRF | 三份资料以 reprap_firmware 生态层 active；32/32 citation、隔离与外发关闭通过 | [RRF 报告](../eval/reports/generated/rrf/20260809T103017Z/report.json) |
-| 常规门禁 | make check、go test -race ./... -count=1 与 make release-scan 已在本次审计中通过 | 本地命令输出与 [本机运行手册](runbook.md) |
+| 在线 Agent | Go gate → Pi 单 Agent → `knowledge.read.v1` → Go validation；`needs_clarification`/`boundary` 零 Pi 调用 | [架构](architecture.md)、[Agent 设计](agent-design.md)、ADR 0011 |
+| 能力发布 | release 绑定 manifest、case set、来源/审核/Embedding、runtime、模型/Prompt 和工具版本；漂移失败关闭 | [能力发布说明](capability-release.md)、ADR 0012 |
+| 离线质量 | `portfolio-quality.v1` 有 8 条冻结旅程、180 次 Fixture 请求；当前 snapshot 为通过 | [R13 Fixture 证据](evaluations/r13-portfolio-quality-fixture-2026-08-21.md) |
+| 用户结果 | 用户可对自己的诊断消息 upsert `resolved`/`still_investigating`/`needs_handoff`；管理员仅读取聚合 | ADR 0013、[API 契约](api-contract.md) |
+| 工具链 | Node 26；`govulncheck v1.7.0` 必须显式安装，缺失时 `make check` 失败 | [运行手册](runbook.md) |
+| 文档 | 当前状态、路线图、审计、架构取舍、历史索引和执行计划职责已拆分 | [开发计划](development-plan.md) |
 
-## 已验证的系统范围
+## R13 定向验收（2026-08-21）
 
-Go 是业务事实和资料状态的唯一写入者；Python 只通过受限 HTTP/MCP 协议参与解析、Embedding 和 Agent 适配，不直接连接业务数据库。资料登记、哈希、范围、许可、审计、工单确认、幂等和引用校验均由 Go 控制面执行。前端使用 /login、/workspace 和 /operations；管理员控制台只能读取脱敏质量快照，不能从浏览器触发评测、资料摄取或外发许可。
+- Pi Runtime 的官方 SDK happy path fixture 从 1 秒增至 3 秒，R7 与 local lifecycle 跨进程 fixture 从 10 秒增至 20 秒；生产 RunBudget、local lifecycle 的 30 秒外层上限和短超时负向测试不变。受影响测试和整套 Pi 测试连续复跑均通过。
+- Web 保留 Vitest 默认的 5 秒单测超时，但关闭跨文件并行，避免受限本机上多个 Ant Design/jsdom worker 争抢 CPU；完整套件为 13 个文件、43 个测试通过。这只改变测试执行拓扑，不改变页面或 API 行为。
+- `make portfolio-quality` 生成 `passed` 的脱敏报告，并在运行前验证 published runtime release、manifest、release case set 和迁移快照。报告包含 release/tool/migration/report hash；通过 `go run` 生成时 VCS build metadata 缺失会如实显示 `vcs_state=unknown`，不会伪称工作树干净。
+- 管理员质量概览只增加 `releaseId`、`toolRegistryVersion` 与 `reportHash`。报告原文、问题、Prompt、完整回答、引用正文、actor、设备、会话和本地路径不进入 HTTP API；前端以可展开的“可复现性边界”显示截断指纹。
 
-已完成的阶段包括 R0–R9 的范围内交付，以及 R10 v1–v4 的资料覆盖与评测能力。R7、R10 v1–v3 的指标和报告仍然有效，但只描述各自冻结来源快照，不能代替当前 v4 结论。
+最终验收已执行：`make install-govulncheck` 固定到 `v1.7.0`，`make portfolio-quality` 通过（8 条旅程、180 次请求），`make release-scan` 通过，`make check` 通过，`git diff --check` 通过；17 份现行 Markdown 文档的本地链接及大小写审计通过。
+
+2026-08-22 的合并前隐私审计清除了示例连接串中的本机用户名，移出了工具缓存、Playwright/Ruff/Pytest 缓存、运行时日志/二进制和 MinIO 客户端配置；`data/local/minio` 业务对象与历史评测生成物按约束保留在本机且不进入 Git。
 
 ## 仍需如实保留的限制
 
-1. R10 仍有 47 条 coverage gap。v4 重新生成 reviewed decision 后，v3 的 18 条 supported 中仅 3 条仍满足当前直接证据门，因此两份快照不可作同比趋势。
-2. 各型号中除 Ender-3 V2 外，大多是 limited 的配置或固件生态参考，不能描述为完整厂商维修资料。
-3. 严格 DeepSeek 通过的是 4 条固定、受控样本；普通启动默认关闭 Agent/MCP，结果不能外推为真实维修准确率。
-4. strict finalizer 的持久化名称仍是 deepseek_json_finalizer。它没有写能力或模型正文，但供应商名进入 Domain 与数据库约束，和供应商中立目标不完全一致；改名需要兼容迁移，本轮不修改持久化事实。
-5. WebSocket、图片业务、真实设备控制、Docker 与生产级可观测性不在当前范围。
+- Fixture 只证明冻结控制面行为。真实模型抽样必须通过外发治理、凭据和环境门；未运行时是 `not_run`，不是成功。
+- 用户反馈是观察性信号，样本不足时必须明确标注，且不自动训练、入库、改 manifest 或发布能力。
+- Web 构建仍有 544.84 kB 入口 chunk 的 Vite 提示，`npm ci` 仍报告 3 个 high severity audit 项；两项都进入下一轮 P1 的回归验证范围，当前未执行未经验证的依赖升级或分包重构。
+- 浏览器端到端覆盖、多实例运行、备份恢复和真实设备集成未构成当前简历项目的完成声明。
+- Team、覆盖扩展和生产化只在 [开发计划](development-plan.md) 的条件满足后立项。
 
 ## 可以与不可以宣称
 
-可以说明项目实现了可追溯资料摄取、PostgreSQL/pgvector 混合检索、型号/固件隔离、引用和 ACL 校验、只读 Agent、人工 handoff、工单确认、协作与本机质量验证。
+可以说：项目实现了可审计的能力范围门、证据包、受限单 Agent、冻结评测、控制面性能观察、用户结果反馈和管理员脱敏聚合。
 
-不可以说明项目覆盖全部 3D 打印机、提供厂商认证维修知识、实现自动维修或真实设备控制，或以 R2/R7 历史指标和受控 DeepSeek 样本代表生产准确率、用户规模或 SLA。
-
-当前处理顺序见 [当前工作优先级](current-priorities.md)，阶段状态见 [路线图](roadmap.md)。
+不可以说：项目已经覆盖所有 3D 打印机、模型在生产环境达到某个准确率/SLA、Fixture 等于真实模型表现、用户反馈已经自动改进知识，或多 Agent 已经带来可证实收益。

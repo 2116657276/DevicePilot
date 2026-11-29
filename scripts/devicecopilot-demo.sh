@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Start the R6.2 local demo with a deterministic Agent fixture. The fixture
+# Start the R6.2 local demo with the deterministic Pi fixture. The fixture
 # still reads citations through Go/MCP; it only replaces the external model.
 
 set -euo pipefail
@@ -54,27 +54,30 @@ else
   export AI_EMBEDDING_BACKEND=disabled
 fi
 
-export AI_AGENT_BACKEND=fixture
 export AGENT_ENABLED=true
 export AGENT_PROVIDER=fixture
 export DEEPSEEK_MODEL=r6-2-fixture
 export MCP_ENABLED=true
 export MCP_ALLOWED_ORIGINS=
+export AGENT_RUNTIME_HOST=127.0.0.1
+export AGENT_RUNTIME_PORT="${PI_AGENT_SERVICE_URL##*:}"
+export MCP_ENDPOINT="http://127.0.0.1:${HTTP_ADDR##*:}/internal/mcp"
 
 log_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicecopilot-r6-2.XXXXXX")"
 api_pid=""
 ai_pid=""
+agent_pid=""
 worker_pid=""
 frontend_pid=""
 
 cleanup() {
   trap - EXIT INT TERM
-  for pid in "$frontend_pid" "$worker_pid" "$api_pid" "$ai_pid"; do
+  for pid in "$frontend_pid" "$worker_pid" "$api_pid" "$agent_pid" "$ai_pid"; do
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
     fi
   done
-  wait "$frontend_pid" "$worker_pid" "$api_pid" "$ai_pid" 2>/dev/null || true
+  wait "$frontend_pid" "$worker_pid" "$api_pid" "$agent_pid" "$ai_pid" 2>/dev/null || true
   rm -rf "$log_dir"
 }
 trap cleanup EXIT INT TERM
@@ -89,6 +92,17 @@ ai_pid=$!
   exec go run ./cmd/api
 ) >"$log_dir/api.log" 2>&1 &
 api_pid=$!
+
+if [[ ! -d "$DEVICECOPILOT_ROOT/services/agent-runtime/node_modules" ]]; then
+  printf '%s\n' 'services/agent-runtime/node_modules 不存在；请先执行 npm ci。' >&2
+  exit 1
+fi
+(cd "$DEVICECOPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
+(
+  cd "$DEVICECOPILOT_ROOT/services/agent-runtime"
+  exec node dist/fixture-server.js
+) >"$log_dir/agent-runtime.log" 2>&1 &
+agent_pid=$!
 
 wait_for_url() {
   local url="$1"
@@ -107,6 +121,7 @@ wait_for_url() {
 
 wait_for_url "http://127.0.0.1:18090/openapi.json"
 wait_for_url "http://127.0.0.1:18080/healthz"
+wait_for_url "${PI_AGENT_SERVICE_URL%/}/healthz"
 
 if [[ "$import_approved" == "true" ]]; then
   (
@@ -134,7 +149,7 @@ if [[ ! -d "$DEVICECOPILOT_ROOT/apps/web/node_modules" ]]; then
 fi
 
 printf '%s\n' 'R6.2 demo is ready: http://127.0.0.1:18100'
-printf '%s\n' 'Go API: http://127.0.0.1:18080; deterministic Agent fixture is enabled.'
+printf '%s\n' 'Go API: http://127.0.0.1:18080; deterministic Pi fixture is enabled.'
 printf '%s\n' 'Run `make demo-eval` in another terminal for the redacted real-API acceptance report.'
 
 (

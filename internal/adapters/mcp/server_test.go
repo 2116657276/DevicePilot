@@ -129,7 +129,7 @@ func TestServerRejectsMissingOrInvalidExternalEgressAuthorization(t *testing.T) 
 	}
 }
 
-func TestServerExternalEgressUsesApprovedSourceFence(t *testing.T) {
+func TestServerExternalEgressUsesCatalogModelScopeFence(t *testing.T) {
 	fixture := newFixture(t)
 	recorder := httptest.NewRecorder()
 	arguments := fixture.commonArguments()
@@ -157,8 +157,23 @@ func TestServerExternalEgressUsesApprovedSourceFence(t *testing.T) {
 	}
 	result := response["result"].(map[string]any)
 	structured := result["structuredContent"].(map[string]any)
-	if result["isError"] != true || structured["error"].(map[string]any)["code"] != "empty_result" {
-		t.Fatalf("external search unexpectedly returned data: %#v", result)
+	if result["isError"] == true {
+		t.Fatalf("approved public catalog-scoped source was rejected for external egress: %#v", result)
+	}
+	items, ok := structured["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("external search did not return the catalog-scoped source: %#v", result)
+	}
+	citations, ok := structured["citations"].([]any)
+	if !ok || len(citations) != 1 {
+		t.Fatalf("external search omitted the governed citation: %#v", result)
+	}
+	citation, ok := citations[0].(map[string]any)
+	if !ok || citation["source_id"] != "mcp-fixture" {
+		t.Fatalf("external search returned an unexpected citation: %#v", result)
+	}
+	if citation["external_processing_approved"] != true {
+		t.Fatalf("catalog-scoped external citation was not marked as effectively approved: %#v", citation)
 	}
 }
 
@@ -200,6 +215,27 @@ func TestServerLifecycleAndReadOnlyToolDefinitions(t *testing.T) {
 	notification := fixture.request(t, "notifications/initialized", 0, nil)
 	if notification.Code != http.StatusAccepted || notification.Body.Len() != 0 {
 		t.Fatalf("initialized notification = %d %q", notification.Code, notification.Body.String())
+	}
+}
+
+func TestServerNegotiatesOfficialClientProtocolDownToSupportedVersion(t *testing.T) {
+	fixture := newFixture(t)
+	initialize := fixture.request(t, "initialize", 1, map[string]any{
+		"protocolVersion": "2025-11-25",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "official-typescript-sdk", "version": "1.30.0"},
+	})
+	if initialize.Code != http.StatusOK {
+		t.Fatalf("initialize status = %d, body = %s", initialize.Code, initialize.Body.String())
+	}
+	var body map[string]any
+	decodeBody(t, initialize, &body)
+	result, ok := body["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("initialize response = %#v", body)
+	}
+	if result["protocolVersion"] != mcp.MCPProtocolVersion {
+		t.Fatalf("negotiated protocol version = %#v", result["protocolVersion"])
 	}
 }
 
@@ -300,6 +336,23 @@ func TestServerSearchReturnsCitationsAndAudits(t *testing.T) {
 	}
 	if !auditFound {
 		t.Fatal("search audit entry not found")
+	}
+}
+
+func TestServerEvidencePolicySourceFilterIsAppliedBeforeReturn(t *testing.T) {
+	fixture := newFixture(t)
+	arguments := fixture.commonArguments()
+	arguments["query"] = "temperature safety"
+	arguments["brand"] = "Creality"
+	arguments["model"] = "Ender-3 V2"
+	arguments["top_k"] = 5
+	arguments["source_id"] = "unrelated-source"
+	response := fixture.request(t, "tools/call", 33, map[string]any{"name": "search_knowledge", "arguments": arguments})
+	var body map[string]any
+	decodeBody(t, response, &body)
+	toolResult := body["result"].(map[string]any)
+	if toolResult["isError"] != true || !strings.Contains(toolResult["structuredContent"].(map[string]any)["error"].(map[string]any)["code"].(string), "empty") {
+		t.Fatalf("unrelated source was not filtered: %#v", toolResult)
 	}
 }
 

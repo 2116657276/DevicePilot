@@ -9,13 +9,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
 )
 
 type serverMetrics struct {
-	registry  *prometheus.Registry
-	requests  *prometheus.CounterVec
-	durations *prometheus.HistogramVec
-	logins    *prometheus.CounterVec
+	registry           *prometheus.Registry
+	requests           *prometheus.CounterVec
+	durations          *prometheus.HistogramVec
+	logins             *prometheus.CounterVec
+	diagnosticOutcomes *prometheus.CounterVec
 }
 
 func newServerMetrics() *serverMetrics {
@@ -33,8 +35,12 @@ func newServerMetrics() *serverMetrics {
 			Name: "login_attempts_total",
 			Help: "Login attempts classified by a fixed outcome.",
 		}, []string{"outcome"}),
+		diagnosticOutcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "diagnostic_outcomes_total",
+			Help: "Validated diagnostic outcomes classified by fixed capability and evidence states.",
+		}, []string{"capability_status", "evidence_status", "escalated"}),
 	}
-	metrics.registry.MustRegister(metrics.requests, metrics.durations, metrics.logins)
+	metrics.registry.MustRegister(metrics.requests, metrics.durations, metrics.logins, metrics.diagnosticOutcomes)
 	return metrics
 }
 
@@ -49,6 +55,27 @@ func (m *serverMetrics) recordLogin(outcome string) {
 	default:
 		m.logins.WithLabelValues("error").Inc()
 	}
+}
+
+// recordDiagnosticOutcome intentionally uses only finite control-plane states.
+// It never records user/device/session identifiers, question text, citations,
+// model output, or raw errors as Prometheus labels.
+func (m *serverMetrics) recordDiagnosticOutcome(result diagnosis.Result) {
+	capabilityStatus := "unscoped"
+	if result.Capability != nil {
+		switch string(result.Capability.Status) {
+		case "supported", "needs_clarification", "boundary":
+			capabilityStatus = string(result.Capability.Status)
+		}
+	}
+	evidenceStatus := "not_applicable"
+	if result.EvidenceAssessment != nil {
+		switch result.EvidenceAssessment.Status {
+		case "sufficient", "missing", "conflict", "not_applicable":
+			evidenceStatus = result.EvidenceAssessment.Status
+		}
+	}
+	m.diagnosticOutcomes.WithLabelValues(capabilityStatus, evidenceStatus, strconv.FormatBool(result.ShouldEscalate)).Inc()
 }
 
 func (s *Server) metricsMiddleware(next http.Handler) http.Handler {

@@ -30,8 +30,8 @@ usage() {
     'usage: scripts/devicecopilot-local.sh {preflight|up|start|start-quality|stop|down|status|verify}' \
     '  preflight  检查本机依赖、PostgreSQL、MinIO 和已运行服务' \
     '  up         检查并启动本机依赖、服务和前端，然后打开浏览器' \
-    '  start      启动 MinIO、Python AI、Go API、Worker 和前端' \
-    '  start-quality  重启 Go/AI 并显式启动真实 DeepSeek 严格质量链路' \
+    '  start      启动 MinIO、Python AI、Go API、Worker 和前端；启用 Agent 时启动 Pi Runtime' \
+    '  start-quality  重启 Go/Python AI/Pi Runtime 并显式启动受保护的 DeepSeek 严格质量链路（本地验收请使用 AGENT_PROVIDER=fixture start）' \
     '  stop       停止本脚本启动的本机进程' \
     '  down       停止本脚本启动的进程，并关闭本次自动启动的 PostgreSQL' \
     '  status     显示服务状态，不显示密钥和完整日志' \
@@ -176,6 +176,46 @@ start_ai() {
   wait_http "${AI_SERVICE_URL%/}/openapi.json"
 }
 
+start_agent_runtime() {
+  if [[ "${AGENT_ENABLED:-false}" != "true" ]]; then
+    return 0
+  fi
+  if http_ready "${PI_AGENT_SERVICE_URL%/}/healthz"; then
+    return 0
+  fi
+  [[ -d "$DEVICECOPILOT_ROOT/services/agent-runtime/node_modules" ]] || {
+    printf '%s\n' 'services/agent-runtime/node_modules 不存在；请先在该目录执行 npm ci。' >&2
+    return 1
+  }
+  local provider="${AGENT_PROVIDER:-deepseek}"
+  case "$provider" in
+    deepseek)
+      [[ -n "${DEEPSEEK_API_KEY:-}" ]] || {
+        printf '%s\n' 'DeepSeek Pi Provider 需要通过环境变量提供 DEEPSEEK_API_KEY。' >&2
+        return 1
+      }
+      ;;
+    fixture)
+      : "${DEEPSEEK_API_KEY:=}"
+      export DEEPSEEK_API_KEY
+      ;;
+    *)
+      printf '不支持的 AGENT_PROVIDER：%s（可选 deepseek 或 fixture）。\n' "$provider" >&2
+      return 1
+      ;;
+  esac
+  clear_stale_pid agent-runtime
+  if ! managed_running agent-runtime; then
+    (cd "$DEVICECOPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
+    (
+      cd "$DEVICECOPILOT_ROOT/services/agent-runtime"
+      exec nohup node dist/server.js
+    ) >"$(log_file agent-runtime)" 2>&1 < /dev/null &
+    echo "$!" > "$(pid_file agent-runtime)"
+  fi
+  wait_http "${PI_AGENT_SERVICE_URL%/}/healthz"
+}
+
 start_api() {
   if http_ready "http://127.0.0.1:${HTTP_ADDR##*:}/healthz"; then
     return 0
@@ -235,10 +275,15 @@ start_all() {
   init_bucket
   start_ai
   build_go_runtime
+  start_agent_runtime
   start_api
   start_worker
   start_web
-  printf '%s\n' '本机服务已启动：Go 18080、AI 18090、前端 18100、MinIO 9000。'
+  if [[ "${AGENT_ENABLED:-false}" == "true" ]]; then
+    printf '%s\n' '本机服务已启动：Go 18080、Python AI 18090、Pi Agent 18110、前端 18100、MinIO 9000。'
+  else
+    printf '%s\n' '本机服务已启动：Go 18080、Python AI 18090、前端 18100、MinIO 9000；Pi Agent 未启用。'
+  fi
 }
 
 start_quality() {
@@ -256,6 +301,7 @@ start_quality() {
   # Go/AI 进程，让这些显式开关真正传递到新进程。
   stop_one worker || true
   stop_one api || true
+  stop_one agent-runtime || true
   stop_one ai || true
   start_all
 }
@@ -286,6 +332,7 @@ stop_all() {
   stop_one web
   stop_one worker
   stop_one api
+  stop_one agent-runtime
   stop_one ai
   stop_one minio
 }
@@ -344,6 +391,7 @@ print_service() {
 status_all() {
   print_service minio "http://127.0.0.1:${MINIO_ENDPOINT##*:}/minio/health/live"
   print_service ai "${AI_SERVICE_URL%/}/openapi.json"
+  print_service agent-runtime "${PI_AGENT_SERVICE_URL%/}/healthz"
   print_service api "http://127.0.0.1:${HTTP_ADDR##*:}/healthz"
   print_service worker "http://127.0.0.1:1/worker-not-http"
   print_service web "http://127.0.0.1:${WEB_PORT}"

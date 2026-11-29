@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type Store struct {
 	devices               map[uuid.UUID]device.Device
 	diagnostic            map[uuid.UUID]diagnosis.Session
 	diagnosticMessages    map[uuid.UUID][]application.DiagnosticMessageRecord
+	diagnosticOutcomes    map[uuid.UUID]diagnosis.OutcomeFeedback
 	workOrders            map[uuid.UUID]workorder.WorkOrder
 	events                map[uuid.UUID][]workorder.Event
 	comments              map[uuid.UUID][]workorder.Comment
@@ -67,7 +69,7 @@ func NewStore() *Store {
 	store := &Store{
 		users: make(map[uuid.UUID]identity.User), usersByEmail: make(map[string]uuid.UUID), passwords: make(map[uuid.UUID]string),
 		sessions: make(map[string]application.SessionRecord), devices: make(map[uuid.UUID]device.Device), diagnostic: make(map[uuid.UUID]diagnosis.Session),
-		workOrders: make(map[uuid.UUID]workorder.WorkOrder), events: make(map[uuid.UUID][]workorder.Event), comments: make(map[uuid.UUID][]workorder.Comment), repairResults: make(map[uuid.UUID]workorder.RepairResult), idempotency: make(map[string]idempotencyRecord), diagnosticMessages: make(map[uuid.UUID][]application.DiagnosticMessageRecord),
+		workOrders: make(map[uuid.UUID]workorder.WorkOrder), events: make(map[uuid.UUID][]workorder.Event), comments: make(map[uuid.UUID][]workorder.Comment), repairResults: make(map[uuid.UUID]workorder.RepairResult), idempotency: make(map[string]idempotencyRecord), diagnosticMessages: make(map[uuid.UUID][]application.DiagnosticMessageRecord), diagnosticOutcomes: make(map[uuid.UUID]diagnosis.OutcomeFeedback),
 		knownCitations: make(map[string]diagnosis.Citation), initialInputs: make(map[uuid.UUID]string),
 		knowledgeSources: make(map[uuid.UUID]knowledge.SourceRegistration), knowledgeSourceByKey: make(map[string]uuid.UUID), knowledgeDocuments: make(map[uuid.UUID]knowledge.Document),
 		knowledgeRevisions: make(map[uuid.UUID]knowledge.DocumentRevision), knowledgeChunks: make(map[uuid.UUID]knowledge.Chunk), knowledgeEmbeddings: make(map[string]knowledge.Embedding), knowledgeIdempotency: make(map[string]string), knowledgeTasks: make(map[string]application.EnqueuedTask), productModels: make(map[uuid.UUID]catalog.ProductModel),
@@ -307,6 +309,10 @@ func (s *Store) GetDiagnosticSessionHistory(_ context.Context, actor identity.Us
 		}
 		copyValue := value
 		copyValue.Result = application.RedactDiagnosticResult(value.Result)
+		if outcome, ok := s.diagnosticOutcomes[value.ID]; ok {
+			copyOutcome := outcome
+			copyValue.Outcome = &copyOutcome
+		}
 		result = append(result, copyValue)
 		nextCursor = copyValue.Sequence
 	}
@@ -320,6 +326,112 @@ func (s *Store) GetDiagnosticSessionHistory(_ context.Context, actor identity.Us
 		}
 	}
 	return application.DiagnosticSessionHistory{Session: session, Messages: result, CurrentDraft: currentDraft, NextCursor: nextCursor}, nil
+}
+
+func (s *Store) UpsertDiagnosticOutcome(_ context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome, entry audit.Entry) (diagnosis.OutcomeFeedback, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if outcome.Validate() != nil || messageID == uuid.Nil {
+		return diagnosis.OutcomeFeedback{}, domain.ErrValidation
+	}
+	for sessionID, messages := range s.diagnosticMessages {
+		session, ok := s.diagnostic[sessionID]
+		if !ok {
+			continue
+		}
+		for index := range messages {
+			if messages[index].ID != messageID {
+				continue
+			}
+			if session.OwnerID != actor.ID {
+				return diagnosis.OutcomeFeedback{}, domain.ErrForbidden
+			}
+			feedback := diagnosis.OutcomeFeedback{MessageID: messageID, ResultHash: messages[index].Result.ResultHash, Outcome: outcome, UpdatedAt: entry.CreatedAt.UTC()}
+			if feedback.Validate() != nil {
+				return diagnosis.OutcomeFeedback{}, domain.ErrConflict
+			}
+			s.diagnosticOutcomes[messageID] = feedback
+			copyFeedback := feedback
+			messages[index].Outcome = &copyFeedback
+			s.diagnosticMessages[sessionID] = messages
+			s.auditEntries = append(s.auditEntries, entry)
+			return feedback, nil
+		}
+	}
+	return diagnosis.OutcomeFeedback{}, domain.ErrNotFound
+}
+
+func (s *Store) GetDiagnosticOutcomeSummary(_ context.Context, actor identity.User) (application.DiagnosticOutcomeSummary, error) {
+	if actor.Role != identity.RoleAdmin {
+		return application.DiagnosticOutcomeSummary{}, domain.ErrForbidden
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := application.DiagnosticOutcomeSummary{Buckets: make([]application.DiagnosticOutcomeBucket, 0)}
+	counts := make(map[string]*application.DiagnosticOutcomeBucket)
+	for messageID, feedback := range s.diagnosticOutcomes {
+		var stored diagnosis.Result
+		found := false
+		for _, messages := range s.diagnosticMessages {
+			for _, message := range messages {
+				if message.ID == messageID {
+					stored = message.Result
+					found = true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		manifestID, capabilityID, capabilityStatus, evidenceStatus := "", "", "", ""
+		if stored.Capability != nil {
+			manifestID, capabilityID, capabilityStatus = stored.Capability.ManifestID, stored.Capability.CapabilityID, string(stored.Capability.Status)
+		}
+		if stored.EvidenceAssessment != nil {
+			evidenceStatus = stored.EvidenceAssessment.Status
+		}
+		key := strings.Join([]string{manifestID, capabilityID, capabilityStatus, evidenceStatus, string(feedback.Outcome)}, "\x00")
+		bucket, ok := counts[key]
+		if !ok {
+			bucket = &application.DiagnosticOutcomeBucket{ManifestID: manifestID, CapabilityID: capabilityID, CapabilityStatus: capabilityStatus, EvidenceStatus: evidenceStatus, Outcome: feedback.Outcome}
+			counts[key] = bucket
+		}
+		bucket.Count++
+		result.TotalCount++
+		switch feedback.Outcome {
+		case diagnosis.OutcomeResolved:
+			result.ResolvedCount++
+		case diagnosis.OutcomeStillInvestigating:
+			result.StillInvestigatingCount++
+		case diagnosis.OutcomeNeedsHandoff:
+			result.NeedsHandoffCount++
+		}
+	}
+	for _, bucket := range counts {
+		result.Buckets = append(result.Buckets, *bucket)
+	}
+	sort.Slice(result.Buckets, func(i, j int) bool {
+		left, right := result.Buckets[i], result.Buckets[j]
+		if left.ManifestID != right.ManifestID {
+			return left.ManifestID < right.ManifestID
+		}
+		if left.CapabilityID != right.CapabilityID {
+			return left.CapabilityID < right.CapabilityID
+		}
+		if left.CapabilityStatus != right.CapabilityStatus {
+			return left.CapabilityStatus < right.CapabilityStatus
+		}
+		if left.EvidenceStatus != right.EvidenceStatus {
+			return left.EvidenceStatus < right.EvidenceStatus
+		}
+		return left.Outcome < right.Outcome
+	})
+	result.Observational = result.TotalCount < 10
+	return result, nil
 }
 
 func (s *Store) ValidateCitations(_ context.Context, _ identity.User, _ uuid.UUID, citations []diagnosis.Citation) error {

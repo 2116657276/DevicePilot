@@ -1,0 +1,47 @@
+import { z } from "zod";
+
+export interface RuntimeConfig {
+  provider: "deepseek" | "fixture";
+  host: string;
+  port: number;
+  internalSharedSecret: string;
+  mcpEndpoint: string;
+  deepseekApiKey: string;
+  deepseekModel: string;
+  runTimeoutMs: number;
+  maxRequestBytes: number;
+}
+
+const environmentSchema = z.object({
+  AGENT_RUNTIME_HOST: z.string().default("127.0.0.1"),
+  AGENT_RUNTIME_PORT: z.coerce.number().int().min(1).max(65_535).default(18_110),
+  INTERNAL_SHARED_SECRET: z.string().trim().min(1),
+  MCP_ENDPOINT: z.string().trim().min(1),
+  AGENT_PROVIDER: z.enum(["deepseek", "fixture"]).default("deepseek"),
+  DEEPSEEK_API_KEY: z.string().trim().default(""),
+  DEEPSEEK_MODEL: z.string().trim().min(1).default("deepseek-chat"),
+  AGENT_RUN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(30_000),
+  AGENT_MAX_REQUEST_BYTES: z.coerce.number().int().min(1_024).max(1_048_576).default(65_536),
+});
+
+export function loadConfig(environment: Record<string, string | undefined> = process.env): RuntimeConfig {
+  const parsed = environmentSchema.parse(environment);
+  if (parsed.AGENT_PROVIDER === "deepseek" && parsed.DEEPSEEK_API_KEY.length === 0) {
+    throw new Error("DEEPSEEK_API_KEY is required for the DeepSeek Pi provider");
+  }
+  const endpoint = new URL(parsed.MCP_ENDPOINT);
+  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+    throw new Error("MCP endpoint must be an HTTP URL without credentials, query or fragment");
+  }
+  return {
+    provider: parsed.AGENT_PROVIDER,
+    host: parsed.AGENT_RUNTIME_HOST,
+    port: parsed.AGENT_RUNTIME_PORT,
+    internalSharedSecret: parsed.INTERNAL_SHARED_SECRET,
+    mcpEndpoint: endpoint.toString(),
+    deepseekApiKey: parsed.DEEPSEEK_API_KEY,
+    deepseekModel: parsed.DEEPSEEK_MODEL,
+    runTimeoutMs: parsed.AGENT_RUN_TIMEOUT_MS,
+    maxRequestBytes: parsed.AGENT_MAX_REQUEST_BYTES,
+  };
+}

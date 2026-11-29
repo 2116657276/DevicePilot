@@ -2,15 +2,18 @@ package httpadapter
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
 	"testing"
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/agent"
+	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
 	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
 	"github.com/zhoujianlin/DeviceCopilot/internal/application"
 	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
@@ -69,6 +72,65 @@ func TestSecurityHeadersCoverPublicProtectedAndNotFoundResponses(t *testing.T) {
 			assertSecurityHeaders(t, recorder.Header())
 		})
 	}
+}
+
+func TestListDeviceDiagnosticCapabilitiesRestrictsToOwnedExactSupportedSlices(t *testing.T) {
+	manifest, err := capabilityadapter.LoadManifest(filepath.Join("..", "..", "..", "data", "capabilities", "diagnostic-capabilities.v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := memory.NewStore()
+	app, err := application.NewService(application.ServiceOptions{Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{}, Passwords: application.BcryptPasswordHasher{Cost: 4}, Agent: agent.Unavailable{}, CapabilityManifest: &manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := app.Register(context.Background(), application.RegisterCommand{Email: "catalog-owner@example.com", Password: "correct horse", DisplayName: "Catalog Owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerLogin, err := app.Login(context.Background(), application.LoginCommand{Email: "catalog-owner@example.com", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Register(context.Background(), application.RegisterCommand{Email: "catalog-foreign@example.com", Password: "correct horse", DisplayName: "Catalog Foreign"}); err != nil {
+		t.Fatal(err)
+	}
+	foreignLogin, err := app.Login(context.Background(), application.LoginCommand{Email: "catalog-foreign@example.com", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := app.CreateDevice(context.Background(), application.CreateDeviceCommand{Actor: owner, Brand: "Voron", Model: "V2.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewServer(app, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	response := doJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/devices/"+device.ID.String()+"/diagnostic-capabilities", ownerLogin.SessionToken, nil)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("catalog status = %d, body = %s", response.StatusCode, readBody(response))
+	}
+	var catalog deviceDiagnosticCapabilityListResponse
+	if err := json.NewDecoder(response.Body).Decode(&catalog); err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if len(catalog.Items) != 2 || catalog.Items[0].CapabilityID != "voron-v24-klipper-configuration-organization" || catalog.Items[1].CapabilityID != "voron-v24-motion-calibration" {
+		t.Fatalf("catalog items = %#v", catalog.Items)
+	}
+	if catalog.Items[0].FirmwareFamily != "klipper" || catalog.Items[0].KnowledgeLayer != "exact_model" || catalog.Items[0].RiskLevel != "low" {
+		t.Fatalf("catalog item unexpectedly omitted scope summary: %#v", catalog.Items[0])
+	}
+
+	foreignResponse := doJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/devices/"+device.ID.String()+"/diagnostic-capabilities", foreignLogin.SessionToken, nil)
+	if foreignResponse.StatusCode != http.StatusNotFound {
+		t.Fatalf("foreign catalog status = %d, body = %s", foreignResponse.StatusCode, readBody(foreignResponse))
+	}
+	foreignResponse.Body.Close()
 }
 
 func assertSecurityHeaders(t *testing.T, headers http.Header) {
@@ -326,7 +388,7 @@ func TestHTTPVerticalSlice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(metricsBody, []byte("http_requests_total")) || !bytes.Contains(metricsBody, []byte("login_attempts_total")) || bytes.Contains(metricsBody, []byte("customer@example.com")) {
+	if !bytes.Contains(metricsBody, []byte("http_requests_total")) || !bytes.Contains(metricsBody, []byte("login_attempts_total")) || !bytes.Contains(metricsBody, []byte("diagnostic_outcomes_total")) || !bytes.Contains(metricsBody, []byte(`capability_status="unscoped"`)) || bytes.Contains(metricsBody, []byte("customer@example.com")) || bytes.Contains(metricsBody, []byte("无法确认的故障")) {
 		t.Fatalf("unexpected metrics body = %s", metricsBody)
 	}
 }

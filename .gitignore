@@ -4,6 +4,8 @@
 .vscode/
 .worktrees/
 .playwright-cli/
+.cache/
+.superpowers/
 
 # Secrets and local environment
 .env

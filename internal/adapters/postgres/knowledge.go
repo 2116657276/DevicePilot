@@ -702,9 +702,6 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		"r.status = 'active'",
 		"(src.visibility = 'public' OR (src.visibility = 'internal' AND $4 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))",
 	}
-	if query.ExternalEgressOnly {
-		filters = append(filters, "src.allow_external_processing = true")
-	}
 	argNumber := 5
 	if query.RevisionUpdatedBefore != nil {
 		filters = append(filters, fmt.Sprintf("r.updated_at <= $%d", argNumber))
@@ -801,6 +798,35 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		// for an unknown brand/model query, where it would look like evidence
 		// for the wrong device.
 		filters = append(filters, "NOT (COALESCE(NULLIF(r.knowledge_layer, ''), NULLIF(src.knowledge_layer, ''), 'exact_model') IN ('firmware_ecosystem', 'generic_repair') AND (COALESCE(jsonb_typeof(src.applicable_brands), 'null') <> 'array' OR src.applicable_brands = '[]'::jsonb) AND (COALESCE(jsonb_typeof(src.applicable_models), 'null') <> 'array' OR src.applicable_models = '[]'::jsonb) AND (COALESCE(jsonb_typeof(r.applicable_models), 'null') <> 'array' OR r.applicable_models = '[]'::jsonb) AND (COALESCE(jsonb_typeof(c.applicable_models), 'null') <> 'array' OR c.applicable_models = '[]'::jsonb))")
+	}
+	if query.ExternalEgressOnly {
+		// The source-level permission remains the compatibility path. The
+		// catalog exception is deliberately narrower: callers must provide a
+		// resolved catalog ID plus a non-empty brand/model query, the source must
+		// be public (the visibility filter above still protects other callers),
+		// and at least one source/revision/chunk model scope must match the
+		// requested model. Empty arrays and generic unbound material do not pass.
+		if query.ProductModelID == uuid.Nil || strings.TrimSpace(query.Brand) == "" || strings.TrimSpace(query.Model) == "" {
+			filters = append(filters, "src.allow_external_processing = true")
+		} else {
+			catalogModelArg := argNumber
+			args = append(args, query.ProductModelID)
+			argNumber++
+			catalogBrandArg := argNumber
+			args = append(args, strings.TrimSpace(query.Brand))
+			argNumber++
+			catalogModelNameArg := argNumber
+			args = append(args, strings.TrimSpace(query.Model))
+			argNumber++
+			modelJSON, err := json.Marshal([]string{strings.TrimSpace(query.Model)})
+			if err != nil {
+				return nil, err
+			}
+			modelScopeArg := argNumber
+			args = append(args, modelJSON)
+			argNumber++
+			filters = append(filters, fmt.Sprintf("(src.allow_external_processing = true OR (src.visibility = 'public' AND EXISTS (SELECT 1 FROM product_models catalog_model WHERE catalog_model.id = $%d AND catalog_model.status <> 'retired' AND lower(catalog_model.brand) = lower($%d) AND (lower(catalog_model.model) = lower($%d) OR lower(catalog_model.family) = lower($%d) OR catalog_model.aliases @> jsonb_build_array($%d::text))) AND (EXISTS (SELECT 1 FROM knowledge_revision_models scoped_model WHERE scoped_model.revision_id = r.id AND scoped_model.product_model_id = $%d) OR src.applicable_models @> $%d::jsonb OR r.applicable_models @> $%d::jsonb OR c.applicable_models @> $%d::jsonb)))", catalogModelArg, catalogBrandArg, catalogModelNameArg, catalogModelNameArg, catalogModelNameArg, catalogModelArg, modelScopeArg, modelScopeArg, modelScopeArg))
+		}
 	}
 	vectorPlaceholder := 0
 	embeddingModelPlaceholder := 0

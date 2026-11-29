@@ -1,6 +1,6 @@
 # R10 复核、PDF 与候选资料隔离
 
-> 本文记录 v2/v3 复核与独立资料处置的历史边界。当前 R10 状态以 [`r10-v4-coverage-ops.md`](r10-v4-coverage-ops.md) 为准。
+> 本文记录 v2/v3 复核与独立资料处置的历史边界。当前 R10 状态以 [`R10-V4-COVERAGE-OPS.md`](R10-V4-COVERAGE-OPS.md) 为准。
 
 ## v3 结论（历史）
 

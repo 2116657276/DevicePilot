@@ -4,7 +4,9 @@
 
 首版只提供 `knowledge.read.v1` 只读工具，不实现 Work Order MCP。MCP 是工具协议和边界，不替代 Go 内部 Service，也不允许模型直接连接 PostgreSQL、MinIO、任意网络地址或工单写入接口。
 
-MCP Server 由 Go 适配层提供，Python 在 R3 通过窄型 `httpx` Client 调用，R4 已由 PydanticAI 负责只读工具编排。每次调用由 Go 完成身份、对象权限、参数长度、查询超时、结果裁剪和读取审计。当前 Go 已提供无状态 JSON-RPC/HTTP 适配器，默认仍关闭；只有显式设置 `MCP_ENABLED=true` 且具备知识依赖时才挂载 `/internal/mcp`。R5.1 已把工具摘要和引用接入诊断事务；本机持久演示库在迁移后尚未重新执行真实 Agent 请求，因此三类运行记录当前为空。
+MCP Server 由 Go 适配层提供，当前在线客户端是 TypeScript Pi Runtime 中锁定版本的官方 MCP Client。每次调用仍由 Go 完成身份、对象权限、参数长度、查询超时、结果裁剪和读取审计。当前 Go 适配器默认关闭；只有显式设置 `MCP_ENABLED=true` 且具备知识依赖时才挂载 `/internal/mcp`。
+
+主 Agent 迁移期不替换 Go MCP Server。当前适配器还承担 Origin、外发资料授权、每 actor 并发、batch 时长与累计响应上限；官方 Go MCP SDK 只有在独立黑盒兼容测试覆盖这些行为后才可等价替换协议层。`knowledge.read.v1` 的工具语义、权限和结果 envelope 不因客户端迁移而改变。
 
 公开 OpenAPI 不包含该内部路径。未显式启用时 `/internal/mcp` 不挂载（通常返回 404）；启用但知识依赖不可用时才返回相应的 `knowledge_not_ready`/依赖错误。不能用空的“成功结果”伪造知识能力。
 
@@ -39,15 +41,15 @@ MCP Server 由 Go 适配层提供，Python 在 R3 通过窄型 `httpx` Client �
 
 当前实现选择单一 `POST /internal/mcp` 入口，接收 JSON-RPC 2.0 的 `initialize`、`ping`、`tools/list`、`tools/call` 和通知；支持单条消息与批量消息，不提供 GET/SSE。每个请求都要求 `Authorization: Bearer <session-token>`，`tools/call` 内的 `actor_id` 必须与 Go 会话身份一致；请求体上限为 1 MiB，查询 deadline 和工具预算由 Go 取较早者。HTTP `Origin` 只有在 `MCP_ALLOWED_ORIGINS` 中显式登记时才允许，未提供 Origin 的本机服务请求不受此项影响。
 
-外发模式是内部质量评测专用边界，不是公开 API。请求必须同时带 `X-DeviceCopilot-External-Egress: approved-sources` 和与服务端配置完全一致的 `X-Internal-Shared-Secret`；缺失、错误或模式值不匹配时返回 `403`，不能回退到普通检索。外发检索只允许 `allow_external_processing=true` 的 `active/approved` revision，且 `search_approved_cases` 在该模式下始终返回空结果。外发质量夹具可以显式传入 `firmware_family`，但仍受来源 manifest 的固件族、revision、品牌/型号范围和 citation 白名单约束；普通业务调用不使用该内部断言。
+外发模式是内部质量评测专用边界，不是公开 API。请求必须同时带 `X-DeviceCopilot-External-Egress: approved-sources` 和与服务端配置完全一致的 `X-Internal-Shared-Secret`；缺失、错误或模式值不匹配时返回 `403`，不能回退到普通检索。外发检索允许两类资料：显式标记 `allow_external_processing=true` 的 `active/approved` revision，或通过 `knowledge-egress.v1` 目录例外的资料（已登记且未 retired 的型号、brand/model 一致、source 为 `public/approved`，并且 source/revision/chunk 具备具体型号范围）。通配符、空范围、未绑定型号、内部/私有/待审核资料均拒绝外发；`search_approved_cases` 在该模式下始终返回空结果。外发质量夹具可以显式传入 `firmware_family`，但仍受来源 manifest 的固件族、revision、品牌/型号范围和 citation 白名单约束；普通业务调用不使用该内部断言。返回 citation 的 `external_processing_approved` 表示本次请求的有效外发授权，不仅是来源清单的原始布尔值。
 
 适配器只调用现有 `KnowledgeTools`，不会新增数据库路径、对象下载路径或写入工具。调用结果使用 MCP `structuredContent` 携带本节定义的 `knowledge.read.v1` envelope；完整引用字段和对象权限仍由 Go Application/Store 决定。
 
-## Python Client
+## Agent Client
 
-Python 侧使用 `services/ai/app/mcp/client.py` 的窄型 `httpx` Client，不引入 MCP SDK，也不连接 PostgreSQL、MinIO 或其他业务服务。Client 只接受配置注入的 `/internal/mcp` endpoint、调用方提供的 Go session token 和 actor UUID；工具方法不能修改 endpoint，也不接受任意 URL、文件路径、SQL 或 Shell 参数。
+在线客户端使用 `services/agent-runtime/` 中锁定版本的官方 MCP TypeScript SDK。它只接受配置注入的 `/internal/mcp` endpoint、调用方提供的 Go session token 和 actor UUID；工具方法不能修改 endpoint，也不接受任意 URL、文件路径、SQL 或 Shell 参数。Python 不再提供第二套在线 MCP Client。
 
-Client 首次使用时依次调用 `initialize` 和 `tools/list`，严格确认 `2025-06-18`、七个工具、`readOnlyHint=true`、`destructiveHint=false`、`additionalProperties=false`。除五个知识检索工具外，新增的 `resolve_device_model` 和 `list_supported_models` 只读取规范化型号目录，不改变设备或资料。工具调用自动附带 `schema_version`、`tool_call_id`、`actor_id` 和工具预算内的 `query_deadline`，固定使用 `Authorization: Bearer`、`Accept: application/json` 和 `MCP-Protocol-Version` 请求头。
+Client 首次使用时依次调用 `initialize` 和 `tools/list`，严格确认协商版本、七个工具、`readOnlyHint=true`、`destructiveHint=false`、`additionalProperties=false`。Runtime 还必须确认活动 Agent 工具集合与这七个工具完全相等，任何 Pi 内置 Coding Tool 或额外扩展工具都会使 readiness 失败。工具调用自动附带 `schema_version`、`tool_call_id`、`actor_id` 和预算内的 `query_deadline`，固定使用 Bearer 身份和 MCP 协议头。
 
 Client 将 JSON-RPC、HTTP 和 `structuredContent` 错误归一为 `validation_error`、`unauthorized`、`forbidden`、`not_found`、`empty_result`、`revision_conflict`、`timeout`、`dependency_unavailable`、`knowledge_not_ready` 或 `protocol_error`。只有只读超时和依赖不可用允许一次相同请求重试；它不会记录 token、完整查询或响应正文。响应大小分别遵守设备 8 KiB、故障码 16 KiB、章节 32 KiB、检索/案例 64 KiB 限制。
 
@@ -266,4 +268,4 @@ Client 将 JSON-RPC、HTTP 和 `structuredContent` 错误归一为 `validation_e
 - 撤销 revision、型号不匹配和 citation 缺失必须失败；
 - timeout、dependency unavailable、MCP 未启用和重复调用可安全处理；
 - MCP 工具不存在任何提交工单、状态变更、分配工程师或任意 SQL 路径；
-- Python Client 只依赖 MCP 契约，不直接连接业务数据库。
+- Agent Client 只依赖 MCP 契约，不直接连接业务数据库；迁移期 Python Client 同样受此约束。

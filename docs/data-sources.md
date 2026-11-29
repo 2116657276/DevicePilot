@@ -40,7 +40,9 @@ Prusa Error Codes 仓库 <https://github.com/prusa3d/Prusa-Error-Codes> 的 Budd
 | [Klipper3d/klipper](https://github.com/Klipper3d/klipper) | 同上 | `printer-elegoo-neptune2-2021.cfg`、`printer-elegoo-neptune3-pro-2023.cfg` | `model_family` | Elegoo Neptune | `approved/active` |
 | [MarlinFirmware/Configurations](https://github.com/MarlinFirmware/Configurations/releases) | `2.1.2.7` / `0f1288e5d270bc19d964515860300b3e260ed022` | Ender-3 S1 README、Neptune 2/2S/2D README 和 USB 说明 | `exact_model` / `model_family` | Creality Ender-3 S1、Elegoo Neptune | `approved/active` |
 
-Klipper 和 Marlin Configurations 仓库页面均声明 GPL-3.0；本项目只把这些原件作为经过审核的本地索引和引用依据，不把配置文件当成厂商维修手册，也不执行其中的 G-Code、固件刷写或打印机控制动作。固定 Klipper 配置已由管理员在固定 revision/hash 上登记为允许受控本机 DeepSeek 质量链路外发；RRF 三份资料仅允许本地索引、引用和开发验证，`allow_external_processing=false`，不会进入外部模型 payload。其余资料和所有用户资料也保持 `false`。RRF 仍只作为 `reprap_firmware` 生态证据，不绑定品牌/型号，也不进入 R10 分母。
+Klipper 和 Marlin Configurations 仓库页面均声明 GPL-3.0；本项目只把这些原件作为经过审核的本地索引和引用依据，不把配置文件当成厂商维修手册，也不执行其中的 G-Code、固件刷写或打印机控制动作。固定 Klipper 配置已由管理员在固定 revision/hash 上登记为允许受控本机 DeepSeek 质量链路外发；RRF 三份资料仅允许本地索引、引用和开发验证，`allow_external_processing=false` 且没有型号范围，不会进入外部模型 payload。其他资料和所有用户资料的 manifest 开关也保持 `false`；只有 `knowledge-egress.v1` 定义的 approved/public、目录型号已解析且模型范围命中的公开资料例外可以被裁剪后外发。RRF 仍只作为 `reprap_firmware` 生态证据，不绑定品牌/型号，也不进入 R10 分母。
+
+外发判断遵循 `knowledge-egress.v1`。除来源显式 `allow_external_processing=true` 外，只有已解析的非空目录型号、`approved/public` 来源以及 source/revision/chunk 至少一层明确命中该型号（或 PostgreSQL 的 revision-model 绑定）时，才允许裁剪后的证据进入外部模型；通配符范围、未绑定的通用固件资料、RRF、用户资料、内部案例、未审核来源和型号冲突结果仍禁止外发。
 
 本轮新增 15 个知识文件和 2 个许可证原件，合计约 448 KB。数量足以验证第二品牌和多型号的检索隔离、型号解析和证据降级，但还不能据此宣称 Elegoo 或 Creality 其他型号已经完成完整售后覆盖。R7 下一步必须建立独立的多品牌评测集和真实 revision/chunk 绑定。
 

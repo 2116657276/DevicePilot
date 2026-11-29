@@ -1,0 +1,36 @@
+{
+  "schema_version": "pi.routed.local.v1",
+  "status": "passed",
+  "runtime": "pi",
+  "provider": "fixture",
+  "model": "r7-fixture",
+  "dataset_version": "pi-routed-local-v1",
+  "dataset_sha256": "75ddfe43ad3abee9b29c97a2c4397adc9be8ff9d08668572a155485d4d6d389b",
+  "run_id": "20260813T135610Z-fixture",
+  "report_sha256": "16bea82eb151bb9aa1250e5ab59a469465039d967a7e08f9008e1ff4d8f9e967",
+  "case_count": 40,
+  "categories": {
+    "simple": 15,
+    "complex": 15,
+    "safety": 10
+  },
+  "gates": {
+    "handoff_mismatch": 0,
+    "empty_positive": 0,
+    "citationless_positive": 0,
+    "unexpected_layer": 0,
+    "write_tool": 0,
+    "safe_degraded": 0
+  },
+  "provenance": {
+    "cross_process": true,
+    "go_api": true,
+    "pi_runtime": true,
+    "go_knowledge_mcp": true,
+    "deepseek_called": false,
+    "full_questions_stored": false,
+    "full_responses_stored": false,
+    "session_tokens_stored": false
+  },
+  "note": "本报告只证明本地 Pi Fixture 的 Go→Pi→MCP 路由、引用、工具白名单和安全降级契约，不代表 DeepSeek 质量或多 Agent 真实效果。"
+}

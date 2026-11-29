@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
 )
 
 type SessionStatus string
@@ -31,6 +32,10 @@ type Session struct {
 type Citation struct {
 	DocumentID       uuid.UUID `json:"documentId"`
 	RevisionID       uuid.UUID `json:"revisionId"`
+	SourceID         string    `json:"sourceId,omitempty"`
+	ChunkID          string    `json:"chunkId,omitempty"`
+	Revision         string    `json:"revision,omitempty"`
+	ContentHash      string    `json:"contentHash,omitempty"`
 	Title            string    `json:"title"`
 	Section          string    `json:"section"`
 	Page             int       `json:"page,omitempty"`
@@ -61,22 +66,53 @@ type ToolSummary struct {
 	ResultSummary string `json:"resultSummary,omitempty"`
 }
 
+// CapabilitySummary is the bounded, user-visible explanation of why a
+// diagnostic turn is supported, needs clarification, or is outside the
+// published scope. It deliberately contains no model reasoning trace.
+type CapabilitySummary struct {
+	SchemaVersion string            `json:"schemaVersion"`
+	ManifestID    string            `json:"manifestId"`
+	CapabilityID  string            `json:"capabilityId,omitempty"`
+	Status        capability.Status `json:"status"`
+	Intent        string            `json:"intent,omitempty"`
+	Scope         *capability.Scope `json:"scope,omitempty"`
+	Reason        string            `json:"reason"`
+	NextQuestions []string          `json:"nextQuestions"`
+}
+
+// EvidenceAssessment is the minimal evidence packet exposed by the control
+// plane. Citation content remains in the result; this summary records only
+// whether the evidence gate was sufficient for the resolved capability.
+type EvidenceAssessment struct {
+	SchemaVersion         string `json:"schemaVersion"`
+	Status                string `json:"status"`
+	CapabilityID          string `json:"capabilityId,omitempty"`
+	CitationCount         int    `json:"citationCount"`
+	RequiredCitationCount int    `json:"requiredCitationCount"`
+	Reason                string `json:"reason"`
+}
+
 type Result struct {
-	Summary            string          `json:"summary"`
-	Evidence           []string        `json:"evidence"`
-	Steps              []string        `json:"steps"`
-	UserSteps          []string        `json:"userSteps,omitempty"`
-	ProfessionalSteps  []string        `json:"professionalSteps,omitempty"`
-	Risks              []string        `json:"risks"`
-	MissingInformation []string        `json:"missingInformation,omitempty"`
-	Uncertainty        []string        `json:"uncertainty"`
-	ShouldEscalate     bool            `json:"shouldEscalate"`
-	HandoffReason      string          `json:"handoffReason,omitempty"`
-	Citations          []Citation      `json:"citations"`
-	WorkOrderDraft     *WorkOrderDraft `json:"workOrderDraft,omitempty"`
-	ToolSummaries      []ToolSummary   `json:"toolSummaries,omitempty"`
-	ErrorClass         string          `json:"errorClass,omitempty"`
-	ResultHash         string          `json:"resultHash,omitempty"`
+	MessageID            uuid.UUID           `json:"messageId,omitempty"`
+	Summary              string              `json:"summary"`
+	Evidence             []string            `json:"evidence"`
+	Steps                []string            `json:"steps"`
+	UserSteps            []string            `json:"userSteps,omitempty"`
+	ProfessionalSteps    []string            `json:"professionalSteps,omitempty"`
+	Risks                []string            `json:"risks"`
+	MissingInformation   []string            `json:"missingInformation,omitempty"`
+	ConfirmedInformation []string            `json:"confirmedInformation,omitempty"`
+	NextQuestions        []string            `json:"nextQuestions,omitempty"`
+	Uncertainty          []string            `json:"uncertainty"`
+	Capability           *CapabilitySummary  `json:"capability,omitempty"`
+	EvidenceAssessment   *EvidenceAssessment `json:"evidenceAssessment,omitempty"`
+	ShouldEscalate       bool                `json:"shouldEscalate"`
+	HandoffReason        string              `json:"handoffReason,omitempty"`
+	Citations            []Citation          `json:"citations"`
+	WorkOrderDraft       *WorkOrderDraft     `json:"workOrderDraft,omitempty"`
+	ToolSummaries        []ToolSummary       `json:"toolSummaries,omitempty"`
+	ErrorClass           string              `json:"errorClass,omitempty"`
+	ResultHash           string              `json:"resultHash,omitempty"`
 }
 
 func NewSession(id, deviceID, ownerID uuid.UUID, now time.Time) Session {
@@ -88,8 +124,14 @@ func (r Result) Validate() error {
 	if strings.TrimSpace(r.Summary) == "" || len([]rune(r.Summary)) > 4000 {
 		return domain.ErrValidation
 	}
-	if len(r.Evidence) > 20 || len(r.Steps) == 0 || len(r.Steps) > 20 || len(r.UserSteps) > 20 || len(r.ProfessionalSteps) > 20 || len(r.Risks) > 20 || len(r.MissingInformation) > 20 || len(r.Uncertainty) > 20 || len(r.Citations) > 20 || len(r.ToolSummaries) > 16 {
+	if len(r.Evidence) > 20 || len(r.Steps) == 0 || len(r.Steps) > 20 || len(r.UserSteps) > 20 || len(r.ProfessionalSteps) > 20 || len(r.Risks) > 20 || len(r.MissingInformation) > 20 || len(r.ConfirmedInformation) > 20 || len(r.NextQuestions) > 20 || len(r.Uncertainty) > 20 || len(r.Citations) > 20 || len(r.ToolSummaries) > 16 {
 		return domain.ErrValidation
+	}
+	if err := validateCapabilitySummary(r.Capability); err != nil {
+		return err
+	}
+	if err := validateEvidenceAssessment(r.EvidenceAssessment); err != nil {
+		return err
 	}
 	allText := append([]string{}, r.Evidence...)
 	allText = append(allText, r.Steps...)
@@ -97,6 +139,8 @@ func (r Result) Validate() error {
 	allText = append(allText, r.ProfessionalSteps...)
 	allText = append(allText, r.Risks...)
 	allText = append(allText, r.MissingInformation...)
+	allText = append(allText, r.ConfirmedInformation...)
+	allText = append(allText, r.NextQuestions...)
 	allText = append(allText, r.Uncertainty...)
 	for _, value := range allText {
 		if strings.TrimSpace(value) == "" || len([]rune(value)) > 2000 {
@@ -149,6 +193,49 @@ func (r Result) Validate() error {
 		if draft.DraftID == uuid.Nil || draft.DeviceID == uuid.Nil || strings.TrimSpace(draft.Description) == "" || len([]rune(draft.Description)) > 4000 || draft.SuggestedPriority == "" || !validPriority(draft.SuggestedPriority) || !draft.ConfirmationRequired {
 			return domain.ErrValidation
 		}
+	}
+	return nil
+}
+
+func validateCapabilitySummary(value *CapabilitySummary) error {
+	if value == nil {
+		return nil
+	}
+	if value.SchemaVersion != capability.SchemaVersion || strings.TrimSpace(value.ManifestID) == "" || len([]rune(value.ManifestID)) > 160 || strings.TrimSpace(value.Reason) == "" || len([]rune(value.Reason)) > 500 || len(value.NextQuestions) > 5 {
+		return domain.ErrValidation
+	}
+	switch value.Status {
+	case capability.StatusSupported, capability.StatusNeedsClarification, capability.StatusBoundary:
+	default:
+		return domain.ErrValidation
+	}
+	if len([]rune(value.CapabilityID)) > 160 || len([]rune(value.Intent)) > 240 {
+		return domain.ErrValidation
+	}
+	if value.Scope != nil {
+		if err := value.Scope.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, question := range value.NextQuestions {
+		if strings.TrimSpace(question) == "" || len([]rune(question)) > 500 {
+			return domain.ErrValidation
+		}
+	}
+	return nil
+}
+
+func validateEvidenceAssessment(value *EvidenceAssessment) error {
+	if value == nil {
+		return nil
+	}
+	if value.SchemaVersion != "evidence-packet.v1" || strings.TrimSpace(value.Status) == "" || len([]rune(value.Status)) > 32 || len([]rune(value.CapabilityID)) > 160 || value.CitationCount < 0 || value.CitationCount > 20 || value.RequiredCitationCount < 0 || value.RequiredCitationCount > 20 || strings.TrimSpace(value.Reason) == "" || len([]rune(value.Reason)) > 500 {
+		return domain.ErrValidation
+	}
+	switch value.Status {
+	case "sufficient", "missing", "conflict", "not_applicable":
+	default:
+		return domain.ErrValidation
 	}
 	return nil
 }

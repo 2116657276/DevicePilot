@@ -2,98 +2,128 @@
 
 ## 目标和边界
 
-DeviceCopilot 是本机优先的模块化单体，用于演示可审计的 3D 打印设备诊断、资料治理和工单协作。Go 是唯一业务写入者；Python 是受限的 AI 与文档处理边车；PostgreSQL + pgvector 保存业务事实和检索索引；MinIO 保存版本化原件。系统不执行真实打印机串口控制、G-code、固件刷写或自动维修动作。
+DeviceCopilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 Agent。它把版本化资料、型号与固件隔离、混合检索、只读工具调用、安全审查、人工接管和工单确认连接成可复现闭环。系统不执行真实串口控制、G-code、固件刷写或自动维修，也不宣称厂商认证或生产 SLA。
 
-前端包含所有登录用户使用的诊断工作台、客服/工程师/管理员可见的最小客服队列，以及仅管理员可见的质量与资料控制台。客服队列是复用工单查询、对象 ACL 和稳定游标的只读运营视图，不引入独立队列基础设施；控制台只读取脱敏报告快照，不能触发评测、资料摄取或外发许可变更。当前产品目录含 12 个 active 型号；Ender-3 V2 为 full 演示切片，其余大多是 limited 的配置或固件生态参考，不能视为完整厂商维修覆盖。
+在线生产链路已切换为薄 TypeScript Pi Runtime，Go 当前调用带有界会话状态与 evidence policy 的 v3 Agent 协议；Runtime 仍保留 v2 兼容解码，仅用于旧契约测试而非当前 Go 路径。系统不再按环境变量选择 Python 在线 Agent。迁移只替换 Agent harness，不迁移 Go 后端或 Python 文档处理能力；旧 PydanticAI endpoint、Runner 和 Python MCP Client 已从生产树删除，历史对照报告不属于可运行链路。
 
-当前 R10 的权威结论是 v4 的 quality_passed_coverage_limited：3 条 supported、47 条 coverage gap，支持场景的直接证据、引用和安全门禁通过，但不完整覆盖。v1–v3 是独立历史快照，不能与 v4 混算。细节见 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 与 [进度审计](progress-audit.md)。
+### 契约版本边界
 
-## 运行时拓扑
+仓库中的版本号按协议边界独立管理，而不是全局同步递增：公开 HTTP 使用 `/v1`；当前 Go 与 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Python 数据服务使用 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Go Knowledge MCP 使用 `knowledge.read.v1`。诊断结果的公开响应继续使用 `agent.result.v1` 结构，并可附带 `diagnostic-capability.v1` 与 `evidence-packet.v1` 的脱敏摘要。内部 Agent 升级不要求公开 API 升级，只有公开请求或响应发生不兼容变化时才新增 `/v2`。这些内部协议不改变公开路由、数据库结构或跨进程职责。
 
-~~~mermaid
+## 目标运行时拓扑
+
+```mermaid
 flowchart LR
-    U[用户 / 客服 / 工程师] --> H[Go HTTP API]
-    U --> S[只读 SSE]
-    H --> A[Application Services]
-    W[Go Worker] --> A
-    A --> D[Domain Rules]
-    A --> P[(PostgreSQL + pgvector)]
-    A --> M[(MinIO)]
-    W --> Q[River jobs in PostgreSQL]
-    A --> PY[Python AI service]
-    PY --> AG[PydanticAI Agent]
-    AG --> MCP[Read-only Knowledge MCP]
-    MCP --> A
-    AG --> DS[DeepSeek API]
-    W --> PARSE[Docling / Embedding adapter]
-    PARSE --> W
-~~~
+    U["用户 / 客服 / 工程师"] --> G["Go API 与业务控制面"]
+    G --> DB["PostgreSQL + pgvector"]
+    G --> M["MinIO"]
+    W["Go River Worker"] --> DB
+    W --> PY["Python AI Data Service"]
+    PY --> D["Docling / BGE-M3"]
+    G --> PI["TypeScript Pi Agent Runtime"]
+    PI --> MCP["Go Knowledge MCP"]
+    MCP --> G
+    PI --> DS["DeepSeek / 本地 Fixture"]
+```
 
-调用方向保持单向：HTTP、SSE、MCP 和 Worker 进入 Application；Application 使用 Domain 规则；适配器实现存储、对象、AI 和协议端口。Python 只能通过受控内部 HTTP/MCP 契约访问 Go，不能连接业务数据库或写入业务事实。
+调用方向保持单向：API 启动时先复核 manifest、R10/source snapshot、release dataset 和 `capability-runtime-release.v1` 的 `published` 声明；公开 HTTP、SSE 和 Worker 再进入 Go Application。Go 用版本化 `diagnostic-capability.v1` manifest 做型号/意图/固件范围门禁，再决定调用在线 Agent 或直接返回追问/handoff；Go 也负责生成并复核 `evidence-packet.v1` 摘要。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 只投影该 actor 可见设备的精确型号 `supported` 摘要，不能替代某轮诊断的固件、意图或证据判定。Pi Runtime 只能通过 `knowledge.read.v1` MCP 读取 Go 已授权的证据。TypeScript 和 Python 都不能直接连接业务数据库或写业务事实。
+
+### R12/R13 质量与价值闭环
+
+R12 在同一控制面上增加一条不改变在线职责的闭环：冻结的 `portfolio-quality.v1` 旅程调用 Go Application 与 Fixture Agent 形成质量/性能报告；真实抽样是单独、受治理的可选入口；在线诊断结果在 Go 持久化后生成 `messageId`/`resultHash`，用户反馈写入独立的 `diagnostic_outcomes`；管理员只读聚合计数。R13 进一步把报告绑定到已发布 release、manifest、来源/审核/Embedding 快照、工具注册表、迁移目录和报告自身哈希，并且只向管理员投影低敏摘要。质量评测、运行性能和用户结果是三类独立证据，不能互相替代。反馈不会反向改变知识、能力 manifest、来源 registry、评测集或发布声明。
+
+```text
+published capability + evidence packet
+        ↓
+frozen journeys / fixture scorecard ── optional guarded real sample
+        ↓
+diagnostic result (Go messageId + resultHash)
+        ↓
+user outcome (resolved | still_investigating | needs_handoff)
+        ↓
+admin aggregate (manifest/capability/status/evidence/outcome only)
+```
 
 ## 进程职责
 
-### Go API
+### Go 业务控制面
 
-Go API 负责身份与 RBAC、设备和型号解析、诊断会话、工单状态机、审批、协作、幂等、审计、资料来源登记、revision retry/revoke、引用校验、分页与 SSE 补偿。它是资料状态、正式工单和其他业务事实的唯一写入路径。
+Go 是唯一业务写入者，负责身份、RBAC、设备与型号解析、能力范围门禁、诊断会话、工单状态机、协作、幂等、审计、资料来源与 revision、引用复核、危险步骤硬门禁、分页和 SSE 补偿。模型输出只是候选结果；正式工单只能经 Go 的一次性确认接口创建。能力状态为 `needs_clarification` 时只保存结构化追问，`boundary` 时直接安全接管；`supported` 也必须通过引用充分性和冲突复核后才能保留受控建议。
 
-### Go Worker
+### TypeScript Pi Agent Runtime
 
-Worker 使用 River 消费文档解析与索引任务。它调用 Python 解析/Embedding 服务，并由 Go 在同一业务边界中校验 revision、哈希、维度和适用范围后提交索引。依赖缺失时任务保持可重试，不产生 active 索引事实。
+Pi Runtime 负责在线单 Agent loop、Provider、内存会话、工具事件和结构化候选输出。普通验收使用确定性本地 Fixture，真实 Provider 只在显式质量命令中启用。它只接收 Go 已解析的 capability/session/evidence policy，不能自行扩大资料范围、调用额外工具或写业务事实。Runtime 不连接 PostgreSQL、MinIO、Redis，不执行 Shell、文件操作或任意网络工具，不持久化业务会话和 Provider 凭据。
 
-### Python AI 服务
+多 Agent 不是当前运行时能力。只有 ADR 0011 的冻结复杂集收益、安全门禁和独立 ADR 同时成立后，才可把 Team 作为一个单独实验立项；它不属于当前拓扑、时序、质量结论或对外承诺。
 
-Python 负责 Docling 解析、离线 BGE-M3 Embedding、PydanticAI 运行器、DeepSeek 窄适配与只读 MCP Client。它只返回受契约约束的候选结果，不负责权限、事务、状态迁移、工单写入或审计事实。BGE-M3 从项目内固定缓存离线加载。
+Pi 是唯一在线生产入口。运行时共享 30 秒硬截止时间，每个工具 turn 最多一次真实 MCP 调用，并把取消信号传递到 Provider、Pi Session 和 MCP Client。生产回滚使用上一版发布物或部署镜像，不保留进程内双运行时分支。
+
+### Python AI Data Service
+
+Python 负责 Docling 解析、离线 BGE-M3 Embedding 和评测数据处理。Go Worker 使用短时预签名 URL 调用它，随后由 Go 校验原件哈希、chunk、页码、向量维度、模型版本和资料适用范围。Python 不提供 Agent endpoint、MCP Client 或在线 Provider；历史 PydanticAI 结果只在脱敏报告中作为实现标签保留。
 
 ### Knowledge MCP
 
-MCP 默认关闭，只提供七个只读知识工具。Go 负责 Bearer 身份绑定、截止时间、结果裁剪、资料过滤、citation 和读取审计；Python 只处理协议与错误边界。不存在 Work Order MCP 或任意 SQL、任意 HTTP、任意文件路径、打印机命令能力。
+Go MCP Server 只提供七个 `knowledge.read.v1` 工具。它负责 Bearer 身份绑定、actor 与对象权限、截止时间、结果裁剪、资料过滤、citation、读取审计、Origin、外发许可、每 actor 并发和批量响应预算。主迁移期保留当前实现；官方 Go MCP SDK 只有在独立黑盒兼容测试通过后才可替换协议层。
 
-## 关键时序
+## 诊断时序
 
-### 诊断
-
-~~~mermaid
+```mermaid
 sequenceDiagram
     participant C as Client
-    participant G as Go API
-    participant P as Python Agent
+    participant G as Go Control Plane
+    participant P as Pi Runtime
     participant K as Knowledge MCP
     participant L as DeepSeek
     participant DB as PostgreSQL
 
     C->>G: 设备上下文 + 问题
-    G->>DB: 鉴权、读取设备与会话
-    G->>P: 结构化 Agent 请求
-    P->>K: 只读知识查询
-    K->>G: 已过滤的工具调用
-    G->>DB: tsvector + pgvector 混合检索
-    DB-->>G: chunk、版本与 citation 元数据
-    G-->>K: 可访问证据
-    K-->>P: 裁剪后的工具结果
-    P->>L: 仅在受控质量模式发送获准证据
-    L-->>P: 结构化候选结果
-    P-->>G: 结果、工具摘要与错误摘要
-    G->>DB: 再验引用并保存审计
-    G-->>C: 结果或人工 handoff
-~~~
+    G->>DB: 鉴权并读取会话
+    G->>G: capability manifest 范围解析
+    G->>P: supported → agent.request.v3
+    P->>P: 单 Agent 在受控 evidence policy 内执行
+    P->>K: 只读工具调用
+    K->>G: 鉴权后的知识查询
+    G->>DB: 型号过滤 + tsvector / pgvector
+    DB-->>G: chunk、revision、citation
+    G-->>K: 裁剪后的证据包
+    K-->>P: structuredContent
+    P->>L: 获准证据与结构化输出约束
+    L-->>P: 引用索引和候选诊断
+    P-->>G: agent.result.v3
+    G->>DB: 再验引用、安全规则并原子持久化
+    G-->>C: 诊断、结构化追问、人工接管或待确认工单草稿
+```
 
-无直接证据、风险意图、依赖错误、超时或协议错误时，Go 返回安全 handoff，而不是无引用结论。正式工单只能通过单独的 Go 确认接口创建。
+模型不能自行构造完整 citation。Pi 只返回本轮证据包中的引用索引，本地代码重建完整引用，Go 再校验 revision、chunk、可见性、内容哈希和设备适用范围。无证据、越权、超时、协议错误、危险步骤或未解决冲突一律安全接管。
 
-### 文档摄取
+## 模块与禁止依赖
 
-Go 计算哈希并登记不可变 revision，再将原件写入 MinIO。Worker 通过短时预签名 URL 调用 Python；Python 返回文档中间表示、质量信号、chunk 与 embedding；Go 复核哈希、维度、版本和适用范围后，在业务事务中提交派生索引。原件与来源登记始终保留，索引可重建。
+- Domain 不依赖 HTTP、MCP、数据库、对象存储、模型供应商或 Agent 框架。
+- Application 编排事务和端口；Adapters 负责协议与基础设施。
+- Pi Runtime 禁用所有内置 Coding Tools、项目/用户扩展、Skills、Prompt、文件会话和凭据落盘。
+- Agent、MCP 和 HTTP Handler 不得绕过 Application/Domain 写数据库。
+- PostgreSQL + pgvector 是唯一数据库和向量检索方案；Redis、Qdrant 和 MySQL 不在当前架构中。
+- 不保存思维链、完整 Prompt、完整工具正文、API Key 或用户会话 token。
 
-## 模块边界与禁止依赖
+## 技术选型与依赖控制
 
-- Domain 只表达身份、设备、知识、诊断、工单和审计规则，不依赖 HTTP、MCP、数据库、对象存储、模型供应商或框架。
-- Application 编排用例、事务和端口；Adapters 负责 HTTP、MCP、PostgreSQL、MinIO、River、AI 和实时连接。
-- Python 不直接连接 PostgreSQL、MinIO 或 Redis，也不能自行写业务事实。
-- HTTP handler、Agent 和 MCP 不得绕过 Application/Domain 直接写数据库。
-- Redis、Qdrant 和 MySQL 不是当前架构的一部分。
+| 层 | 当前选择 | 边界 |
+| --- | --- | --- |
+| 业务后端 | Go、标准库、chi、pgx、goose、oapi-codegen | Go 负责业务规则、事务、鉴权、审计和写入；新增依赖必须说明标准库或现有组件为何不足 |
+| 数据平面 | PostgreSQL、pgvector、`tsvector` | 业务事实、全文检索和向量检索保持单一数据平面，不引入 MySQL 或 Qdrant |
+| 原件与任务 | MinIO、River | MinIO 保存版本化原件，River 使用 PostgreSQL 事务入队；Redis 不是默认依赖 |
+| AI 数据服务 | Python 3.12、Docling、本地 BGE-M3、uv lockfile | 只做文档解析、Embedding 和离线评测，不提供在线 Agent 或 MCP Client |
+| 在线 Agent | TypeScript、锁定版本 Pi SDK、官方 MCP Client | 只接入七个只读 `knowledge.read.v1` 工具，不访问 Shell、文件系统、数据库或任意网络 |
+| 前端与契约 | React、Vite、Ant Design、TanStack Query、OpenAPI 3 | 前端只消费公开 API 和 SSE；生成类型不能反向成为业务契约来源 |
+| 实时与观测 | SSE、Prometheus Go client、结构化日志 | 以 PostgreSQL 事件和 `Last-Event-ID` 补偿为事实；不以连接推送替代业务事实 |
 
-已知实现债务：严格质量 finalizer 的持久化名称为 deepseek_json_finalizer。它没有写能力，也不保存模型正文，但供应商名称进入 Domain 校验和数据库约束，不完全符合供应商中立目标。修正需要兼容迁移，当前仅如实记录，未在本轮修改持久化事实。
+模型、Embedding 设备、OCR 能力和服务地址由环境变量控制，但不能改变领域接口、引用格式或安全边界。依赖版本必须由 `go.mod`、`pyproject.toml`、`uv.lock`、前端 lockfile 和 Pi Runtime lockfile 固定；第三方许可证和外部资料边界统一记录在 `THIRD-PARTY-NOTICES.md` 及来源登记中。
 
-## 一致性与降级
+当前不选择 MySQL、Qdrant、默认 Redis、多个 Agent 编排框架、任意 SQL 工具或真实打印机控制库。未来如果需要 Redis、WebSocket、附件、图片分析或多实例调度，必须先有独立 ADR、故障降级定义和契约/安全回归证据。
 
-正式工单、状态迁移、事件、审批消费和幂等记录必须在同一 PostgreSQL 事务中完成。外部模型、文档解析、Embedding、MinIO 和实时连接都可能失败；服务必须保留普通工单与人工接管路径。引用、权限、版本、资料状态与适用范围由 Go 在返回前再次校验。
+## 一致性、降级与观测
+
+诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
+
+Go 生成并贯穿 `trace_id` 与 `agent_run_id`。观测只记录 runtime、route、角色、工具名、参数哈希、引用数、错误类、耗时、Token、估算费用和最终结果哈希；HTTP 还导出只含有限枚举的诊断能力状态、证据状态与是否 handoff 计数，不包含用户、设备、会话、问题、引用或模型正文。历史 R10 与严格 DeepSeek 报告仍按各自冻结数据集解释，不外推为生产准确率。

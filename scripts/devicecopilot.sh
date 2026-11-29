@@ -9,13 +9,15 @@ cd "$DEVICECOPILOT_ROOT"
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/devicecopilot.sh {api|ai|worker|migrate|ingest|retry-job|eval|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|mcp-smoke|integration-knowledge|prepare-model} [args...]' \
+    'usage: scripts/devicecopilot.sh {api|ai|worker|migrate|ingest|retry-job|eval|validate-capabilities|capability-release-eval|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|integration-knowledge|prepare-model} [args...]' \
     '  api                    start Go API on HTTP_ADDR' \
     '  ai                     start Python AI on AI_HTTP_ADDR' \
     '  worker                 start the River worker' \
     '  migrate                apply application and River migrations' \
     '  ingest [args...]       run cmd/ingest with the shared environment' \
     '  eval [args...]         run the R2 retrieval evaluator' \
+    '  validate-capabilities validate diagnostic-capability.v1 against R10 and source provenance' \
+    '  capability-release-eval run the manifest-bound capability resolver release gate' \
     '  r6-agent-evidence     run the opt-in R6 real Agent evidence flow' \
     '  r6-demo               run the R6.2 deterministic real-API demo evaluator' \
     '  r7-gate               run the R7 candidate readiness and brand-isolation preflight' \
@@ -24,7 +26,6 @@ usage() {
     '  r7-agent-eval        run the deterministic multi-model Agent evaluation' \
     '  demo                  start the R6.2 local fixture demo' \
     '  r5-fault-matrix       run the R5 fault matrix with local .env' \
-    '  mcp-smoke              run the opt-in seven-tool MCP smoke' \
     '  integration-knowledge  run the explicit real R1 smoke' \
     '  prepare-model         download and verify the project-local BGE-M3 cache'
 }
@@ -66,6 +67,12 @@ case "$command" in
   eval)
     exec go run ./cmd/eval-retrieval "$@"
     ;;
+  validate-capabilities)
+    exec go run ./cmd/validate-capabilities "$@"
+    ;;
+  capability-release-eval)
+    exec go run ./cmd/eval-capability-release "$@"
+    ;;
   r6-agent-evidence)
     exec go run ./cmd/eval-r6-agent "$@"
     ;;
@@ -92,10 +99,6 @@ case "$command" in
     ;;
   r5-fault-matrix)
     exec go run ./cmd/eval-failure-matrix "$@"
-    ;;
-  mcp-smoke)
-    cd "$DEVICECOPILOT_ROOT/services/ai"
-    exec uv run python -m app.mcp.smoke "$@"
     ;;
   integration-knowledge)
     export TEST_REAL_KNOWLEDGE=1
