@@ -8,6 +8,11 @@ set -euo pipefail
 DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DEVICEPILOT_ROOT"
 
+if ! command -v rg >/dev/null 2>&1; then
+  printf '%s\n' 'release scan: ripgrep is required' >&2
+  exit 1
+fi
+
 if [[ ! -f LICENSE || ! -f THIRD-PARTY-NOTICES.md ]]; then
   printf '%s\n' 'release scan: LICENSE and THIRD-PARTY-NOTICES.md are required' >&2
   exit 1

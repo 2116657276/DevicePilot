@@ -36,6 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - name: Install migration and release scan tools
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Install pinned vulnerability scanner
         run: bash -o pipefail -c 'make install-govulncheck 2>&1 | tee ci-artifacts/install-govulncheck.log'
       - name: Apply migrations
