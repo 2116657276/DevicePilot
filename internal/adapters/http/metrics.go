@@ -8,9 +8,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/go-chi/chi/v5"
 )
 
 type serverMetrics struct {

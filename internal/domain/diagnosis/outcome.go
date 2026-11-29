@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/google/uuid"
 )
 
 type Outcome string

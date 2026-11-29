@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/google/uuid"
 )
 
 func TestActorConcurrencyLimiterReleasesCapacity(t *testing.T) {

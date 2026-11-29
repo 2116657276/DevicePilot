@@ -5,11 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
 	. "github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/google/uuid"
 )
 
 func TestDiagnosticOutcomeOwnershipIdempotencyAndAdminAggregation(t *testing.T) {
