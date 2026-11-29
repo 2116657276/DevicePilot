@@ -64,7 +64,7 @@ jobs:
       - name: Verify forward-only migration compatibility
         run: bash -o pipefail -c 'make migration-compat 2>&1 | tee ci-artifacts/migration-compat.log'
       - name: Apply application migrations
-        run: bash -o pipefail -c 'make migrate 2>&1 | tee ci-artifacts/migrate.log'
+        run: bash -o pipefail -c 'go run ./cmd/migrate 2>&1 | tee ci-artifacts/migrate.log'
       - name: Run real attachment regression
         run: bash -o pipefail -c 'make integration-attachments 2>&1 | tee ci-artifacts/integration-attachments.log'
       - name: Capture integration metadata

@@ -84,7 +84,7 @@ if rg -n --hidden \
 fi
 
 if [[ -f .env ]]; then
-  permissions="$(stat -f '%Lp' .env 2>/dev/null || stat -c '%a' .env 2>/dev/null || true)"
+  permissions="$(stat -c '%a' .env 2>/dev/null || stat -f '%Lp' .env 2>/dev/null || true)"
   case "$permissions" in
     600|640|400|440) ;;
     *) printf '%s\n' 'release scan: local .env must have owner-only or owner/group read permissions' >&2; exit 1 ;;
