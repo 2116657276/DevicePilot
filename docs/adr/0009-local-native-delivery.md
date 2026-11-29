@@ -25,4 +25,4 @@ R9 采用本机原生交付，不创建 Dockerfile、Compose 文件或镜像下�
 
 开发者无需先下载镜像即可启动和验证业务；本机 MinIO 使用被 Git 忽略的 `data/local/minio/`，模型继续从本机缓存加载。环境依赖缺失时报告会明确标记 `blocked` 或 `safe_degraded`，不会用 Docker 或 fixture 伪造真实 PostgreSQL/模型指标。
 
-未来若确有部署环境或团队协作需求，再单独增加部署 ADR 和容器化方案；容器化不属于当前 R9 完成条件。
+未来若确有部署环境或团队协作需求，再单独增加部署 ADR 和容器化方案；容器化不属于 R9 完成条件。后续的本机 OrbStack Fixture 独立记录在 [ADR 0016](0016-local-orbstack-fixture.md)。

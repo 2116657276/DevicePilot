@@ -1,0 +1,165 @@
+name: devicepilot-orbstack
+
+x-go-build: &go-build
+  context: ../..
+  dockerfile: deploy/orbstack/Dockerfile
+  target: go-service
+
+x-go-environment: &go-environment
+  APP_ENV: local
+  DATABASE_URL: postgres://devicepilot:${DEVICEPILOT_DB_PASSWORD:?run scripts/devicepilot-orbstack.sh init}@postgres:5432/devicepilot?sslmode=disable
+  DATABASE_AUTO_MIGRATE: "false"
+
+x-go-objects: &go-objects
+  AI_SERVICE_URL: http://python:18090
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: devicepilot
+  MINIO_SECRET_KEY: ${DEVICEPILOT_MINIO_PASSWORD:?run scripts/devicepilot-orbstack.sh init}
+  MINIO_BUCKET: devicepilot-fixture
+  INTERNAL_SHARED_SECRET: ${DEVICEPILOT_INTERNAL_SECRET:?run scripts/devicepilot-orbstack.sh init}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    environment:
+      POSTGRES_USER: devicepilot
+      POSTGRES_PASSWORD: ${DEVICEPILOT_DB_PASSWORD:?run scripts/devicepilot-orbstack.sh init}
+      POSTGRES_DB: devicepilot
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, devicepilot, -d, devicepilot]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  minio:
+    build:
+      context: ../..
+      dockerfile: deploy/orbstack/Dockerfile
+      target: minio-service
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER: devicepilot
+      MINIO_ROOT_PASSWORD: ${DEVICEPILOT_MINIO_PASSWORD:?run scripts/devicepilot-orbstack.sh init}
+      MINIO_BROWSER: "off"
+      MINIO_UPDATE: "off"
+    volumes:
+      - objects:/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9000/minio/health/ready]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  init-bucket:
+    image: devicepilot-orbstack-go:local
+    pull_policy: never
+    command: [/usr/local/bin/init-bucket]
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment: *go-objects
+
+  migrate:
+    image: devicepilot-orbstack-go:local
+    build: *go-build
+    command: [/usr/local/bin/migrate]
+    environment: *go-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: devicepilot-orbstack-go:local
+    pull_policy: never
+    environment:
+      <<: [*go-environment, *go-objects]
+      HTTP_ADDR: 127.0.0.1:18080
+      AGENT_ENABLED: "true"
+      PI_AGENT_SERVICE_URL: http://127.0.0.1:18110
+      DEEPSEEK_MODEL: local-fixed-response
+      MCP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:18200:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      init-bucket:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:18080/readyz]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  pi:
+    build:
+      context: ../..
+      dockerfile: deploy/orbstack/Dockerfile
+      target: pi-fixture
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    environment:
+      AGENT_RUNTIME_HOST: 127.0.0.1
+      AGENT_RUNTIME_PORT: "18110"
+      MCP_ENDPOINT: http://127.0.0.1:18080/internal/mcp
+      INTERNAL_SHARED_SECRET: ${DEVICEPILOT_INTERNAL_SECRET:?run scripts/devicepilot-orbstack.sh init}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:18110/healthz').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  python:
+    build:
+      context: ../..
+      dockerfile: deploy/orbstack/Dockerfile
+      target: python-fixture
+    environment:
+      AI_PARSER_BACKEND: disabled
+      AI_EMBEDDING_BACKEND: disabled
+      AI_OBJECT_URL_ALLOWED_HOSTS: minio
+      INTERNAL_SHARED_SECRET: ${DEVICEPILOT_INTERNAL_SECRET:?run scripts/devicepilot-orbstack.sh init}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18090/openapi.json', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    image: devicepilot-orbstack-go:local
+    pull_policy: never
+    command: [/usr/local/bin/worker]
+    environment:
+      <<: [*go-environment, *go-objects]
+    depends_on:
+      api:
+        condition: service_healthy
+      python:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/orbstack/Dockerfile
+      target: web
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+      pi:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/healthz]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres:
+  objects:

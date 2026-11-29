@@ -1,6 +1,6 @@
 # 仓库目录与依赖方向
 
-当前目录按生产代码、契约、评测资料和本机生成物分区。资料生命周期目录 `data/raw/`、`data/normalized/`、`data/annotations/` 可以保留为空；生产源码目录不再使用无意义的 `.gitkeep`。R11/R12/R13 已在既有分层中完成 capability/evidence gate、单 Agent、质量报告 provenance、结果反馈和管理员质量面板；`apps/web` 是诊断工作台与管理员质量/资料控制台入口。R9 的本机原生交付方式保持不变，不引入 Docker Compose。
+当前目录按生产代码、契约、评测资料和本机生成物分区。资料生命周期目录 `data/raw/`、`data/normalized/`、`data/annotations/` 可以保留为空；生产源码目录不再使用无意义的 `.gitkeep`。R11/R12/R13 已在既有分层中完成 capability/evidence gate、单 Agent、质量报告 provenance、结果反馈和管理员质量面板；`apps/web` 是诊断工作台与管理员质量/资料控制台入口。R9 的本机原生入口继续可用。独立的 OrbStack Fixture 入口位于 `deploy/orbstack` 和 `scripts/devicepilot-orbstack.sh`。
 
 ```text
 api/

@@ -126,6 +126,6 @@ sequenceDiagram
 
 诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。调用 Pi 前，Go 另以 `diagnostic_idempotency_claims` 的短期、带 token 预占防止并发重放重复触发外部调用；完成或失败时按 token 释放，异常遗留仅在 2 分钟租约到期后才能被同键重试接管。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
 
-`/healthz` 保持进程存活探针；包含依赖细节的 `/readyz` 与 Prometheus `/metrics` 只接受 TCP 回环客户端。当前本机原生交付不信任转发头；若未来需要平台代理探针或抓取，必须先定义独立监听器、网络 ACL 和代理信任边界，不能在应用层直接放开来源判断。公开部署前置研究见 [ADR 0015](adr/0015-public-deployment-prerequisites.md)，在该 ADR 被接受并补齐真实环境证据前，不改变本机监听和信任模型。
+`/healthz` 保持进程存活探针；包含依赖细节的 `/readyz` 与 Prometheus `/metrics` 只接受 TCP 回环客户端。当前本机原生交付不信任转发头；若未来需要平台代理探针或抓取，必须先定义独立监听器、网络 ACL 和代理信任边界，不能在应用层直接放开来源判断。OrbStack Fixture 通过 Go、Pi 与静态网关共享网络命名空间维持回环通信，网关只公开网页、进程存活探针和 `/api/v1/`。详见 [ADR 0016](adr/0016-local-orbstack-fixture.md)。公开部署前置研究见 [ADR 0015](adr/0015-public-deployment-prerequisites.md)，在该 ADR 被接受并补齐真实环境证据前，不改变本机监听和信任模型。
 
 Go 生成并贯穿 `trace_id` 与 `agent_run_id`。观测只记录 runtime、route、角色、工具名、参数哈希、引用数、错误类、耗时、Token、估算费用、单次运行内缓存命中数和最终结果哈希；HTTP 还导出只含有限枚举的诊断能力状态、证据状态、是否 handoff、Agent 阶段耗时和实际远程工具执行计数，不包含用户、设备、会话、问题、引用或模型正文。历史 R10 与严格 DeepSeek 报告仍按各自冻结数据集解释，不外推为生产准确率。

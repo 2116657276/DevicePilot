@@ -90,9 +90,23 @@ make web-quality
 
 这套演示可以证明 Go 控制面、受限 Pi 单 Agent、只读知识工具、证据绑定、引用可访问性、人工接管、工单确认与前端错误/空态处理的协作关系。它不能被表述为真实模型准确率、真实维修成功率、完整设备覆盖、厂商认证或生产 SLA；页面内的固定质量数值同样只代表受控 Fixture 覆盖范围。
 
+## OrbStack 隔离运行
+
+在 OrbStack 已运行的 macOS 上，从项目根目录执行：
+
+```bash
+scripts/devicepilot-orbstack.sh init
+scripts/devicepilot-orbstack.sh up
+scripts/devicepilot-orbstack.sh smoke
+```
+
+访问 [DevicePilot 本机工作台](http://127.0.0.1:18200)。初次构建需访问依赖和镜像仓库。脚本为隔离数据库、对象存储和内部调用生成本地凭据，空库启动时应用 Go 与 River 迁移并创建私有 bucket。当前容器版验证固定响应运行环境，浏览器内可访问登录和注册。已审核的 Voron 资料、诊断引用验收、真实解析和模型调用均未配置。
+
+使用 `scripts/devicepilot-orbstack.sh ps` 查看服务状态，使用 `scripts/devicepilot-orbstack.sh stop` 停止服务并保留卷。回环监听和访问边界见 [ADR 0016](docs/adr/0016-local-orbstack-fixture.md)。
+
 ## 当前开发方向
 
-后端的能力、证据、发布、反馈、附件和任务运营闭环已完成；前端具备独立的质量门禁和受控展示路径。批次 A/B 及 P2/P3 业务优化均复用既有 MinIO、PostgreSQL、River 和事件表，不把附件正文自动交给 Agent，也不引入 Docker、Redis 或新的消息中间件。当前运行时明确只支持单 Pi Agent；多 Agent 如有必要，仍须通过独立 ADR、冻结评测、安全回归和发布条件后才可重新立项。
+后端的能力、证据、发布、反馈、附件和任务运营闭环已完成；前端具备独立的质量门禁和受控展示路径。批次 A/B 及 P2/P3 业务优化均复用既有 MinIO、PostgreSQL、River 和事件表，不把附件正文自动交给 Agent，也不引入 Redis 或新的消息中间件。当前运行时明确只支持单 Pi Agent；多 Agent 如有必要，仍须通过独立 ADR、冻结评测、安全回归和发布条件后才可重新立项。
 
 ## 安全与非目标
 
