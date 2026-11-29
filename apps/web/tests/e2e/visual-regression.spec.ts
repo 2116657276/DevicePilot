@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installMockAPI } from "./mock-api";
 
+// Linux and macOS wrap CJK text at different heights in narrow views.
+const mobileSnapshotSuffix = process.platform === "linux" ? "-linux" : "";
+
 const customer = { role: "customer" as const, email: "visual-customer@example.test" };
 
 async function stabilizeVisualPage(page: Page) {
@@ -35,7 +38,7 @@ test("登录页移动端基线", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await stabilizeVisualPage(page);
-  await expect(page).toHaveScreenshot("login-mobile.png", { fullPage: true });
+  await expect(page).toHaveScreenshot(`login-mobile${mobileSnapshotSuffix}.png`, { fullPage: true });
 });
 
 test("诊断工作台展示设备加载态", async ({ page }) => {
@@ -84,7 +87,7 @@ test("诊断工作台展示受控结果移动端", async ({ page }) => {
   await page.getByLabel("诊断问题").fill("温度读数不稳定，已停止打印并等待冷却。");
   await page.getByTestId("start-diagnosis").click();
   await expect(page.getByTestId("diagnostic-result")).toBeVisible();
-  await expect(page).toHaveScreenshot("workspace-result-mobile.png", { fullPage: true });
+  await expect(page).toHaveScreenshot(`workspace-result-mobile${mobileSnapshotSuffix}.png`, { fullPage: true });
 });
 
 test("客服队列展示空态", async ({ page }) => {
