@@ -19,16 +19,16 @@ import (
 
 	"github.com/google/uuid"
 
-	httpadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/http"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	postgresadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	httpadapter "github.com/2116657276/DevicePilot/internal/adapters/http"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	postgresadapter "github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 const defaultRunID = "20260803T000000Z"

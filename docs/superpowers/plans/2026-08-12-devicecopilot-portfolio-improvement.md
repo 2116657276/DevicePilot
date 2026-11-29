@@ -1,4 +1,4 @@
-# DeviceCopilot Portfolio Improvement Implementation Plan
+# DevicePilot Portfolio Improvement Implementation Plan
 
 > 历史计划：本计划在 ADR 0010 之前完成。在线 Agent 的后续迁移与多 Agent 实施不以本文为当前规范，当前入口见 `docs/adr/0010-pi-agent-runtime.md`。
 

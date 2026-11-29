@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
 func TestActorConcurrencyLimiterReleasesCapacity(t *testing.T) {

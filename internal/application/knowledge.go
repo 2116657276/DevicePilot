@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 type StoredObject struct {
@@ -549,7 +549,7 @@ func objectSegment(value string) string {
 }
 
 func knowledgeRegistrationID(kind, first, second, third, fourth string) uuid.UUID {
-	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicecopilot:knowledge:"+kind+"\x00"+first+"\x00"+second+"\x00"+third+"\x00"+fourth))
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:knowledge:"+kind+"\x00"+first+"\x00"+second+"\x00"+third+"\x00"+fourth))
 }
 
 func qualityFailure(report knowledge.QualityReport) string {

@@ -60,7 +60,7 @@ reviewed 评测使用 `make r10-open-firmware-reviewed-eval`，输出会额外�
 ```text
 make migrate
 make check
-GOCACHE=/tmp/devicecopilot-go-cache go test -race ./... -count=1
+GOCACHE=/tmp/devicepilot-go-cache go test -race ./... -count=1
 cd services/ai && uv run pytest -q && uv run ruff check app tests
 make open-firmware-dataset-check
 make r10-open-firmware-review-apply

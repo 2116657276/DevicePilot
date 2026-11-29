@@ -6,11 +6,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/domain/attachment"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 type AttachmentCursor struct {
@@ -53,5 +53,5 @@ type AttachmentStore interface {
 
 type AttachmentTargetAuthorizer interface {
 	GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error)
-	ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error)
+	GetWorkOrder(ctx context.Context, actor identity.User, id uuid.UUID) (workorder.WorkOrder, error)
 }

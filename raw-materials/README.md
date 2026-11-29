@@ -40,7 +40,7 @@ raw-materials/
 | Prusa troubleshooting PDF | `pending`，许可证待确认，不上传/不索引 |
 | C/C++ 配置、固件 ZIP、源码归档 | `excluded`，不进入 Parser、Embedding 或活动索引 |
 
-持久演示库实际结果为 9 个 active revision、43 个 chunk 和 43 个 embedding；这 9 个原件目前位于 MinIO `devicecopilot-audit`，不是本目录自动提交的结果。
+持久演示库实际结果为 9 个 active revision、43 个 chunk 和 43 个 embedding；这 9 个原件目前位于 MinIO `devicepilot-audit`，不是本目录自动提交的结果。
 
 ## R1 主 fixture
 

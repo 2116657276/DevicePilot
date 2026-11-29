@@ -11,18 +11,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/agent"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/ai"
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	httpadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/http"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/mcp"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/minio"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	qualityreport "github.com/zhoujianlin/DeviceCopilot/internal/adapters/qualityreport"
-	riveradapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/river"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+	"github.com/2116657276/DevicePilot/internal/adapters/agent"
+	"github.com/2116657276/DevicePilot/internal/adapters/ai"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
+	httpadapter "github.com/2116657276/DevicePilot/internal/adapters/http"
+	"github.com/2116657276/DevicePilot/internal/adapters/mcp"
+	"github.com/2116657276/DevicePilot/internal/adapters/minio"
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	qualityreport "github.com/2116657276/DevicePilot/internal/adapters/qualityreport"
+	riveradapter "github.com/2116657276/DevicePilot/internal/adapters/river"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/platform/config"
 )
 
 func main() {
@@ -145,7 +145,7 @@ func main() {
 		logger.Error("build http server", "error", err)
 		os.Exit(1)
 	}
-	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
+	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	go func() {
 		logger.Info("api started", "addr", cfg.HTTPAddr)
 		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {

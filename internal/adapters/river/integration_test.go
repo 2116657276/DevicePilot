@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	"github.com/2116657276/DevicePilot/internal/application"
 )
 
 func TestRiverUniqueRevisionParseIntegration(t *testing.T) {

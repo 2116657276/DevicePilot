@@ -1,4 +1,4 @@
-# DeviceCopilot 本机使用指南
+# DevicePilot 本机使用指南
 
 这份文档面向第一次运行项目的用户。项目采用本机原生进程，不需要 Docker；`make up` 负责检查并启动依赖、后端和前端，完成后自动打开网页。
 
@@ -17,7 +17,7 @@ make install-govulncheck
 make prepare-model
 ```
 
-然后编辑 `.env`，至少确认 `DATABASE_URL`、MinIO 配置、`INTERNAL_SHARED_SECRET`、`DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL`。如果暂时只体验本地诊断页面，DeepSeek 相关配置可以留空；普通启动不会调用外部模型。
+然后编辑 `.env`，至少确认 `DATABASE_URL`、MinIO 配置、`INTERNAL_SHARED_SECRET`、`AI_OBJECT_URL_ALLOWED_HOSTS`、`DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL`。首次通过项目脚本启动时，`INTERNAL_SHARED_SECRET=generate-on-first-run` 会被替换为本机私有随机值；不要手工保留这个占位符，Go、Pi Runtime 与 Python 服务都会拒绝它。`AI_OBJECT_URL_ALLOWED_HOSTS` 必须包含 MinIO 预签名 URL 的实际主机名；默认仅允许 `127.0.0.1`、`localhost` 和 `::1`。如果暂时只体验本地诊断页面，DeepSeek 相关配置可以留空；普通启动不会调用外部模型。
 
 如果是从旧版本继续使用已有 `.env`，请同步资源上限：`KNOWLEDGE_UPLOAD_MAX_BYTES` 不得超过 64 MiB，`ATTACHMENT_MAX_BYTES` 默认使用 10 MiB。超出契约的旧值会让 Go API 在启动时拒绝配置；这两个上限只影响本机上传校验，不会改变数据库或 Pi Runtime 契约。
 
@@ -120,6 +120,8 @@ curl http://127.0.0.1:18080/healthz
 curl http://127.0.0.1:18080/readyz
 curl http://127.0.0.1:18080/metrics
 ```
+
+后两个运维端点只接受 TCP 回环请求；它们不是公网探针接口。若未来在代理、容器或远程监控下运行，先按开发计划完成独立监听器和网络 ACL 的 ADR，再调整部署方式。
 
 ### 五分钟面试演示
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 const SchemaVersion = "diagnostic-capability.v1"
@@ -83,6 +83,9 @@ func (m Manifest) Validate() error {
 func (c Capability) Validate() error {
 	if strings.TrimSpace(c.ID) == "" || len([]rune(c.ID)) > 160 || strings.TrimSpace(c.Intent) == "" || len([]rune(c.Intent)) > 240 || strings.TrimSpace(c.HandoffPolicy) == "" || len([]rune(c.HandoffPolicy)) > 160 {
 		return fmt.Errorf("%w: invalid capability identity", domain.ErrValidation)
+	}
+	if !IsKnownIntent(c.Intent) {
+		return fmt.Errorf("%w: unsupported capability intent %q", domain.ErrValidation, c.Intent)
 	}
 	switch c.Status {
 	case StatusSupported, StatusNeedsClarification, StatusBoundary:

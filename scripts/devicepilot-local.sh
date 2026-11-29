@@ -4,32 +4,32 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
-STATE_DIR="${DEVICECOPILOT_LOCAL_STATE_DIR:-$DEVICECOPILOT_ROOT/data/local/runtime}"
+STATE_DIR="${DEVICEPILOT_LOCAL_STATE_DIR:-$DEVICEPILOT_ROOT/data/local/runtime}"
 BIN_DIR="$STATE_DIR/bin"
 LOG_DIR="$STATE_DIR/logs"
 PID_DIR="$STATE_DIR/pids"
 WEB_PORT="${WEB_PORT:-18100}"
 MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT:-19001}"
 # 演示与常规本机启动必须使用同一个 MinIO 别名。优先采用项目配置中的
-# MINIO_MC_ALIAS，仍兼容早期 DEVICECOPILOT_MC_ALIAS。
-LOCAL_MC_ALIAS="${MINIO_MC_ALIAS:-${DEVICECOPILOT_MC_ALIAS:-devicecopilot-local}}"
-GO_CACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}"
-GO_PATH="${GOPATH:-/tmp/devicecopilot-gopath}"
+# MINIO_MC_ALIAS，仍兼容早期 DEVICEPILOT_MC_ALIAS。
+LOCAL_MC_ALIAS="${MINIO_MC_ALIAS:-${DEVICEPILOT_MC_ALIAS:-devicepilot-local}}"
+GO_CACHE="${GOCACHE:-/tmp/devicepilot-go-cache}"
+GO_PATH="${GOPATH:-/tmp/devicepilot-gopath}"
 POSTGRES_STATE_FILE="$STATE_DIR/postgres.formula"
 export GOCACHE="$GO_CACHE" GOPATH="$GO_PATH"
 
 mkdir -p "$BIN_DIR" "$LOG_DIR" "$PID_DIR"
-export MC_CONFIG_DIR="${DEVICECOPILOT_MC_CONFIG_DIR:-$STATE_DIR/mc}"
+export MC_CONFIG_DIR="${DEVICEPILOT_MC_CONFIG_DIR:-$STATE_DIR/mc}"
 mkdir -p "$MC_CONFIG_DIR"
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/devicecopilot-local.sh {preflight|deps-up|up|start|start-quality|stop|down|status|verify}' \
+    'usage: scripts/devicepilot-local.sh {preflight|deps-up|up|start|start-quality|stop|down|status|verify}' \
     '  preflight  检查本机依赖、PostgreSQL、MinIO 和已运行服务' \
     '  deps-up    仅确保本机 PostgreSQL、MinIO 和审计 bucket 可用' \
     '  up         检查并启动本机依赖、服务和前端，然后打开浏览器' \
@@ -42,7 +42,7 @@ usage() {
 }
 
 config_check() {
-  "$DEVICECOPILOT_ROOT/scripts/devicecopilot.sh" config-check
+  "$DEVICEPILOT_ROOT/scripts/devicepilot.sh" config-check
 }
 
 pid_file() {
@@ -141,7 +141,7 @@ start_minio() {
   clear_stale_pid minio
   if ! managed_running minio; then
     MINIO_ROOT_USER="$MINIO_ACCESS_KEY" MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" \
-      nohup minio server "$DEVICECOPILOT_ROOT/data/local/minio" \
+      nohup minio server "$DEVICEPILOT_ROOT/data/local/minio" \
       --address "$MINIO_ENDPOINT" --console-address "127.0.0.1:${MINIO_CONSOLE_PORT}" \
       >"$(log_file minio)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file minio)"
@@ -178,8 +178,8 @@ deps_up() {
 
 build_go_runtime() {
   mkdir -p "$BIN_DIR"
-  GOCACHE="$GO_CACHE" GOPATH="$GO_PATH" go build -o "$BIN_DIR/devicecopilot-api" ./cmd/api
-  GOCACHE="$GO_CACHE" GOPATH="$GO_PATH" go build -o "$BIN_DIR/devicecopilot-worker" ./cmd/worker
+  GOCACHE="$GO_CACHE" GOPATH="$GO_PATH" go build -o "$BIN_DIR/devicepilot-api" ./cmd/api
+  GOCACHE="$GO_CACHE" GOPATH="$GO_PATH" go build -o "$BIN_DIR/devicepilot-worker" ./cmd/worker
 }
 
 start_ai() {
@@ -189,7 +189,7 @@ start_ai() {
   clear_stale_pid ai
   if ! managed_running ai; then
     (
-      cd "$DEVICECOPILOT_ROOT/services/ai"
+      cd "$DEVICEPILOT_ROOT/services/ai"
       exec nohup uv run uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
     ) >"$(log_file ai)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file ai)"
@@ -204,7 +204,7 @@ start_agent_runtime() {
   if http_ready "${PI_AGENT_SERVICE_URL%/}/healthz"; then
     return 0
   fi
-  [[ -d "$DEVICECOPILOT_ROOT/services/agent-runtime/node_modules" ]] || {
+  [[ -d "$DEVICEPILOT_ROOT/services/agent-runtime/node_modules" ]] || {
     printf '%s\n' 'services/agent-runtime/node_modules 不存在；请先在该目录执行 npm ci。' >&2
     return 1
   }
@@ -227,9 +227,9 @@ start_agent_runtime() {
   esac
   clear_stale_pid agent-runtime
   if ! managed_running agent-runtime; then
-    (cd "$DEVICECOPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
+    (cd "$DEVICEPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
     (
-      cd "$DEVICECOPILOT_ROOT/services/agent-runtime"
+      cd "$DEVICEPILOT_ROOT/services/agent-runtime"
       exec nohup node dist/server.js
     ) >"$(log_file agent-runtime)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file agent-runtime)"
@@ -243,7 +243,7 @@ start_api() {
   fi
   clear_stale_pid api
   if ! managed_running api; then
-    nohup "$BIN_DIR/devicecopilot-api" >"$(log_file api)" 2>&1 < /dev/null &
+    nohup "$BIN_DIR/devicepilot-api" >"$(log_file api)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file api)"
   fi
   wait_http "http://127.0.0.1:${HTTP_ADDR##*:}/healthz"
@@ -263,9 +263,9 @@ start_worker() {
     # 附件校验不依赖管理员；只有资料解析任务需要 WORKER_ACTOR_ID。不能因
     # 尚未创建管理员而让上传文件永久停在 uploaded 状态。
     printf '%s\n' '没有管理员账号；Worker 将只处理附件，资料解析任务保持禁用。' >&2
-    WORKER_ACTOR_ID="" nohup "$BIN_DIR/devicecopilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
+    WORKER_ACTOR_ID="" nohup "$BIN_DIR/devicepilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
   else
-    WORKER_ACTOR_ID="$worker_actor" nohup "$BIN_DIR/devicecopilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
+    WORKER_ACTOR_ID="$worker_actor" nohup "$BIN_DIR/devicepilot-worker" >"$(log_file worker)" 2>&1 < /dev/null &
   fi
   echo "$!" > "$(pid_file worker)"
 }
@@ -277,14 +277,14 @@ start_web() {
   if http_ready "http://127.0.0.1:${WEB_PORT}"; then
     return 0
   fi
-  [[ -d "$DEVICECOPILOT_ROOT/apps/web/node_modules" ]] || {
+  [[ -d "$DEVICEPILOT_ROOT/apps/web/node_modules" ]] || {
     printf '%s\n' 'apps/web/node_modules 不存在；为避免隐式联网，请先手动执行 npm ci。' >&2
     return 1
   }
   clear_stale_pid web
   if ! managed_running web; then
     (
-      cd "$DEVICECOPILOT_ROOT/apps/web"
+      cd "$DEVICEPILOT_ROOT/apps/web"
       exec nohup npm run dev -- --port "$WEB_PORT"
     ) >"$(log_file web)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file web)"
@@ -294,7 +294,7 @@ start_web() {
 
 start_all() {
   deps_up
-  scripts/devicecopilot.sh migrate
+  scripts/devicepilot.sh migrate
   start_ai
   build_go_runtime
   start_agent_runtime
@@ -451,7 +451,7 @@ preflight() {
 
 verify_all() {
   local run_id="${R9_LOCAL_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-local}"
-  local report_dir="$DEVICECOPILOT_ROOT/eval/reports/generated/r9-local/$run_id"
+  local report_dir="$DEVICEPILOT_ROOT/eval/reports/generated/r9-local/$run_id"
   local steps_file="$report_dir/steps.tsv"
   local overall=0
   mkdir -p "$report_dir"
@@ -511,8 +511,8 @@ verify_all() {
 
   run_step migrate make migrate
   run_step check make check
-  run_step race bash -lc 'GOCACHE=/tmp/devicecopilot-go-race-cache GOPATH=/tmp/devicecopilot-go-race-gopath go test -race ./... -count=1'
-  run_step postgres-integration bash -lc 'source scripts/devicecopilot-env.sh; export TEST_DATABASE_URL="$DATABASE_URL"; export GOCACHE=/tmp/devicecopilot-go-cache; export GOPATH=/tmp/devicecopilot-go-gopath; go test ./internal/adapters/postgres -run "TestPostgresWorkOrderEventCompensationIntegration|TestPostgresListPaginationIntegration" -count=1'
+  run_step race bash -lc 'GOCACHE=/tmp/devicepilot-go-race-cache GOPATH=/tmp/devicepilot-go-race-gopath go test -race ./... -count=1'
+  run_step postgres-integration bash -lc 'source scripts/devicepilot-env.sh; export TEST_DATABASE_URL="$DATABASE_URL"; export GOCACHE=/tmp/devicepilot-go-cache; export GOPATH=/tmp/devicepilot-go-gopath; go test ./internal/adapters/postgres -run "TestPostgresWorkOrderEventCompensationIntegration|TestPostgresListPaginationIntegration" -count=1'
   # R7 的 bound source snapshot 是历史冻结证据；R10/Sovol 新 revision
   # 不得让本机综合验证误把快照漂移当成 R7 回归失败。当前验证只检查
   # R7/R10 数据集结构，真实 R7 检索仍由其独立命令和历史报告负责。
@@ -524,13 +524,13 @@ verify_all() {
   run_step frontend-e2e-real make web-e2e-real
 
   local r8_report=""
-  r8_report="$(find "$DEVICECOPILOT_ROOT/eval/reports/generated/r8-events" -type f -name report.json -print 2>/dev/null | sort | tail -1 || true)"
+  r8_report="$(find "$DEVICEPILOT_ROOT/eval/reports/generated/r8-events" -type f -name report.json -print 2>/dev/null | sort | tail -1 || true)"
   local eval_args=(--run-id "$run_id" --output "$report_dir" --steps-file "$steps_file")
   if [[ -n "$r8_report" ]]; then
     eval_args+=(--r8-report "$r8_report")
   fi
   run_step local-data-performance env \
-    GOCACHE=/tmp/devicecopilot-go-cache GOPATH=/tmp/devicecopilot-go-gopath \
+    GOCACHE=/tmp/devicepilot-go-cache GOPATH=/tmp/devicepilot-go-gopath \
     go run ./cmd/eval-r9-local "${eval_args[@]}"
 
   printf '%s\n' "本机验证报告：$report_dir"

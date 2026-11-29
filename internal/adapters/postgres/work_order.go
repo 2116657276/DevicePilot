@@ -13,10 +13,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 func (s *Store) ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error) {
@@ -42,6 +42,20 @@ func (s *Store) ListWorkOrders(ctx context.Context, actor identity.User) ([]work
 		result = append(result, value)
 	}
 	return result, rows.Err()
+}
+
+func (s *Store) GetWorkOrder(ctx context.Context, actor identity.User, id uuid.UUID) (workorder.WorkOrder, error) {
+	value, err := scanWorkOrder(s.Pool.QueryRow(ctx, workOrderSelect+` WHERE wo.id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return workorder.WorkOrder{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return workorder.WorkOrder{}, err
+	}
+	if !identity.CanAccessWorkOrder(actor, value.OwnerID, value.AssignedTechnicianID) {
+		return workorder.WorkOrder{}, domain.ErrNotFound
+	}
+	return value, nil
 }
 
 func (s *Store) ListWorkOrdersPage(ctx context.Context, actor identity.User, query application.WorkOrderListQuery) (application.WorkOrderList, error) {

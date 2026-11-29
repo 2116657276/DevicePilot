@@ -1,6 +1,6 @@
-# DeviceCopilot
+# DevicePilot
 
-DeviceCopilot 是一个本机优先、可审计的开放桌面 3D 打印设备诊断 Agent 项目。它的重点不是扩大模型权限，而是把版本化资料、型号/固件范围、只读检索、证据引用、人工接管和工单确认放进 Go 控制面的确定性门禁中。
+DevicePilot 是一个本机优先、可审计的开放桌面 3D 打印设备诊断 Agent 项目。它的重点不是扩大模型权限，而是把版本化资料、型号/固件范围、只读检索、证据引用、人工接管和工单确认放进 Go 控制面的确定性门禁中。
 
 当前在线链路是：`Go capability/evidence gate → TypeScript Pi 单 Agent → Go Knowledge MCP → Go validation`。Go 负责鉴权、业务规则、事务、审计和全部业务写入；Pi 只能调用七个只读 `knowledge.read.v1` 工具；Python 只做 Docling、BGE-M3 和离线评测。`needs_clarification` 与 `boundary` 直接由 Go 返回，不调用 Pi。完整边界见 [架构](docs/architecture.md) 与 [Agent 设计](docs/agent-design.md)。
 
@@ -33,6 +33,8 @@ flowchart LR
 这些内容不代表完整 3D 打印机覆盖、真实模型准确率、真实维修成功率、厂商认证或生产 SLA。最新 Fixture 快照及其复现边界见 [R13 质量证据](docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md)。
 
 ## 本机运行
+
+当前项目名为 DevicePilot。历史验收快照和迁移可保留原项目名称。新检出使用 DevicePilot 的本机配置、数据库名称和 MinIO bucket。已有数据库和对象存储需要在本地配置中显式指定。
 
 ```bash
 cp .env.example .env

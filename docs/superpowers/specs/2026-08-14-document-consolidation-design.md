@@ -1,4 +1,4 @@
-# DeviceCopilot 文档收敛与命名设计
+# DevicePilot 文档收敛与命名设计
 
 ## 目标
 

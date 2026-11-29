@@ -11,11 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	. "github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	. "github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 func TestKnowledgeRegistrationProcessingCommitReplayAndCitationACL(t *testing.T) {
@@ -244,8 +244,8 @@ func TestKnowledgeRegistrationDoesNotWriteBusinessRowsWhenObjectStoreFails(t *te
 		t.Fatalf("expected object store failure, got %v", err)
 	}
 	contentHash := hashBytes(content)
-	sourceUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicecopilot:knowledge:source\x00object-failure\x00v1\x00manual\x00"))
-	revisionUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicecopilot:knowledge:revision\x00"+sourceUUID.String()+"\x00v1\x00manual\x00"+contentHash))
+	sourceUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:knowledge:source\x00object-failure\x00v1\x00manual\x00"))
+	revisionUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:knowledge:revision\x00"+sourceUUID.String()+"\x00v1\x00manual\x00"+contentHash))
 	if _, err := store.GetKnowledgeRevision(context.Background(), actor, revisionUUID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("object failure left a business row: %v", err)
 	}

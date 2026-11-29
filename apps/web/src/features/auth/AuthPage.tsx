@@ -30,7 +30,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (auth: AuthStat
   return (
     <main className="auth-page">
       <section className="auth-introduction">
-        <div className="auth-brand"><span className="brand-mark">DC</span><span>DeviceCopilot</span></div>
+        <div className="auth-brand"><span className="brand-mark">DP</span><span>DevicePilot</span></div>
         <div className="auth-intro-copy">
           <p className="header-eyebrow">LOCAL EVIDENCE WORKBENCH</p>
           <h1>把诊断建议放回可核验的证据链里。</h1>

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/zhoujianlin/DeviceCopilot/internal/application"
+	. "github.com/2116657276/DevicePilot/internal/application"
 )
 
 func TestRankOfficialPathsKeepsTextAllowlistAndBoundsCandidates(t *testing.T) {

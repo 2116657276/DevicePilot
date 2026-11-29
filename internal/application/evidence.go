@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 )
 
 const evidencePacketSchemaVersion = "evidence-packet.v1"

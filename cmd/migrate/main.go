@@ -13,7 +13,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+	"github.com/2116657276/DevicePilot/internal/platform/config"
 )
 
 func main() {

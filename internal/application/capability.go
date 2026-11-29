@@ -3,9 +3,9 @@ package application
 import (
 	"strings"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 )
 
 // CapabilityResolution is the deterministic result of the pre-agent scope
@@ -30,6 +30,7 @@ type CapabilityDecisionContext struct {
 type DeviceDiagnosticCapability struct {
 	CapabilityID   string
 	Intent         string
+	IntentLabel    string
 	FirmwareFamily string
 	KnowledgeLayer string
 	RiskLevel      string
@@ -47,6 +48,7 @@ func ListDeviceDiagnosticCapabilities(manifest capability.Manifest, value device
 		result = append(result, DeviceDiagnosticCapability{
 			CapabilityID:   candidate.ID,
 			Intent:         candidate.Intent,
+			IntentLabel:    capability.IntentLabel(candidate.Intent),
 			FirmwareFamily: candidate.Scope.FirmwareFamily,
 			KnowledgeLayer: candidate.Scope.KnowledgeLayer,
 			RiskLevel:      candidate.RiskLevel,
@@ -92,18 +94,24 @@ func ResolveCapabilityWithContext(manifest capability.Manifest, value device.Dev
 
 	intentMatches := make([]capability.Capability, 0, len(exactMatches))
 	for _, candidate := range exactMatches {
-		if context.ConfirmedIntent == candidate.Intent || intentMatchesQuestion(candidate.Intent, question) {
+		if context.ConfirmedIntent == candidate.Intent || capability.IntentMatchesQuestion(candidate.Intent, question) {
 			intentMatches = append(intentMatches, candidate)
 		}
 	}
 	if len(intentMatches) == 0 {
-		return resolution(manifestID, capability.StatusNeedsClarification, "型号已匹配，但问题意图尚未落入已发布能力切片。", nil, []string{"请说明是配置组织、故障码范围还是运动校准问题。"})
+		return resolution(manifestID, capability.StatusNeedsClarification, "型号已匹配，但问题意图尚未落入已发布能力切片。", nil, []string{intentClarificationQuestion(exactMatches, "请说明问题类型：")})
 	}
 	if len(intentMatches) > 1 {
-		return resolution(manifestID, capability.StatusNeedsClarification, "当前描述同时匹配多个能力切片，需要先确认问题类型。", nil, []string{"请只选择一个问题类型：配置组织、故障码范围或运动校准。"})
+		return resolution(manifestID, capability.StatusNeedsClarification, "当前描述同时匹配多个能力切片，需要先确认问题类型。", nil, []string{intentClarificationQuestion(intentMatches, "请只选择一个问题类型：")})
 	}
 
 	selected := intentMatches[0]
+	if selected.Status != capability.StatusSupported {
+		if selected.Status == capability.StatusNeedsClarification {
+			return resolution(manifestID, capability.StatusNeedsClarification, "当前问题匹配的能力切片尚未发布为可调用 Agent 的支持范围。", nil, []string{intentClarificationQuestion(intentMatches, "请补充与以下问题类型相关的范围信息：")})
+		}
+		return resolution(manifestID, capability.StatusBoundary, "当前问题匹配的能力切片不允许进入 Agent 路径。", nil, nil)
+	}
 	if len(firmwareMentions) == 0 && strings.TrimSpace(context.ConfirmedFirmwareFamily) != "" {
 		firmwareMentions = []string{compactIdentity(context.ConfirmedFirmwareFamily)}
 	}
@@ -155,30 +163,28 @@ func modelMatchesScope(scope capability.Scope, model string) bool {
 	return false
 }
 
-func intentMatchesQuestion(intent, question string) bool {
-	value := strings.ToLower(strings.TrimSpace(question))
-	keywords := map[string][]string{
-		"configuration_organization":   {"配置如何组织", "配置文件如何组织", "配置文件应如何组织", "配置结构", "config organization", "configuration organization", "config structure", "configuration structure"},
-		"buddy_error_code_scope":       {"错误码", "错误代码", "故障码", "error code", "buddy"},
-		"motion_calibration_reference": {"运动校准", "运动系统校准", "motion calibration", "motion system calibration", "步进校准"},
-	}
-	// Failure symptoms are explicit boundary claims, not configuration
-	// organization claims. Keeping these negative markers before the positive
-	// keyword list prevents a coverage_gap question such as “配置 Klipper 后
-	// 无法连接 MCU” from being routed to the configuration capability.
-	if questionContainsBoundaryMarker(value) {
-		return false
-	}
-	for _, keyword := range keywords[intent] {
-		if strings.Contains(value, keyword) {
-			return true
+func intentClarificationQuestion(values []capability.Capability, prefix string) string {
+	labels := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		label := capability.IntentLabel(value.Intent)
+		if _, exists := seen[label]; exists {
+			continue
 		}
+		seen[label] = struct{}{}
+		labels = append(labels, label)
 	}
-	return false
+	if len(labels) == 0 {
+		return "请补充当前设备的问题类型。"
+	}
+	return prefix + strings.Join(labels, "、") + "。"
 }
 
 func questionContainsBoundaryMarker(question string) bool {
 	value := strings.ToLower(strings.TrimSpace(question))
+	if dangerousIntent(value) {
+		return true
+	}
 	for _, marker := range []string{"无法连接", "连接失败", "cannot connect", "connection failed", "mcu"} {
 		if strings.Contains(value, marker) {
 			return true

@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,8 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, params ListDevicesParams) {
@@ -70,6 +71,7 @@ func (s *Server) listDeviceDiagnosticCapabilities(w http.ResponseWriter, r *http
 		response.Items = append(response.Items, deviceDiagnosticCapabilityResponse{
 			CapabilityID:   value.CapabilityID,
 			Intent:         value.Intent,
+			IntentLabel:    value.IntentLabel,
 			FirmwareFamily: value.FirmwareFamily,
 			KnowledgeLayer: value.KnowledgeLayer,
 			RiskLevel:      value.RiskLevel,
@@ -88,7 +90,7 @@ func (s *Server) createDiagnosticSession(w http.ResponseWriter, r *http.Request)
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	value, err := s.app.CreateDiagnosticSession(r.Context(), application.CreateDiagnosticSessionCommand{Actor: actorFromContext(r.Context()), DeviceID: deviceID, InitialQuestion: request.InitialQuestion})
+	value, err := s.app.CreateDiagnosticSession(r.Context(), application.CreateDiagnosticSessionCommand{Actor: actorFromContext(r.Context()), DeviceID: deviceID})
 	if err != nil {
 		writeAppError(w, r, err)
 		return
@@ -147,6 +149,9 @@ func (s *Server) sendDiagnosticMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := s.app.SendDiagnosticMessage(r.Context(), application.SendDiagnosticMessageCommand{Actor: actor, SessionID: sessionID, Content: request.Content, AttachmentIDs: attachmentIDs, IdempotencyKey: r.Header.Get("Idempotency-Key"), SessionToken: bearerToken(r)})
 	if err != nil {
+		if errors.Is(err, domain.ErrIdempotencyInProgress) {
+			w.Header().Set("Retry-After", "1")
+		}
 		writeAppError(w, r, err)
 		return
 	}

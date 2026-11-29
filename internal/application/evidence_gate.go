@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 // DirectEvidenceGateVersion identifies the internal R10/strict-agent evidence

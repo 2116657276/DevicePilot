@@ -4,7 +4,7 @@
 
 ## 审计结论
 
-DeviceCopilot 的后端主闭环已完成，能够在 Go 控制面内执行能力范围解析、有界多轮状态、evidence packet、citation/适用范围复核、原子持久化、published release 绑定和结果反馈聚合。当前不应继续为了“架构完整”增加数据库、缓存、Team 或工具；下一轮价值主要在前端主旅程和少量强证据测试。
+DevicePilot 的后端主闭环已完成，能够在 Go 控制面内执行能力范围解析、有界多轮状态、evidence packet、citation/适用范围复核、原子持久化、published release 绑定和结果反馈聚合。当前不应继续为了“架构完整”增加数据库、缓存、Team 或工具；下一轮价值主要在前端主旅程和少量强证据测试。
 
 R10 v4 的结论仍是“质量通过、覆盖受限”：3 条 `supported` 是当前承诺域，47 条 `coverage_gap` 是应当 handoff 的产品边界。任何文档、页面或简历表述都不能把它改写为完整机型覆盖、生产准确率、真实维修成功率或 SLA。
 

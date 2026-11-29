@@ -31,7 +31,7 @@ def main() -> int:
     parser.add_argument(
         "--target",
         type=Path,
-        default=Path(os.getenv("DEVICECOPILOT_ROOT", ".")) / "data/models/bge-m3",
+        default=Path(os.getenv("DEVICEPILOT_ROOT", ".")) / "data/models/bge-m3",
         help="ignored project-local directory for the model files",
     )
     parser.add_argument(

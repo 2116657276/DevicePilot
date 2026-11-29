@@ -13,15 +13,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/mcp"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/adapters/mcp"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 type fixture struct {
@@ -117,7 +117,7 @@ func TestServerRejectsMissingOrInvalidExternalEgressAuthorization(t *testing.T) 
 			request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 			request.Header.Set("Authorization", "Bearer test-token")
 			request.Header.Set("Accept", "application/json")
-			request.Header.Set("X-DeviceCopilot-External-Egress", "approved-sources")
+			request.Header.Set("X-DevicePilot-External-Egress", "approved-sources")
 			if headers != "" {
 				request.Header.Set("X-Internal-Shared-Secret", headers)
 			}
@@ -145,7 +145,7 @@ func TestServerExternalEgressUsesCatalogModelScopeFence(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(data)))
 	request.Header.Set("Authorization", "Bearer test-token")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("X-DeviceCopilot-External-Egress", "approved-sources")
+	request.Header.Set("X-DevicePilot-External-Egress", "approved-sources")
 	request.Header.Set("X-Internal-Shared-Secret", "external-secret")
 	fixture.server.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {

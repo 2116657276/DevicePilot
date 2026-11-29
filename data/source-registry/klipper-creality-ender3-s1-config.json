@@ -11,6 +11,7 @@
   "content_sha256": "50577f3823ce0dac161f868cd7ae2490eae5f792045391197bffa2497fcc9a78",
   "applicable_brands": ["Creality"],
   "applicable_models": ["Ender-3 S1"],
+  "applicable_firmware_families": ["klipper"],
   "knowledge_layer": "exact_model",
   "document_type": "configuration",
   "file_media_type": "text/plain",

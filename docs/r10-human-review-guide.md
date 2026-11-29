@@ -103,7 +103,7 @@ make r10-open-firmware-ai-draft
 
 ```bash
 make r10-open-firmware-review-apply
-GOCACHE=/tmp/devicecopilot-go-cache go run ./cmd/eval-multibrand \
+GOCACHE=/tmp/devicepilot-go-cache go run ./cmd/eval-multibrand \
   --dataset eval/multibrand/r10-open-firmware-v2-reviewed.json
 ```
 
@@ -137,7 +137,7 @@ make local-stop
 编辑完成后先只验证 JSON 和字段：
 
 ```bash
-GOCACHE=/tmp/devicecopilot-go-cache GOPATH=/tmp/devicecopilot-go-gopath \
+GOCACHE=/tmp/devicepilot-go-cache GOPATH=/tmp/devicepilot-go-gopath \
   go run ./cmd/eval-multibrand \
   --dataset eval/reports/generated/r10-open-firmware-reviewed/reviewed.json
 ```
@@ -151,10 +151,10 @@ GOCACHE=/tmp/devicecopilot-go-cache GOPATH=/tmp/devicecopilot-go-gopath \
 然后启动本地 PostgreSQL、AI 服务和 worker，执行完整 reviewed R10：
 
 ```bash
-bash -lc 'source scripts/devicecopilot-env.sh; \
+bash -lc 'source scripts/devicepilot-env.sh; \
   export EVAL_CODE_VERSION=r10-human-reviewed-20260807 \
-  GOCACHE=/tmp/devicecopilot-go-cache \
-  GOPATH=/tmp/devicecopilot-go-path; \
+  GOCACHE=/tmp/devicepilot-go-cache \
+  GOPATH=/tmp/devicepilot-go-path; \
   go run ./cmd/eval-multibrand --run \
   --dataset eval/reports/generated/r10-open-firmware-reviewed/reviewed.json \
   --performance-iterations 200'

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+	"github.com/2116657276/DevicePilot/internal/platform/config"
 )
 
 func main() {

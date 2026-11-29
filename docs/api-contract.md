@@ -52,7 +52,7 @@
 | 方法 | 路径 | 角色 | 成功响应 |
 | --- | --- | --- | --- |
 | `GET` | `/healthz` | 无 | `200 HealthStatus`，只表示进程存活 |
-| `GET` | `/readyz` | 无 | `200/503 ReadinessStatus`，报告 `database`、`vector`、`storage`、`agent`、`task_queue` 状态 |
+| `GET` | `/readyz` | 无会话、仅 TCP 回环客户端 | `200/503 ReadinessStatus`，报告 `database`、`vector`、`storage`、`agent`、`task_queue` 状态；非回环客户端统一 `404` |
 | `POST` | `/v1/auth/register` | 无 | `201 User` |
 | `POST` | `/v1/auth/login` | 无 | `200 LoginResponse`，返回短期 opaque token |
 | `POST` | `/v1/auth/logout` | 已登录 | `204`，撤销当前 token |
@@ -78,7 +78,7 @@
 
 `PUT /v1/diagnostic-messages/{messageId}/outcome` 的请求只有 `outcome`：`resolved`、`still_investigating` 或 `needs_handoff`。Go 先验证消息可见性和所属用户，再以消息的持久 `resultHash` 写入/更新 `diagnostic_outcomes`；重复提交同一或新的三态都不创建第二条业务事实，但每次更正保留审计。成功响应为 `DiagnosticOutcomeFeedback`，不返回问题、回答、用户或引用正文。
 
-设备型号、品牌、序列号和备注均有长度限制；诊断消息限制 6,000 字符。设备响应可以包含由 Go 目录解析出的可选 `productModelId`，但历史自由文本设备允许为空。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 先执行现有对象级可见性校验，再按品牌与精确型号投影当前 manifest 中的 `supported` 条目，按 manifest 顺序返回 `capabilityId`、`intent`、`firmwareFamily`、`knowledgeLayer` 和 `riskLevel`；不可见设备统一返回 `404 not_found`。目录不返回来源正文、候选条目、evidence policy 或本轮诊断结论，也不保证用户当前问题、固件或证据足以进入 Agent。附件只接受 ADR 0014 规定的受控文本类型和大小；消息的 `attachmentIds` 必须来自同一会话、属于当前 actor 可见范围且已进入 `ready` 状态。附件正文不会自动注入 Agent、知识库或外部 Provider。Agent 不可直接调用上述公开 HTTP 接口。
+设备型号、品牌、序列号和备注均有长度限制；诊断消息限制 6,000 字符。设备响应可以包含由 Go 目录解析出的可选 `productModelId`，但历史自由文本设备允许为空。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 先执行现有对象级可见性校验，再按品牌与精确型号投影当前 manifest 中的 `supported` 条目，按 manifest 顺序返回 `capabilityId`、机器可读的 `intent`、服务端受控的中文 `intentLabel`、`firmwareFamily`、`knowledgeLayer` 和 `riskLevel`；客户端不得根据 `intent` 自行推断显示名或能力范围。不可见设备统一返回 `404 not_found`。目录不返回来源正文、候选条目、evidence policy 或本轮诊断结论，也不保证用户当前问题、固件或证据足以进入 Agent。附件只接受 ADR 0014 规定的受控文本类型和大小；消息的 `attachmentIds` 必须来自同一会话、属于当前 actor 可见范围且已进入 `ready` 状态。附件正文不会自动注入 Agent、知识库或外部 Provider。Agent 不可直接调用上述公开 HTTP 接口。
 
 ### 工单
 
@@ -143,7 +143,7 @@ R12/R13 的 `portfolio` 分组只来自固定、版本化、可解析的 `portfo
 | 登录 | `email`、`password` | `LoginResponse` | 失败不区分账号是否存在；token 只在响应返回 |
 | 创建设备 | `brand`、`model` | `Device` | 品牌/型号最多 120，序列号最多 160，备注最多 2,000 |
 | 读取设备诊断能力目录 | 无 | `DeviceDiagnosticCapabilityList` | 仅可见设备；只含 exact-model `supported` 公共摘要，不是本轮诊断授权 |
-| 创建诊断会话 | `deviceId`，`initialQuestion` 可选 | `DiagnosticSession` | 问题最多 6,000 字符，设备必须对当前角色可见 |
+| 创建诊断会话 | `deviceId` | `DiagnosticSession` | 设备必须对当前角色可见；首条问题必须通过消息接口提交，避免创建会话时携带未被执行或持久化的无效字段 |
 | 发送诊断消息 | `content` | `DiagnosticResult` | 内容 1—6,000 字符；`attachmentIds` 最多 5 个，必须是同一会话的 ready 附件；必须带 `Idempotency-Key` |
 | 上传诊断附件 | multipart `file` | `DiagnosticAttachment`（202） | 受控文本媒体类型；默认 ≤10 MiB；必须带 `Idempotency-Key` |
 | 确认工单草稿 | `draftHash`、`confirmationToken` | `WorkOrder` | token 一次性、15 分钟有效；必须带 `Idempotency-Key` |
@@ -192,6 +192,7 @@ cursor: 不透明字符串，默认空
 | 403 | `forbidden` | 角色或对象权限不足 | 不重试 |
 | 404 | `not_found` | 不存在或不可见 | 不重试 |
 | 409 | `idempotency_conflict` | 同一幂等键对应不同请求 | 更换键并核对参数 |
+| 409 | `idempotency_in_progress` | 同一诊断幂等键的首个请求仍在执行 | 等待 `Retry-After` 后使用同一键、相同参数重试 |
 | 409 | `approval_already_consumed` | 一次性 token 已消费 | 查询首次结果 |
 | 409 | `approval_expired` | token 已过期 | 重新生成草稿 |
 | 409 | `invalid_state_transition` | 状态机禁止转移 | 刷新当前状态 |
@@ -203,7 +204,7 @@ cursor: 不透明字符串，默认空
 
 ### 指标
 
-`GET /metrics` 无需会话认证，仅返回固定低基数指标。当前接入 `http_requests_total`、`http_request_duration_seconds`、`login_attempts_total` 和 `diagnostic_outcomes_total`；后者只在 Go 已校验并准备返回 `DiagnosticResult` 后记录 `capability_status`、`evidence_status` 和 `escalated` 三个有限枚举标签。标签不包含用户 ID、邮箱、设备/会话 ID、设备序列号、URL 查询参数、token、问题、引用、错误详情或模型输出。
+`GET /metrics` 无需会话认证，但只接受 TCP 回环客户端；非回环客户端统一返回 `404`。当前本机运行面没有代理信任模型，服务不会读取 `X-Forwarded-For` 等可伪造头。指标只含固定低基数维度：`http_requests_total`、`http_request_duration_seconds`、`login_attempts_total` 和 `diagnostic_outcomes_total`；后者只在 Go 已校验并准备返回 `DiagnosticResult` 后记录 `capability_status`、`evidence_status` 和 `escalated` 三个有限枚举标签。标签不包含用户 ID、邮箱、设备/会话 ID、设备序列号、URL 查询参数、token、问题、引用、错误详情或模型输出。
 
 ## SSE 和 WebSocket
 
@@ -287,6 +288,6 @@ Content-Type: application/json
 
 ## 幂等、超时和兼容性
 
-服务端将 `Idempotency-Key` 与操作者、动作、对象和请求哈希绑定；同一键同一请求返回首次结果，同一键不同参数返回 `409 idempotency_conflict`。模型调用使用内部 run ID（跨进程字段为 `agentRunId`）和工具步数限制，不允许客户端无限重试。
+服务端将 `Idempotency-Key` 与操作者、动作、对象和请求哈希绑定。诊断消息会先在 PostgreSQL 创建带随机 claim token 的短期预占，再调用 Pi；这样同一键同一请求在执行中返回 `409 idempotency_in_progress`（`Retry-After: 1`），不会重复发起 Agent/MCP 调用；完成后同一键返回已持久化、已脱敏的首次结果，同一键不同参数返回 `409 idempotency_conflict`。预占租约为 2 分钟，明显长于 30 秒 Agent 预算；进程异常后才允许同键安全重试。模型调用使用内部 run ID（跨进程字段为 `agentRunId`）和工具步数限制，不允许客户端无限重试。
 
-新增字段必须可选或有默认值；删除字段先进入废弃期；错误 `code` 一旦发布不得复用。所有契约变化必须更新 OpenAPI、生成代码、示例和契约测试。
+新增字段必须可选或有默认值；删除字段先进入废弃期；错误 `code` 一旦发布不得复用。本次移除了从未执行或持久化的 `CreateDiagnosticSessionRequest.initialQuestion`；仍在使用该字段的 0.1 客户端必须改为先创建会话，再调用消息接口。所有契约变化必须更新 OpenAPI、生成代码、示例和契约测试。

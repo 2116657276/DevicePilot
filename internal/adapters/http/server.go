@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 type Server struct {
@@ -110,6 +110,9 @@ func (s *contractServer) Login(w http.ResponseWriter, r *http.Request)        { 
 func (s *contractServer) Logout(w http.ResponseWriter, r *http.Request)       { s.server.logout(w, r) }
 func (s *contractServer) Register(w http.ResponseWriter, r *http.Request)     { s.server.register(w, r) }
 func (s *contractServer) GetMetrics(w http.ResponseWriter, r *http.Request) {
+	if !requireLoopback(w, r) {
+		return
+	}
 	s.server.metrics.Handler().ServeHTTP(w, r)
 }
 func (s *contractServer) ListDevices(w http.ResponseWriter, r *http.Request, params ListDevicesParams) {

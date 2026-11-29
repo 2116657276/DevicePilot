@@ -35,7 +35,7 @@ make review-rrf-ai
 make rrf-eval RRF_EVAL_ARGS="--require-active"
 make r10-open-firmware-v3-ai-review R10_V3_REVIEW_SHEET=eval/reports/generated/r10-open-firmware-v3-ai-reviewed/review-sheet.json
 EVAL_CODE_VERSION=local-r10-v3 R10_V3_PERFORMANCE_ITERATIONS=1000 make r10-open-firmware-v3-eval
-LOCAL_START_WORKER=false LOCAL_START_WEB=false scripts/devicecopilot-local.sh start-quality
+LOCAL_START_WORKER=false LOCAL_START_WEB=false scripts/devicepilot-local.sh start-quality
 make r7-agent-real-quality
 ```
 

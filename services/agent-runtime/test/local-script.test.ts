@@ -22,7 +22,7 @@ async function executable(path: string, body: string) {
 
 describe("local lifecycle script", () => {
   it("starts the non-Agent stack and attachment Worker without an admin or DeepSeek key", async () => {
-    const root = await mkdtemp(join(tmpdir(), "devicecopilot-local-script-"));
+    const root = await mkdtemp(join(tmpdir(), "devicepilot-local-script-"));
     temporaryDirectories.push(root);
     const bin = join(root, "bin");
     const state = join(root, "state");
@@ -32,7 +32,7 @@ describe("local lifecycle script", () => {
     const envFile = join(root, ".env");
     await writeFile(envFile, [
       "INTERNAL_SHARED_SECRET=fixture-shared",
-      "DATABASE_URL=postgres://fixture@127.0.0.1/devicecopilot",
+      "DATABASE_URL=postgres://fixture@127.0.0.1/devicepilot",
       "HTTP_ADDR=127.0.0.1:18080",
       "AI_HTTP_ADDR=127.0.0.1:18090",
       "AI_SERVICE_URL=http://127.0.0.1:18090",
@@ -97,11 +97,11 @@ exit 98
     const environment = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
-      DEVICECOPILOT_ENV_FILE: envFile,
-      DEVICECOPILOT_LOCAL_STATE_DIR: runtime,
+      DEVICEPILOT_ENV_FILE: envFile,
+      DEVICEPILOT_LOCAL_STATE_DIR: runtime,
       LOCAL_TEST_STATE: state,
     };
-    const started = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "start"], {
+    const started = spawnSync("/bin/bash", [join(repository, "scripts/devicepilot-local.sh"), "start"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
     expect(started.status, `${started.stderr}\n${started.stdout}`).toBe(0);
@@ -109,7 +109,7 @@ exit 98
       () => access(join(state, "worker.started")).then(() => true).catch(() => false),
       { timeout: 1_000 },
     ).toBe(true);
-    const stopped = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "stop"], {
+    const stopped = spawnSync("/bin/bash", [join(repository, "scripts/devicepilot-local.sh"), "stop"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
 
@@ -118,7 +118,7 @@ exit 98
   }, 30_000);
 
   it("starts the Pi fixture provider without a DeepSeek key when Agent is enabled", async () => {
-    const root = await mkdtemp(join(tmpdir(), "devicecopilot-local-fixture-"));
+    const root = await mkdtemp(join(tmpdir(), "devicepilot-local-fixture-"));
     temporaryDirectories.push(root);
     const bin = join(root, "bin");
     const state = join(root, "state");
@@ -128,7 +128,7 @@ exit 98
     const envFile = join(root, ".env");
     await writeFile(envFile, [
       "INTERNAL_SHARED_SECRET=fixture-shared",
-      "DATABASE_URL=postgres://fixture@127.0.0.1/devicecopilot",
+      "DATABASE_URL=postgres://fixture@127.0.0.1/devicepilot",
       "HTTP_ADDR=127.0.0.1:18080",
       "AI_HTTP_ADDR=127.0.0.1:18090",
       "AI_SERVICE_URL=http://127.0.0.1:18090",
@@ -202,14 +202,14 @@ exit 98
     const environment = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
-      DEVICECOPILOT_ENV_FILE: envFile,
-      DEVICECOPILOT_LOCAL_STATE_DIR: runtime,
+      DEVICEPILOT_ENV_FILE: envFile,
+      DEVICEPILOT_LOCAL_STATE_DIR: runtime,
       LOCAL_TEST_STATE: state,
     };
-    const started = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "start"], {
+    const started = spawnSync("/bin/bash", [join(repository, "scripts/devicepilot-local.sh"), "start"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
-    const stopped = spawnSync("/bin/bash", [join(repository, "scripts/devicecopilot-local.sh"), "stop"], {
+    const stopped = spawnSync("/bin/bash", [join(repository, "scripts/devicepilot-local.sh"), "stop"], {
       cwd: repository, encoding: "utf8", timeout: lifecycleCommandTimeoutMs, env: environment,
     });
 

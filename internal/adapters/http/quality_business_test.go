@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 func TestQualityBusinessReadModelsAreAdminOnly(t *testing.T) {

@@ -9,7 +9,7 @@
 
 ## 决策
 
-R9 采用本机原生交付，不创建 Dockerfile、Compose 文件或镜像下载链路。统一使用 `scripts/devicecopilot-local.sh` 管理本机 MinIO、Python AI、Go API、Go Worker 和前端的启动、停止、状态检查与验证；Go API、Python AI、前端、PostgreSQL 和 MinIO 继续使用固定本机端口。
+R9 采用本机原生交付，不创建 Dockerfile、Compose 文件或镜像下载链路。统一使用 `scripts/devicepilot-local.sh` 管理本机 MinIO、Python AI、Go API、Go Worker 和前端的启动、停止、状态检查与验证；Go API、Python AI、前端、PostgreSQL 和 MinIO 继续使用固定本机端口。
 
 本机验证必须显式记录：
 

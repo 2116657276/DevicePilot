@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/application"
 )
 
 // LoadCapabilityReleaseDataset reads the deterministic release case set with

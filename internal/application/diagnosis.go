@@ -9,12 +9,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 type CreateDeviceCommand struct {
@@ -74,22 +74,18 @@ func (s *Service) ListDeviceDiagnosticCapabilities(ctx context.Context, actor id
 }
 
 type CreateDiagnosticSessionCommand struct {
-	Actor           identity.User
-	DeviceID        uuid.UUID
-	InitialQuestion string
+	Actor    identity.User
+	DeviceID uuid.UUID
 }
 
 func (s *Service) CreateDiagnosticSession(ctx context.Context, command CreateDiagnosticSessionCommand) (diagnosis.Session, error) {
-	if strings.TrimSpace(command.InitialQuestion) != "" && len([]rune(command.InitialQuestion)) > 6000 {
-		return diagnosis.Session{}, domain.ErrValidation
-	}
 	if _, err := s.deviceStore.GetDevice(ctx, command.Actor, command.DeviceID); err != nil {
 		return diagnosis.Session{}, err
 	}
 	now := s.clock.Now().UTC()
 	session := diagnosis.NewSession(s.ids.New(), command.DeviceID, command.Actor.ID, now)
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "diagnostic_session", session.ID, "create", now)
-	if err := s.diagnosisStore.CreateDiagnosticSession(ctx, session, strings.TrimSpace(command.InitialQuestion), entry); err != nil {
+	if err := s.diagnosisStore.CreateDiagnosticSession(ctx, session, entry); err != nil {
 		return diagnosis.Session{}, err
 	}
 	return session, nil
@@ -199,12 +195,27 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		return diagnosis.Result{}, err
 	}
 	now := s.clock.Now().UTC()
-	conversationContext := s.loadCapabilityDecisionContext(ctx, command.Actor, session.ID)
 	requestHash := hashValue(struct {
 		SessionID     uuid.UUID   `json:"sessionId"`
 		Content       string      `json:"content"`
 		AttachmentIDs []uuid.UUID `json:"attachmentIds"`
 	}{session.ID, content, append([]uuid.UUID(nil), command.AttachmentIDs...)})
+	claim, err := s.diagnosisStore.ClaimDiagnostic(ctx, command.Actor, strings.TrimSpace(command.IdempotencyKey), requestHash, now)
+	if err != nil {
+		return diagnosis.Result{}, err
+	}
+	if claim.Replay != nil {
+		return *claim.Replay, nil
+	}
+	if claim.Token == uuid.Nil {
+		return diagnosis.Result{}, domain.ErrConflict
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = s.diagnosisStore.ReleaseDiagnosticClaim(cleanupCtx, command.Actor, strings.TrimSpace(command.IdempotencyKey), requestHash, claim.Token)
+	}()
+	conversationContext := s.loadCapabilityDecisionContext(ctx, command.Actor, session.ID)
 	runID := s.ids.New()
 	messageID := s.ids.New()
 	startedAt := now

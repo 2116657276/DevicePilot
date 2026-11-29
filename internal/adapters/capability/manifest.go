@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	domaincapability "github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	domaincapability "github.com/2116657276/DevicePilot/internal/domain/capability"
 )
 
 func LoadManifest(path string) (domaincapability.Manifest, error) {

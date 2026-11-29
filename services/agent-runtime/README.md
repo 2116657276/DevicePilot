@@ -1,4 +1,4 @@
-# DeviceCopilot Pi Agent Runtime
+# DevicePilot Pi Agent Runtime
 
 本目录是隔离的 TypeScript 在线 Agent Runtime。它使用锁定版本的 Pi SDK 与官方 MCP TypeScript Client，只调用 Go 控制面提供的七个 `knowledge.read.v1` 只读工具；不连接 PostgreSQL、MinIO 或 Redis，不执行 Shell，不读写项目文件，不持久化会话或凭据，也不提供任意 URL 工具。
 
@@ -15,7 +15,7 @@
 
 - `GET /healthz`：只表示进程存活。
 - `GET /readyz`：受内部密钥保护；生产依赖还需由 Go 传入 `X-Agent-Session-Token`、`X-Agent-Actor-ID` 与 `X-Agent-Deadline`，以实际校验 Pi 模型目录、MCP 协议和七工具清单。
-- `POST /internal/v2/agent/run`：兼容旧的 `agent.request.v2`，返回带本地哈希的 `agent.result.v2`。
+- `POST /internal/v2/agent/run`：暂存的旧 `agent.request.v2` 兼容入口，只用于旧契约回归；当前 Go 路径和新增调用方不得使用，退役前须完成调用方盘点与 v3 迁移。
 - `POST /internal/v3/agent/run`：当前 Go 生产路径，接收带有界会话状态和 `evidencePolicy` 的 `agent.request.v3`，返回 `agent.result.v3`；v3 不改变公开 `/v1` API。
 
 ## 本地验证

@@ -1,4 +1,4 @@
-module github.com/zhoujianlin/DeviceCopilot
+module github.com/2116657276/DevicePilot
 
 go 1.26.6
 

@@ -28,7 +28,20 @@ class ObjectFetcher(Protocol):
 
 
 class HttpObjectFetcher:
-    def __init__(self, *, timeout: float = 30.0, max_bytes: int = 64 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        *,
+        allowed_hosts: set[str] | None = None,
+        timeout: float = 30.0,
+        max_bytes: int = 64 * 1024 * 1024,
+    ) -> None:
+        configured_hosts = (
+            allowed_hosts if allowed_hosts is not None else {"127.0.0.1", "localhost", "::1"}
+        )
+        normalized_hosts = {host.strip().lower() for host in configured_hosts if host.strip()}
+        if not normalized_hosts:
+            raise ValueError("at least one object URL host must be allowed")
+        self._allowed_hosts = frozenset(normalized_hosts)
         self._timeout = timeout
         self._max_bytes = max_bytes
 
@@ -41,8 +54,13 @@ class HttpObjectFetcher:
             or parsed.password is not None
         ):
             raise ValueError("object_url must be an HTTP(S) URL without user information")
+        host = (parsed.hostname or "").strip().lower()
+        if host not in self._allowed_hosts:
+            raise ValueError("object_url host is not allowed")
         async with (
-            httpx.AsyncClient(timeout=self._timeout, follow_redirects=False) as client,
+            httpx.AsyncClient(
+                timeout=self._timeout, follow_redirects=False, trust_env=False
+            ) as client,
             client.stream("GET", object_url) as response,
         ):
             if response.status_code != status.HTTP_200_OK:
@@ -112,13 +130,22 @@ def build_default_service() -> DocumentParserService:
         if not model_path:
             raise ValueError("EMBEDDING_MODEL_PATH is required when AI_EMBEDDING_BACKEND=bge-m3")
         if not Path(model_path).is_dir():
-            raise ValueError("EMBEDDING_MODEL_PATH must reference a prepared local BGE-M3 directory")
+            raise ValueError(
+                "EMBEDDING_MODEL_PATH must reference a prepared local BGE-M3 directory"
+            )
         embedder = BGEM3Embedder(
             model_version=os.getenv("EMBEDDING_MODEL_VERSION", "BAAI/bge-m3"),
             batch_id=f"ai-{uuid4()}",
             model_path=model_path,
         )
-    return DocumentParserService(parser=parser, embedder=embedder)
+    allowed_hosts = {
+        host.strip()
+        for host in os.getenv("AI_OBJECT_URL_ALLOWED_HOSTS", "127.0.0.1,localhost,::1").split(",")
+        if host.strip()
+    }
+    return DocumentParserService(
+        parser=parser, embedder=embedder, fetcher=HttpObjectFetcher(allowed_hosts=allowed_hosts)
+    )
 
 
 def create_app(
@@ -126,9 +153,13 @@ def create_app(
     shared_secret: str | None = None,
     service: DocumentParserService | None = None,
 ) -> FastAPI:
-    configured_secret = os.getenv("INTERNAL_SHARED_SECRET", "") if shared_secret is None else shared_secret
+    configured_secret = (
+        os.getenv("INTERNAL_SHARED_SECRET", "") if shared_secret is None else shared_secret
+    )
+    if configured_secret.strip().lower() == "generate-on-first-run":
+        raise ValueError("INTERNAL_SHARED_SECRET must be generated before starting the AI service")
     parser_service = service or build_default_service()
-    app = FastAPI(title="DeviceCopilot AI", version="0.1.0")
+    app = FastAPI(title="DevicePilot AI", version="0.1.0")
 
     @app.post(
         "/internal/v1/documents/parse",
@@ -139,21 +170,33 @@ def create_app(
         request: DocumentParseRequest,
         x_internal_shared_secret: str = Header(default=""),
     ) -> ParsedDocument:
-        if not configured_secret or not hmac.compare_digest(x_internal_shared_secret, configured_secret):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials")
+        if not configured_secret or not hmac.compare_digest(
+            x_internal_shared_secret, configured_secret
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
+            )
         try:
             return await parser_service.parse(request)
         except httpx.HTTPError as exc:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="object fetch failed") from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="object fetch failed"
+            ) from exc
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
         except RuntimeError as exc:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
         except Exception as exc:
             # Parser libraries can raise backend-specific exceptions (for
             # example a model-cache permission error). Keep the internal
             # contract stable and do not expose filesystem or model details.
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="parser backend unavailable") from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="parser backend unavailable"
+            ) from exc
 
     @app.post(
         "/internal/v1/embeddings",
@@ -164,14 +207,22 @@ def create_app(
         request: QueryEmbeddingRequest,
         x_internal_shared_secret: str = Header(default=""),
     ) -> QueryEmbeddingResponse:
-        if not configured_secret or not hmac.compare_digest(x_internal_shared_secret, configured_secret):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials")
+        if not configured_secret or not hmac.compare_digest(
+            x_internal_shared_secret, configured_secret
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
+            )
         try:
             return parser_service.embed_query(request)
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
         except RuntimeError as exc:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
 
     return app
 

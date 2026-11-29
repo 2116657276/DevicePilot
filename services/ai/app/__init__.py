@@ -1,1 +1,1 @@
-"""DeviceCopilot AI sidecar package."""
+"""DevicePilot AI sidecar package."""

@@ -8,13 +8,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/attachment"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 type registerRequest struct {
@@ -37,8 +37,7 @@ type createDeviceRequest struct {
 }
 
 type createDiagnosticSessionRequest struct {
-	DeviceID        string `json:"deviceId"`
-	InitialQuestion string `json:"initialQuestion"`
+	DeviceID string `json:"deviceId"`
 }
 
 type diagnosticMessageRequest struct {
@@ -150,6 +149,7 @@ type deviceListResponse struct {
 type deviceDiagnosticCapabilityResponse struct {
 	CapabilityID   string `json:"capabilityId"`
 	Intent         string `json:"intent"`
+	IntentLabel    string `json:"intentLabel"`
 	FirmwareFamily string `json:"firmwareFamily"`
 	KnowledgeLayer string `json:"knowledgeLayer"`
 	RiskLevel      string `json:"riskLevel"`

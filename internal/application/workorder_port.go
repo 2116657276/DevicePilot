@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 // WorkOrderStore groups the transactional work-order repository operations.
@@ -15,6 +15,7 @@ import (
 type WorkOrderStore interface {
 	ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error)
 	ListWorkOrdersPage(ctx context.Context, actor identity.User, query WorkOrderListQuery) (WorkOrderList, error)
+	GetWorkOrder(ctx context.Context, actor identity.User, id uuid.UUID) (workorder.WorkOrder, error)
 	ConfirmDraft(ctx context.Context, command ConfirmDraftCommand) (workorder.WorkOrder, bool, error)
 	TransitionWorkOrder(ctx context.Context, command TransitionCommand) (workorder.WorkOrder, bool, error)
 	ListWorkOrderEvents(ctx context.Context, actor identity.User, id uuid.UUID, query WorkOrderEventQuery) (WorkOrderEventPage, error)

@@ -563,8 +563,7 @@ type CreateDeviceRequest struct {
 
 // CreateDiagnosticSessionRequest defines model for CreateDiagnosticSessionRequest.
 type CreateDiagnosticSessionRequest struct {
-	DeviceId        openapi_types.UUID `json:"deviceId"`
-	InitialQuestion *string            `json:"initialQuestion,omitempty"`
+	DeviceId openapi_types.UUID `json:"deviceId"`
 }
 
 // CreateKnowledgeSourceRequest defines model for CreateKnowledgeSourceRequest.
@@ -603,6 +602,9 @@ type DeviceDiagnosticCapability struct {
 	CapabilityId   string `json:"capabilityId"`
 	FirmwareFamily string `json:"firmwareFamily"`
 	Intent         string `json:"intent"`
+
+	// IntentLabel 由服务端受控意图目录提供的中文显示名；客户端不得根据 intent 标识自行推断能力语义。
+	IntentLabel    string `json:"intentLabel"`
 	KnowledgeLayer string `json:"knowledgeLayer"`
 	RiskLevel      string `json:"riskLevel"`
 }

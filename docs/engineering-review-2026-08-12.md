@@ -1,4 +1,4 @@
-# DeviceCopilot 工程评审与分阶段改进计划
+# DevicePilot 工程评审与分阶段改进计划
 
 > 历史基线：本文评审的是 ADR 0010 之前的 Go + Python/PydanticAI 架构。当前 Pi Runtime 迁移以 [`adr/0010-PI-AGENT-RUNTIME.md`](adr/0010-PI-AGENT-RUNTIME.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md) 和 [`AGENT-DESIGN.md`](AGENT-DESIGN.md) 为准；本文原有发现与验证记录保留，不回写为新架构事实。
 

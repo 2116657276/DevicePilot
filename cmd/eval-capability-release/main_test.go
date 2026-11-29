@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
 )
 
 func TestLoadDatasetRejectsTrailingJSON(t *testing.T) {
@@ -48,5 +50,53 @@ func TestValidateR10ResolutionBaselineCoversFrozenDataset(t *testing.T) {
 	}
 	if supported != 3 || boundary != 57 {
 		t.Fatalf("R10 baseline counts = (%d, %d), want (3, 57)", supported, boundary)
+	}
+}
+
+func TestRunValidatesP1CandidateRelease(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"--manifest", filepath.Join(root, "data", "capabilities", "diagnostic-capabilities-p1-v1.json"),
+		"--dataset", filepath.Join(root, "eval", "capability", "capability-release-p1-v1.json"),
+		"--runtime-release", filepath.Join(root, "data", "capabilities", "diagnostic-runtime-release-p1-v1.json"),
+		"--r10-dataset", filepath.Join(root, "eval", "multibrand", "r10-open-firmware-v4-coverage-ops.json"),
+		"--source-registry", filepath.Join(root, "data", "source-registry"),
+		"--output", filepath.Join(t.TempDir(), "report.json"),
+	}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "status=candidate") || !strings.Contains(stdout.String(), "cases=12") || !strings.Contains(stdout.String(), "r10_supported=3") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunValidatesP1V2CandidateRelease(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"--manifest", filepath.Join(root, "data", "capabilities", "diagnostic-capabilities-p1-v2.json"),
+		"--dataset", filepath.Join(root, "eval", "capability", "capability-release-p1-v2.json"),
+		"--runtime-release", filepath.Join(root, "data", "capabilities", "diagnostic-runtime-release-p1-v2.json"),
+		"--r10-dataset", filepath.Join(root, "eval", "multibrand", "r10-open-firmware-v4-coverage-ops.json"),
+		"--source-registry", filepath.Join(root, "data", "source-registry"),
+		"--output", filepath.Join(t.TempDir(), "report.json"),
+	}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "status=candidate") || !strings.Contains(stdout.String(), "cases=17") || !strings.Contains(stdout.String(), "r10_supported=3") || !strings.Contains(stdout.String(), "r10_boundary_checked=57") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunPrintBindingProducesCandidateDeclarationValuesWithoutRuntimeFile(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"--manifest", filepath.Join(root, "data", "capabilities", "diagnostic-capabilities-p1-v1.json"),
+		"--dataset", filepath.Join(root, "eval", "capability", "capability-release-p1-v1.json"),
+		"--runtime-release", filepath.Join(t.TempDir(), "does-not-exist.json"),
+		"--r10-dataset", filepath.Join(root, "eval", "multibrand", "r10-open-firmware-v4-coverage-ops.json"),
+		"--source-registry", filepath.Join(root, "data", "source-registry"),
+		"--print-binding",
+	}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), `"schema_version":"capability-release-binding.v1"`) || !strings.Contains(stdout.String(), `"manifest_content_hash":"6f62c67343b9a9d3322e20ffbf03e8f6d5367670191dee332d1abe147efe4985"`) || !strings.Contains(stdout.String(), `"case_set_hash":"2084361603d3fbca4986706a54d50fcb3b4acc275cb5fe6871e6ca242cea00f6"`) {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }

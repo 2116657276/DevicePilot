@@ -13,9 +13,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/attachment"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
 const (
@@ -158,19 +158,8 @@ func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachment
 		if s.authorizer == nil {
 			return AttachmentRegistrationOutcome{}, domain.ErrDependency
 		}
-		orders, err := s.authorizer.ListWorkOrders(ctx, command.Actor)
-		if err != nil {
+		if _, err := s.authorizer.GetWorkOrder(ctx, command.Actor, *command.WorkOrderID); err != nil {
 			return AttachmentRegistrationOutcome{}, err
-		}
-		visible := false
-		for _, order := range orders {
-			if order.ID == *command.WorkOrderID {
-				visible = true
-				break
-			}
-		}
-		if !visible {
-			return AttachmentRegistrationOutcome{}, domain.ErrNotFound
 		}
 	}
 	fileName := sanitizeFileName(command.FileName)
@@ -264,19 +253,8 @@ func (s *AttachmentService) ListWorkOrder(ctx context.Context, actor identity.Us
 	if s.authorizer == nil {
 		return AttachmentList{}, domain.ErrDependency
 	}
-	orders, err := s.authorizer.ListWorkOrders(ctx, actor)
-	if err != nil {
+	if _, err := s.authorizer.GetWorkOrder(ctx, actor, workOrderID); err != nil {
 		return AttachmentList{}, err
-	}
-	visible := false
-	for _, order := range orders {
-		if order.ID == workOrderID {
-			visible = true
-			break
-		}
-	}
-	if !visible {
-		return AttachmentList{}, domain.ErrNotFound
 	}
 	return s.store.ListWorkOrderAttachments(ctx, actor, workOrderID, query)
 }

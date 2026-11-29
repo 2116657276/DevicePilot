@@ -158,7 +158,10 @@ const toolSummary = z.strictObject({
   }
 });
 
-export const AgentResultV2Schema = z.strictObject({
+// This result envelope is shared by the active v3 path and the temporary v2
+// compatibility route. Keep its name protocol-neutral so new runtime code
+// cannot accidentally treat v2 as the current contract.
+export const AgentResultSchema = z.strictObject({
   schemaVersion: z.enum(["agent.result.v2", "agent.result.v3"]),
   agentRunId: uuid,
   sessionId: uuid,
@@ -253,7 +256,12 @@ export const AgentResultV2Schema = z.strictObject({
   }
 });
 
-export type AgentResultV2 = z.infer<typeof AgentResultV2Schema>;
+export type AgentResult = z.infer<typeof AgentResultSchema>;
+
+// Deprecated compatibility exports for the legacy v2 contract tests. New
+// production code must use AgentResultSchema and AgentResult.
+export const AgentResultV2Schema = AgentResultSchema;
+export type AgentResultV2 = AgentResult;
 export type RuntimeToolSummary = z.infer<typeof toolSummary>;
 
 export interface RuntimeExecutionStats {

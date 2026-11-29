@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/ai"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/adapters/ai"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 const (

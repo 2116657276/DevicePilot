@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/application"
 )
 
 const maxReportBytes int64 = 2 << 20

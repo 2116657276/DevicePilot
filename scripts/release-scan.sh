@@ -5,8 +5,8 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$DEVICECOPILOT_ROOT"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DEVICEPILOT_ROOT"
 
 if [[ ! -f LICENSE || ! -f THIRD-PARTY-NOTICES.md ]]; then
   printf '%s\n' 'release scan: LICENSE and THIRD-PARTY-NOTICES.md are required' >&2

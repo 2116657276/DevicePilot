@@ -12,9 +12,11 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
   const [latestOutcome, setLatestOutcome] = useState<DiagnosticOutcome>();
   const [draftApproval, setDraftApproval] = useState<DraftApproval>();
   const [error, setError] = useState("");
+  const [retryAvailable, setRetryAvailable] = useState(false);
   const [busy, setBusy] = useState<"diagnosis" | "confirm" | "">("");
   const [streamState, setStreamState] = useState<DiagnosisStreamState>("idle");
   const lastSequenceRef = useRef(0);
+  const lastSendRef = useRef<{ content: string; attachmentIds: string[] } | undefined>(undefined);
   const pendingMessageRef = useRef<{ intent: string; key: string } | undefined>(undefined);
   const pendingConfirmationRef = useRef<{ intent: string; key: string } | undefined>(undefined);
   const historyQuery = useQuery({
@@ -84,14 +86,22 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
     setLatestOutcome(undefined);
     setDraftApproval(undefined);
     setError("");
+    setRetryAvailable(false);
     setStreamState("idle");
     lastSequenceRef.current = 0;
+    lastSendRef.current = undefined;
+    pendingMessageRef.current = undefined;
+    pendingConfirmationRef.current = undefined;
   }
 
   async function send(content: string, attachmentIds: string[] = []) {
-    if (!deviceId || !content.trim()) return false;
+    const normalizedContent = content.trim();
+    if (!deviceId || !normalizedContent) return false;
+    const normalizedAttachments = [...attachmentIds].sort();
+    lastSendRef.current = { content: normalizedContent, attachmentIds: normalizedAttachments };
     setBusy("diagnosis");
     setError("");
+    setRetryAvailable(false);
     setLatestResult(undefined);
     setLatestOutcome(undefined);
     setDraftApproval(undefined);
@@ -102,10 +112,9 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
         activeSessionId = session.id;
         setSessionId(activeSessionId);
       }
-      const normalizedAttachments = [...attachmentIds].sort();
-      const intent = `${activeSessionId}\u0000${content.trim()}\u0000${normalizedAttachments.join(",")}`;
+      const intent = `${activeSessionId}\u0000${normalizedContent}\u0000${normalizedAttachments.join(",")}`;
       if (pendingMessageRef.current?.intent !== intent) pendingMessageRef.current = { intent, key: newIdempotencyKey() };
-      const result = await api.sendDiagnosticMessage(token, activeSessionId, content.trim(), normalizedAttachments, pendingMessageRef.current.key);
+      const result = await api.sendDiagnosticMessage(token, activeSessionId, normalizedContent, normalizedAttachments, pendingMessageRef.current.key);
       pendingMessageRef.current = undefined;
       setDraftApproval(extractDraftApproval(result));
       setLatestResult(sanitizeDiagnosticResult(result));
@@ -113,10 +122,17 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
       return true;
     } catch (requestError) {
       setError(displayApiError(requestError));
+      setRetryAvailable(true);
       return false;
     } finally {
       setBusy("");
     }
+  }
+
+  async function retry() {
+    const lastSend = lastSendRef.current;
+    if (!retryAvailable || !lastSend || busy === "diagnosis") return false;
+    return send(lastSend.content, lastSend.attachmentIds);
   }
 
   async function submitOutcome(value: DiagnosticOutcome) {
@@ -160,6 +176,8 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
     followUpQuestions,
     isConfirming: busy === "confirm",
     isSending: busy === "diagnosis",
+    canRetry: retryAvailable,
+    retry,
     reset,
     send,
     sessionId,

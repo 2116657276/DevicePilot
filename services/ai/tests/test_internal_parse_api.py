@@ -58,7 +58,9 @@ async def test_internal_parse_requires_shared_secret() -> None:
     request = request_for(payload)
     app = create_app(shared_secret="expected")
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         response = await client.post(
             "/internal/v1/documents/parse",
             json=request.model_dump(mode="json", by_alias=True),
@@ -74,7 +76,9 @@ async def test_internal_parse_returns_503_until_real_backends_are_configured() -
     request = request_for(payload)
     app = create_app(shared_secret="expected")
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         response = await client.post(
             "/internal/v1/documents/parse",
             json=request.model_dump(mode="json", by_alias=True),
@@ -88,10 +92,14 @@ async def test_internal_parse_returns_503_until_real_backends_are_configured() -
 async def test_internal_parse_maps_object_fetch_failures_to_503() -> None:
     payload = b"fetch failure boundary"
     request = request_for(payload)
-    service = DocumentParserService(parser=PlainTextParser(), embedder=FakeEmbedder(), fetcher=FailingFetcher())
+    service = DocumentParserService(
+        parser=PlainTextParser(), embedder=FakeEmbedder(), fetcher=FailingFetcher()
+    )
     app = create_app(shared_secret="expected", service=service)
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         response = await client.post(
             "/internal/v1/documents/parse",
             json=request.model_dump(mode="json", by_alias=True),
@@ -117,7 +125,9 @@ async def test_internal_parse_maps_unexpected_parser_failures_to_503() -> None:
     )
     app = create_app(shared_secret="expected", service=service)
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         response = await client.post(
             "/internal/v1/documents/parse",
             json=request.model_dump(mode="json", by_alias=True),
@@ -135,14 +145,36 @@ async def test_http_object_fetcher_rejects_password_in_url() -> None:
 
 
 @pytest.mark.asyncio
+async def test_http_object_fetcher_rejects_hosts_outside_the_explicit_allowlist() -> None:
+    with pytest.raises(ValueError, match="host is not allowed"):
+        await HttpObjectFetcher(allowed_hosts={"storage.example.test"}).fetch(
+            "https://metadata.example.test/object"
+        )
+
+
+def test_http_object_fetcher_requires_a_non_empty_allowlist_when_configured() -> None:
+    with pytest.raises(ValueError, match="at least one"):
+        HttpObjectFetcher(allowed_hosts=set())
+
+
+def test_create_app_rejects_generated_shared_secret_placeholder() -> None:
+    with pytest.raises(ValueError, match="must be generated"):
+        create_app(shared_secret="generate-on-first-run")
+
+
+@pytest.mark.asyncio
 async def test_internal_parse_fetches_only_authorized_url_and_returns_versioned_result() -> None:
     payload = b"Temperature error: stop the device."
     request = request_for(payload)
     fetcher = FakeFetcher(payload)
-    service = DocumentParserService(parser=PlainTextParser(), embedder=FakeEmbedder(), fetcher=fetcher)
+    service = DocumentParserService(
+        parser=PlainTextParser(), embedder=FakeEmbedder(), fetcher=fetcher
+    )
     app = create_app(shared_secret="expected", service=service)
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         response = await client.post(
             "/internal/v1/documents/parse",
             json=request.model_dump(mode="json", by_alias=True),
@@ -165,7 +197,9 @@ async def test_internal_embedding_requires_shared_secret_and_returns_bge_contrac
     service = DocumentParserService(embedder=FakeEmbedder())
     app = create_app(shared_secret="expected", service=service)
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         unauthorized = await client.post(
             "/internal/v1/embeddings",
             json=request.model_dump(mode="json", by_alias=True),
@@ -193,7 +227,9 @@ async def test_internal_embedding_maps_disabled_backend_and_contract_errors() ->
     request = QueryEmbeddingRequest(text="query")
     app = create_app(shared_secret="expected", service=DocumentParserService())
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
         disabled = await client.post(
             "/internal/v1/embeddings",
             json=request.model_dump(mode="json", by_alias=True),
@@ -231,7 +267,9 @@ def test_default_service_keeps_real_backends_disabled(monkeypatch: pytest.Monkey
     assert service._embedder is None
 
 
-def test_default_service_configures_lazy_docling_and_bge(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_default_service_configures_lazy_docling_and_bge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
     monkeypatch.setenv("AI_PARSER_BACKEND", "docling")
     monkeypatch.setenv("AI_EMBEDDING_BACKEND", "bge-m3")
     monkeypatch.setenv("EMBEDDING_MODEL_VERSION", "local-test-model")
@@ -244,7 +282,9 @@ def test_default_service_configures_lazy_docling_and_bge(monkeypatch: pytest.Mon
     assert service._embedder.model_version == "local-test-model"
 
 
-def test_default_service_rejects_bge_without_prepared_local_model(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_service_rejects_bge_without_prepared_local_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("AI_EMBEDDING_BACKEND", "bge-m3")
     monkeypatch.delenv("EMBEDDING_MODEL_PATH", raising=False)
 

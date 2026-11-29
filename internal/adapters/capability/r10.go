@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	domaincapability "github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	domaincapability "github.com/2116657276/DevicePilot/internal/domain/capability"
 )
 
 type R10Dataset struct {
@@ -89,7 +89,7 @@ func LoadR10Dataset(path string) (R10Dataset, error) {
 }
 
 func ValidateAgainstR10(manifest domaincapability.Manifest, dataset R10Dataset) error {
-	if err := validateAgainstR10Release(manifest, dataset); err != nil {
+	if err := ValidateAgainstR10ActiveRelease(manifest, dataset); err != nil {
 		return err
 	}
 	supported := make(map[string]R10Case)
@@ -111,6 +111,33 @@ func ValidateAgainstR10(manifest domaincapability.Manifest, dataset R10Dataset) 
 	}
 	if len(seenCases) != len(supported) {
 		return fmt.Errorf("%w: manifest does not cover every R10 supported case", domain.ErrConflict)
+	}
+	return nil
+}
+
+// ValidateAgainstR10ActiveRelease checks that an active manifest preserves the
+// complete frozen R10 supported baseline while permitting separately reviewed
+// capability extensions. The frozen R10 dataset remains immutable; extensions
+// use their own release case IDs and are validated by the release case set.
+func ValidateAgainstR10ActiveRelease(manifest domaincapability.Manifest, dataset R10Dataset) error {
+	if err := ValidateAgainstR10Release(manifest, dataset); err != nil {
+		return err
+	}
+	supported := make(map[string]struct{})
+	for caseID, value := range dataset.Cases {
+		if value.Decision == "supported" {
+			supported[caseID] = struct{}{}
+		}
+	}
+	seen := make(map[string]struct{}, len(supported))
+	for _, value := range manifest.Capabilities {
+		caseID := value.EvaluationCaseIDs[0]
+		if _, exists := supported[caseID]; exists {
+			seen[caseID] = struct{}{}
+		}
+	}
+	if len(seen) != len(supported) {
+		return fmt.Errorf("%w: active manifest does not cover every frozen R10 supported case", domain.ErrConflict)
 	}
 	return nil
 }
@@ -149,7 +176,13 @@ func validateAgainstR10Release(manifest domaincapability.Manifest, dataset R10Da
 		seenCases[caseID] = struct{}{}
 		baseline, exists := supported[caseID]
 		if !exists {
-			return fmt.Errorf("%w: capability %q references non-supported R10 case %q", domain.ErrConflict, value.ID, caseID)
+			// A capability extension is allowed when it binds a new, separately
+			// reviewed release case. Reusing a frozen R10 boundary case remains
+			// forbidden because it would silently rewrite the historical baseline.
+			if _, frozen := dataset.Cases[caseID]; frozen {
+				return fmt.Errorf("%w: capability %q references non-supported R10 case %q", domain.ErrConflict, value.ID, caseID)
+			}
+			continue
 		}
 		if value.Scope.Category != baseline.Category || value.Scope.Brand != baseline.Brand || value.Scope.Model != baseline.Model || value.Scope.FirmwareFamily != baseline.FirmwareFamily || value.Scope.KnowledgeLayer != baseline.Layer {
 			return fmt.Errorf("%w: capability %q scope mismatch for R10 case %q", domain.ErrConflict, value.ID, caseID)

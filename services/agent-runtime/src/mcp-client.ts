@@ -28,7 +28,7 @@ interface McpTransport {
 }
 
 class OfficialTransport implements McpTransport {
-  readonly #client = new Client({ name: "devicecopilot-agent-runtime", version: "0.1.0" });
+  readonly #client = new Client({ name: "devicepilot-agent-runtime", version: "0.1.0" });
   readonly #transport: StreamableHTTPClientTransport;
 
   constructor(endpoint: URL, sessionToken: string, externalEgress: boolean, internalSharedSecret: string) {
@@ -41,7 +41,7 @@ class OfficialTransport implements McpTransport {
         headers: {
           Authorization: `Bearer ${sessionToken}`,
           ...(externalEgress ? {
-            "X-DeviceCopilot-External-Egress": "approved-sources",
+            "X-DevicePilot-External-Egress": "approved-sources",
             "X-Internal-Shared-Secret": internalSharedSecret,
           } : {}),
         },

@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 // Status is deliberately small. An uploaded object is not usable as a

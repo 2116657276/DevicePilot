@@ -18,4 +18,4 @@
 
 本仓库按 `docs/roadmap.md` 的阶段门禁推进。没有明确 ADR 和测试之前，不得把 Agent 输出当作业务事实，也不得增加真实打印机控制、G-code 执行或自动维修动作。新增原始资料默认保存在 `data/raw/`；当前下载的工作副本位于被 Git 忽略的 `raw-materials/`。来源、版本、许可证、哈希和外发权限必须登记。
 
-模型权重是独立的本机缓存，不属于原始资料或业务数据。固定的 BGE-M3 snapshot 使用 `scripts/devicecopilot.sh prepare-model` 下载到被 Git 忽略的 `data/models/bge-m3/`，运行时从本地目录离线加载；不得提交 Git、上传 MinIO 或复制到公开报告。完成清理时可删除 Python `__pycache__`、`.pytest_cache`、`.ruff_cache` 和非空源码目录中的冗余 `.gitkeep`，但不得删除历史验收文档、迁移、来源 manifest、当前评测报告或未审核原始资料。
+模型权重是独立的本机缓存，不属于原始资料或业务数据。固定的 BGE-M3 snapshot 使用 `scripts/devicepilot.sh prepare-model` 下载到被 Git 忽略的 `data/models/bge-m3/`，运行时从本地目录离线加载；不得提交 Git、上传 MinIO 或复制到公开报告。完成清理时可删除 Python `__pycache__`、`.pytest_cache`、`.ruff_cache` 和非空源码目录中的冗余 `.gitkeep`，但不得删除历史验收文档、迁移、来源 manifest、当前评测报告或未审核原始资料。

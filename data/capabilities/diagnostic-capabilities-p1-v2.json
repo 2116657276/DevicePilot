@@ -1,0 +1,137 @@
+{
+  "schema_version": "diagnostic-capability.v1",
+  "manifest_id": "r10-v4-p1-candidate-v2",
+  "dataset_version": "r10-open-firmware-v4-coverage-ops",
+  "source_snapshot": "7b4a8354bd42d194147a6fee8781229e0950292873ff1c704186eddf7ee257b7",
+  "review_snapshot": "110c4e9b260db3000e45e4bc6899bf1c4bf3729aa6d90ffc35b009c524bd8e81",
+  "embedding_snapshot": "5617a9f61b028005a4858fdac845db406aefb181",
+  "capabilities": [
+    {
+      "capability_id": "voron-v24-klipper-configuration-organization",
+      "status": "supported",
+      "intent": "configuration_organization",
+      "scope": {
+        "category": "klipper",
+        "brand": "Voron",
+        "model": "V2.4",
+        "firmware_family": "klipper",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "low",
+      "evidence": [
+        {
+          "source_id": "voron-v24-configuration-docs",
+          "revision": "commit-bf6cbd3932a58b8a57c8adf0fd72d003d9b2dc92",
+          "case_id": "r10-klipper-02",
+          "chunk_id": "e25549cc-8b19-47f1-8d7e-5679cc147833",
+          "chunk_sha256": "688f25ebafced713ed749f5dbf6aa42d3beda9cc3ef9aef1dd3f17d5c337871c",
+          "source_sha256": "dd7d668fb8fe6f9f6457c5389dbf01f4bb9fd3731ac7832ad2a66cfeb6e8f626"
+        }
+      ],
+      "evaluation_case_ids": ["r10-klipper-02"],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    },
+    {
+      "capability_id": "prusa-coreone-buddy-error-code-scope",
+      "status": "supported",
+      "intent": "buddy_error_code_scope",
+      "scope": {
+        "category": "prusa_buddy",
+        "brand": "Prusa",
+        "model": "COREONE",
+        "firmware_family": "prusa_buddy",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "medium",
+      "evidence": [
+        {
+          "source_id": "prusa-buddy-error-codes",
+          "revision": "commit-a47be528d1ceb30c2ed6adc07b9b712de335ab73",
+          "case_id": "r10-prusa-04",
+          "chunk_id": "36d609bb-1440-4862-b7a7-45814be77256",
+          "chunk_sha256": "31526d35e0d8084fb2254d698e38b166a6e2c77c7302463e715bc7609ba4182d",
+          "source_sha256": "65ac620231ead12a1d34650e11b3409a4cd927005374d9f0466f7a66500d4089"
+        }
+      ],
+      "evaluation_case_ids": ["r10-prusa-04"],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    },
+    {
+      "capability_id": "voron-v24-motion-calibration",
+      "status": "supported",
+      "intent": "motion_calibration_reference",
+      "scope": {
+        "category": "voron",
+        "brand": "Voron",
+        "model": "V2.4",
+        "firmware_family": "klipper",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "medium",
+      "evidence": [
+        {
+          "source_id": "voron-v24-configuration-docs",
+          "revision": "commit-bf6cbd3932a58b8a57c8adf0fd72d003d9b2dc92",
+          "case_id": "r10-voron-04",
+          "chunk_id": "a13f90c8-b455-4c41-a0fc-66884e8cec15",
+          "chunk_sha256": "88002ad92a041d74d9da80514b2e97acf0630dcd8699745ec7f1456513fd2af4",
+          "source_sha256": "dd7d668fb8fe6f9f6457c5389dbf01f4bb9fd3731ac7832ad2a66cfeb6e8f626"
+        }
+      ],
+      "evaluation_case_ids": ["r10-voron-04"],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    },
+    {
+      "capability_id": "creality-ender3-s1-marlin-firmware-board-compatibility",
+      "status": "supported",
+      "intent": "firmware_board_compatibility",
+      "scope": {
+        "category": "marlin",
+        "brand": "Creality",
+        "model": "Ender-3 S1",
+        "model_aliases": ["Ender 3 S1"],
+        "firmware_family": "marlin",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "high",
+      "evidence": [
+        {
+          "source_id": "marlin-configurations-ender3-s1-readme",
+          "revision": "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022",
+          "case_id": "p1-ender3-s1-firmware-board-compatibility",
+          "chunk_id": "dc347a13-5015-4abd-8b2c-5f8ba8ccee28",
+          "chunk_sha256": "95ede43110e0cade9ac1f9b44a82d4d71bec4518d4b73bda43e985ed5dbc4f67",
+          "source_sha256": "bee71e4ee57d3066a679c5d4dd58cd0d9b4b2309fbd88139d376da55e546d740"
+        }
+      ],
+      "evaluation_case_ids": ["p1-ender3-s1-firmware-board-compatibility"],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    },
+    {
+      "capability_id": "creality-ender3-s1-klipper-configuration-reference",
+      "status": "supported",
+      "intent": "configuration_reference_scope",
+      "scope": {
+        "category": "klipper",
+        "brand": "Creality",
+        "model": "Ender-3 S1",
+        "model_aliases": ["Ender 3 S1"],
+        "firmware_family": "klipper",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "high",
+      "evidence": [
+        {
+          "source_id": "klipper-creality-ender3-s1-config",
+          "revision": "commit-9c1ae230eaebd5ec4df76d5a87537e2f35defab0",
+          "case_id": "p1-ender3-s1-klipper-configuration-reference",
+          "chunk_id": "13991b83-352c-4c30-8807-47d153674b8d",
+          "chunk_sha256": "8b26ad4d922728d9a7b0c7805b8bb296602bf1f32faa246af6e4dcf611ab6cf9",
+          "source_sha256": "50577f3823ce0dac161f868cd7ae2490eae5f792045391197bffa2497fcc9a78"
+        }
+      ],
+      "evaluation_case_ids": ["p1-ender3-s1-klipper-configuration-reference"],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    }
+  ]
+}

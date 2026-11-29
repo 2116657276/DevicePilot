@@ -6,10 +6,10 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
 if ! command -v psql >/dev/null 2>&1; then
   printf '%s\n' '缺少 psql，无法确认管理员和数据库状态。' >&2
@@ -33,8 +33,8 @@ fi
 run_governance_sync() {
   local manifest="$1"
   local key="$2"
-  GOCACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}" \
-    GOPATH="${GOPATH:-/tmp/devicecopilot-gopath}" \
+  GOCACHE="${GOCACHE:-/tmp/devicepilot-go-cache}" \
+    GOPATH="${GOPATH:-/tmp/devicepilot-gopath}" \
     go run ./cmd/review-source \
       --manifest "$manifest" \
       --actor-id "$actor_id" \

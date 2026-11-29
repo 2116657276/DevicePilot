@@ -13,7 +13,7 @@ import {
 import { KnowledgeMcpClient, McpCallError, type McpRequestOptions } from "./mcp-client.js";
 import { compactKnowledgeEnvelope, extractEvidence } from "./model-runtime.js";
 import { startRuntimeServer, type RuntimeDependencies } from "./server.js";
-import type { RuntimeConfig } from "./config.js";
+import { assertSafeInternalSharedSecret, type RuntimeConfig } from "./config.js";
 import { isLoopbackHost, type KnowledgeToolName } from "./security.js";
 
 interface FixtureKnowledgeClient {
@@ -42,6 +42,7 @@ const fixtureEnvironment = z.object({
 
 export function loadR7FixtureConfig(environment: Record<string, string | undefined> = process.env): RuntimeConfig {
   const parsed = fixtureEnvironment.parse(environment);
+  assertSafeInternalSharedSecret(parsed.INTERNAL_SHARED_SECRET);
   if (!isLoopbackHost(parsed.AGENT_RUNTIME_HOST)) throw new Error("R7 fixture host must be loopback");
   const endpoint = new URL(parsed.MCP_ENDPOINT);
   if (endpoint.protocol !== "http:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !isLoopbackHost(endpoint.hostname)) {

@@ -6,14 +6,14 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
-export GOCACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}"
-export GOPATH="${GOPATH:-/tmp/devicecopilot-gopath}"
-export HF_HOME="${HF_HOME:-$DEVICECOPILOT_ROOT/data/models/docling-cache/huggingface}"
+export GOCACHE="${GOCACHE:-/tmp/devicepilot-go-cache}"
+export GOPATH="${GOPATH:-/tmp/devicepilot-gopath}"
+export HF_HOME="${HF_HOME:-$DEVICEPILOT_ROOT/data/models/docling-cache/huggingface}"
 mkdir -p "$HF_HOME"
 if [[ ! -w "$HF_HOME" ]]; then
   printf '%s\n' "Docling cache is not writable: $HF_HOME" >&2
@@ -21,10 +21,10 @@ if [[ ! -w "$HF_HOME" ]]; then
 fi
 
 if [[ "${R10_SOVOL_RESTART_AI:-false}" == "true" ]]; then
-  # This only stops a process managed by devicecopilot-local.sh. An external AI
+  # This only stops a process managed by devicepilot-local.sh. An external AI
   # process is left untouched and must be restarted by its owner.
-  "$DEVICECOPILOT_ROOT/scripts/devicecopilot-local.sh" stop
-  LOCAL_START_WORKER=false LOCAL_START_WEB=false "$DEVICECOPILOT_ROOT/scripts/devicecopilot-local.sh" start
+  "$DEVICEPILOT_ROOT/scripts/devicepilot-local.sh" stop
+  LOCAL_START_WORKER=false LOCAL_START_WEB=false "$DEVICEPILOT_ROOT/scripts/devicepilot-local.sh" start
 fi
 
 source_ids=(
@@ -44,7 +44,7 @@ for source_id in "${source_ids[@]}"; do
 		exit 1
 	fi
 	retry_key="${R10_SOVOL_RETRY_KEY_PREFIX:-r10-sovol-retry}-$(date -u +%Y%m%dT%H%M%SZ)-${source_id}"
-	"$DEVICECOPILOT_ROOT/scripts/devicecopilot.sh" retry-job --revision-id "$revision_id" --idempotency-key "$retry_key"
+	"$DEVICEPILOT_ROOT/scripts/devicepilot.sh" retry-job --revision-id "$revision_id" --idempotency-key "$retry_key"
 done
 
 deadline=$(( $(date +%s) + ${R10_SOVOL_TIMEOUT_SECONDS:-900} ))
@@ -69,7 +69,7 @@ while (( $(date +%s) < deadline )); do
   sleep 2
 done
 
-report_path="${SOVOL_PDF_REPORT_OUTPUT:-$DEVICECOPILOT_ROOT/eval/reports/generated/sovol-pdf/$(date -u +%Y%m%dT%H%M%SZ)/report.json}"
-GOCACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}" GOPATH="${GOPATH:-/tmp/devicecopilot-gopath}" \
+report_path="${SOVOL_PDF_REPORT_OUTPUT:-$DEVICEPILOT_ROOT/eval/reports/generated/sovol-pdf/$(date -u +%Y%m%dT%H%M%SZ)/report.json}"
+GOCACHE="${GOCACHE:-/tmp/devicepilot-go-cache}" GOPATH="${GOPATH:-/tmp/devicepilot-gopath}" \
   go run ./cmd/eval-sovol-pdf --output "$report_path"
 printf '%s\n' "Sovol PDF report: $report_path"

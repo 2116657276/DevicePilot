@@ -8,12 +8,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	. "github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	. "github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/attachment"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 func TestDiagnosticAttachmentUploadProcessingACLAndIdempotentReplay(t *testing.T) {
@@ -151,6 +153,45 @@ func TestDiagnosticAttachmentUploadRemovesFreshObjectWhenRegistrationFails(t *te
 	}
 	if _, ok := objects.Read(objects.lastKey); ok {
 		t.Fatalf("fresh object %q remained after failed registration", objects.lastKey)
+	}
+}
+
+func TestWorkOrderAttachmentAuthorizationUsesSingleObjectACL(t *testing.T) {
+	ctx := context.Background()
+	service, store, owner := newTestService(t, fixedAgent{
+		result: diagnosis.Result{
+			Summary: "固定资料建议人工确认", Evidence: []string{"固定引用"}, Steps: []string{"核对设备状态"}, Risks: []string{"存在现场风险"}, Uncertainty: []string{"需要确认"},
+			Citations: []diagnosis.Citation{{DocumentID: uuid.New(), RevisionID: uuid.New(), Title: "固定资料", Section: "Safety", SourceURL: "https://example.test/safety", Excerpt: "固定引用"}},
+		},
+		draft: &DraftCandidate{Description: "请人工复核固定资料", SuggestedPriority: workorder.PriorityNormal},
+	})
+	objects := memory.NewObjectStore()
+	attachments, err := NewAttachmentService(AttachmentServiceOptions{Store: store, Objects: objects, Authorizer: service, Clock: fixedClock{now: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)}, IDs: &incrementingIDs{next: 160}, MaxBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := service.CreateDevice(ctx, CreateDeviceCommand{Actor: owner, Brand: "Creality", Model: "Ender-3 V2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.CreateDiagnosticSession(ctx, CreateDiagnosticSessionCommand{Actor: owner, DeviceID: device.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.SendDiagnosticMessage(ctx, SendDiagnosticMessageCommand{Actor: owner, SessionID: session.ID, Content: "需要人工确认", IdempotencyKey: "work-order-attachment-draft-01"})
+	if err != nil || result.WorkOrderDraft == nil {
+		t.Fatalf("draft diagnostic result = %#v, %v", result, err)
+	}
+	workOrderID := result.WorkOrderDraft.DraftID
+	if _, err := attachments.Upload(ctx, UploadAttachmentCommand{Actor: owner, WorkOrderID: &workOrderID, FileName: "printer.log", MediaType: "text/x-log", Content: []byte("sample"), IdempotencyKey: "work-order-attachment-upload-01"}); err != nil {
+		t.Fatalf("owner work-order upload error = %v", err)
+	}
+	foreign := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
+	if _, err := attachments.ListWorkOrder(ctx, foreign, workOrderID, AttachmentListQuery{Limit: 10}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign work-order attachment list error = %v", err)
+	}
+	if _, err := attachments.Upload(ctx, UploadAttachmentCommand{Actor: foreign, WorkOrderID: &workOrderID, FileName: "foreign.log", MediaType: "text/x-log", Content: []byte("sample"), IdempotencyKey: "work-order-attachment-upload-02"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("foreign work-order attachment upload error = %v", err)
 	}
 }
 

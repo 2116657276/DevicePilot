@@ -2,6 +2,14 @@ import { z } from "zod";
 
 import { isLoopbackHost } from "./security.js";
 
+export const generatedSharedSecretPlaceholder = "generate-on-first-run";
+
+export function assertSafeInternalSharedSecret(value: string): void {
+  if (value.trim().toLowerCase() === generatedSharedSecretPlaceholder) {
+    throw new Error("INTERNAL_SHARED_SECRET must be generated before starting the Agent runtime");
+  }
+}
+
 export interface RuntimeConfig {
   provider: "deepseek" | "fixture";
   host: string;
@@ -28,6 +36,7 @@ const environmentSchema = z.object({
 
 export function loadConfig(environment: Record<string, string | undefined> = process.env): RuntimeConfig {
   const parsed = environmentSchema.parse(environment);
+  assertSafeInternalSharedSecret(parsed.INTERNAL_SHARED_SECRET);
   if (parsed.AGENT_PROVIDER === "deepseek" && parsed.DEEPSEEK_API_KEY.length === 0) {
     throw new Error("DEEPSEEK_API_KEY is required for the DeepSeek Pi provider");
   }

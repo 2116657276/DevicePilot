@@ -1,6 +1,6 @@
 import type {
   AgentRequest,
-  AgentResultV2,
+  AgentResult,
   CitationEvidence,
   ModelRuntime,
   RuntimeExecutionStats,
@@ -8,7 +8,7 @@ import type {
   StrictModelOutput,
 } from "../contracts.js";
 import {
-  AgentResultV2Schema,
+  AgentResultSchema,
   canonicalResultHash,
   ControlledHandoffError,
   DEVICE_SAFETY_POLICY_VERSION,
@@ -34,7 +34,7 @@ function handoff(
   toolCalls: number,
   cancellationReason: string | null,
   toolSummaries: RuntimeToolSummary[] = [],
-): AgentResultV2 {
+): AgentResult {
   const partial = {
     schemaVersion: request.schemaVersion === "agent.request.v3" ? "agent.result.v3" as const : "agent.result.v2" as const,
     agentRunId: request.agentRunId,
@@ -75,7 +75,7 @@ function handoff(
     },
     toolSummaries,
   };
-  return AgentResultV2Schema.parse({ ...partial, resultHash: canonicalResultHash(partial) });
+  return AgentResultSchema.parse({ ...partial, resultHash: canonicalResultHash(partial) });
 }
 
 export function runtimeTimeoutResult(
@@ -83,7 +83,7 @@ export function runtimeTimeoutResult(
   startedAt = Date.now(),
   usage: RuntimeExecutionStats = { modelCalls: 0, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0 },
   toolCalls = 0,
-): AgentResultV2 {
+): AgentResult {
   return handoff(request, "runtime_timeout", startedAt, usage, toolCalls, "runtime_timeout");
 }
 
@@ -112,7 +112,7 @@ function rebuildCitations(output: StrictModelOutput, evidence: CitationEvidence[
   });
 }
 
-export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2> {
+export async function runSingleAgent(options: RunOptions): Promise<AgentResult> {
   const startedAt = Date.now();
   const controller = options.signal ? undefined : new AbortController();
   const signal = options.signal ?? controller?.signal;
@@ -199,7 +199,7 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResultV2
       },
       toolSummaries,
     };
-    return AgentResultV2Schema.parse({ ...partial, resultHash: canonicalResultHash(partial) });
+    return AgentResultSchema.parse({ ...partial, resultHash: canonicalResultHash(partial) });
   } catch (error) {
     const reason = signal.aborted
       ? "runtime_timeout"

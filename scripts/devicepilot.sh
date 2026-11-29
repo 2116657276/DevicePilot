@@ -2,14 +2,14 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/devicecopilot.sh {config-check|api|ai|worker|migrate|ingest|retry-job|eval|validate-capabilities|capability-release-eval|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|integration-knowledge|prepare-model} [args...]' \
+    'usage: scripts/devicepilot.sh {config-check|api|ai|worker|migrate|ingest|retry-job|eval|validate-capabilities|capability-release-eval|p1-capability-eval|p1-capability-eval-v2|r2-ingest|r5-agent-evidence|r6-demo|r7-gate|r7-ready-check|r7-multibrand-eval|r7-agent-eval|demo|r5-fault-matrix|integration-knowledge|prepare-model} [args...]' \
     '  config-check           validate local configuration without printing values' \
     '  api                    start Go API on HTTP_ADDR' \
     '  ai                     start Python AI on AI_HTTP_ADDR' \
@@ -19,6 +19,8 @@ usage() {
     '  eval [args...]         run the R2 retrieval evaluator' \
     '  validate-capabilities validate diagnostic-capability.v1 against R10 and source provenance' \
     '  capability-release-eval run the manifest-bound capability resolver release gate' \
+    '  p1-capability-eval evaluate the P1 Ender-3 S1 candidate capability release' \
+    '  p1-capability-eval-v2 evaluate the P1 Ender-3 S1 Marlin + Klipper candidate release' \
     '  r6-agent-evidence     run the opt-in R6 real Agent evidence flow' \
     '  r6-demo               run the R6.2 deterministic real-API demo evaluator' \
     '  r7-gate               run the R7 candidate readiness and brand-isolation preflight' \
@@ -45,7 +47,7 @@ case "$command" in
     ;;
   ai)
     ai_port="${AI_HTTP_ADDR##*:}"
-    cd "$DEVICECOPILOT_ROOT/services/ai"
+    cd "$DEVICEPILOT_ROOT/services/ai"
     exec uv run uvicorn app.main:app --host 127.0.0.1 --port "$ai_port"
     ;;
   worker)
@@ -77,6 +79,18 @@ case "$command" in
   capability-release-eval)
     exec go run ./cmd/eval-capability-release "$@"
     ;;
+  p1-capability-eval)
+    exec go run ./cmd/eval-capability-release \
+      --manifest data/capabilities/diagnostic-capabilities-p1-v1.json \
+      --dataset eval/capability/capability-release-p1-v1.json \
+      --runtime-release data/capabilities/diagnostic-runtime-release-p1-v1.json "$@"
+    ;;
+  p1-capability-eval-v2)
+    exec go run ./cmd/eval-capability-release \
+      --manifest data/capabilities/diagnostic-capabilities-p1-v2.json \
+      --dataset eval/capability/capability-release-p1-v2.json \
+      --runtime-release data/capabilities/diagnostic-runtime-release-p1-v2.json "$@"
+    ;;
   r6-agent-evidence)
     exec go run ./cmd/eval-r6-agent "$@"
     ;;
@@ -96,10 +110,10 @@ case "$command" in
     exec go run ./cmd/eval-r7-agent --dataset eval/agent/r7-multibrand-v1.json "$@"
     ;;
   demo)
-    exec "$DEVICECOPILOT_ROOT/scripts/devicecopilot-demo.sh" "$@"
+    exec "$DEVICEPILOT_ROOT/scripts/devicepilot-demo.sh" "$@"
     ;;
   r2-ingest)
-    exec "$DEVICECOPILOT_ROOT/scripts/r2-ingest-approved.sh" "$@"
+    exec "$DEVICEPILOT_ROOT/scripts/r2-ingest-approved.sh" "$@"
     ;;
   r5-fault-matrix)
     exec go run ./cmd/eval-failure-matrix "$@"
@@ -109,8 +123,8 @@ case "$command" in
     exec make integration-knowledge "$@"
     ;;
   prepare-model)
-    cd "$DEVICECOPILOT_ROOT/services/ai"
-    model_dir="${EMBEDDING_MODEL_PATH:-$DEVICECOPILOT_ROOT/data/models/bge-m3}"
+    cd "$DEVICEPILOT_ROOT/services/ai"
+    model_dir="${EMBEDDING_MODEL_PATH:-$DEVICEPILOT_ROOT/data/models/bge-m3}"
     exec uv run python -m app.embeddings.prepare \
       --target "$model_dir" \
       --revision "${BGE_M3_REVISION:-}"

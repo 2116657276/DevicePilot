@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 const gateDatasetVersion = "r7-prusa-gate-v1"

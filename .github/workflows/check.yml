@@ -12,19 +12,21 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: devicecopilot
+          POSTGRES_DB: devicepilot
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d devicecopilot"
+          --health-cmd "pg_isready -U postgres -d devicepilot"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicecopilot?sslmode=disable
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicecopilot?sslmode=disable
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicepilot?sslmode=disable
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicepilot?sslmode=disable
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare CI evidence
+        run: mkdir -p ci-artifacts
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -34,16 +36,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: make install-govulncheck
-      - run: make migrate
-      - run: make check
-      - run: make release-scan
+      - name: Install pinned vulnerability scanner
+        run: bash -o pipefail -c 'make install-govulncheck 2>&1 | tee ci-artifacts/install-govulncheck.log'
+      - name: Apply migrations
+        run: bash -o pipefail -c 'make migrate 2>&1 | tee ci-artifacts/migrate.log'
+      - name: Run repository quality gate
+        run: bash -o pipefail -c 'make check 2>&1 | tee ci-artifacts/make-check.log'
+      - name: Run release scan
+        if: always()
+        run: bash -o pipefail -c 'make release-scan 2>&1 | tee ci-artifacts/release-scan.log'
+      - name: Capture check metadata
+        if: always()
+        run: |
+          {
+            echo "captured_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "go=$(go version 2>&1 || true)"
+            echo "node=$(node --version 2>&1 || true)"
+            echo "python=$(python3 --version 2>&1 || true)"
+            echo "runner=${RUNNER_OS:-unknown}"
+          } > ci-artifacts/metadata.txt
+      - name: Upload check evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-evidence
+          if-no-files-found: ignore
+          path: ci-artifacts/
 
   web-quality:
     name: web quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare CI evidence
+        run: mkdir -p ci-artifacts
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -54,7 +81,15 @@ jobs:
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
       - name: Run frontend quality gate
-        run: make web-quality
+        run: bash -o pipefail -c 'make web-quality 2>&1 | tee ci-artifacts/web-quality.log'
+      - name: Capture frontend metadata
+        if: always()
+        run: |
+          {
+            echo "captured_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "node=$(node --version 2>&1 || true)"
+          } > ci-artifacts/metadata.txt
       - name: Upload frontend quality artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -65,3 +100,4 @@ jobs:
             apps/web/test-results/
             apps/web/playwright-report/
             apps/web/lighthouse-report/
+            ci-artifacts/

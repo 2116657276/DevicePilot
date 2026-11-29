@@ -1,7 +1,7 @@
 [project]
-name = "devicecopilot-ai"
+name = "devicepilot-ai"
 version = "0.1.0"
-description = "DeviceCopilot 的文档解析、Embedding 和离线 AI 数据服务"
+description = "DevicePilot 的文档解析、Embedding 和离线 AI 数据服务"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

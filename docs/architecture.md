@@ -2,9 +2,9 @@
 
 ## 目标和边界
 
-DeviceCopilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 Agent。它把版本化资料、型号与固件隔离、混合检索、只读工具调用、安全审查、人工接管和工单确认连接成可复现闭环。系统不执行真实串口控制、G-code、固件刷写或自动维修，也不宣称厂商认证或生产 SLA。
+DevicePilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 Agent。它把版本化资料、型号与固件隔离、混合检索、只读工具调用、安全审查、人工接管和工单确认连接成可复现闭环。系统不执行真实串口控制、G-code、固件刷写或自动维修，也不宣称厂商认证或生产 SLA。
 
-在线生产链路已切换为薄 TypeScript Pi Runtime，Go 当前调用带有界会话状态与 evidence policy 的 v3 Agent 协议；Runtime 仍保留 v2 兼容解码，仅用于旧契约测试而非当前 Go 路径。系统不再按环境变量选择 Python 在线 Agent。迁移只替换 Agent harness，不迁移 Go 后端或 Python 文档处理能力；旧 PydanticAI endpoint、Runner 和 Python MCP Client 已从生产树删除，历史对照报告不属于可运行链路。
+在线生产链路已切换为薄 TypeScript Pi Runtime，Go 当前调用带有界会话状态与 evidence policy 的 v3 Agent 协议。Runtime 仍暂时保留 v2 兼容路由和解码，以支持旧契约测试；当前 Go 路径不会调用它，也不应把它当作新的生产契约。下线该兼容入口前必须先完成调用方盘点、迁移窗口和契约回归，不能仅凭仓库内没有 v2 调用就直接删除。系统不再按环境变量选择 Python 在线 Agent。迁移只替换 Agent harness，不迁移 Go 后端或 Python 文档处理能力；旧 PydanticAI endpoint、Runner 和 Python MCP Client 已从生产树删除，历史对照报告不属于可运行链路。
 
 ### 契约版本边界
 
@@ -26,7 +26,7 @@ flowchart LR
     PI --> DS["DeepSeek / 本地 Fixture"]
 ```
 
-调用方向保持单向：API 启动时先复核 manifest、R10/source snapshot、release dataset 和 `capability-runtime-release.v1` 的 `published` 声明；公开 HTTP、SSE 和 Worker 再进入 Go Application。Go 用版本化 `diagnostic-capability.v1` manifest 做型号/意图/固件范围门禁，再决定调用在线 Agent 或直接返回追问/handoff；Go 也负责生成并复核 `evidence-packet.v1` 摘要。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 只投影该 actor 可见设备的精确型号 `supported` 摘要，不能替代某轮诊断的固件、意图或证据判定。Pi Runtime 只能通过 `knowledge.read.v1` MCP 读取 Go 已授权的证据。TypeScript 和 Python 都不能直接连接业务数据库或写业务事实。
+调用方向保持单向：API 启动时先复核 manifest、R10/source snapshot、release dataset 和 `capability-runtime-release.v1` 的 `published` 声明；公开 HTTP、SSE 和 Worker 再进入 Go Application。Go 用版本化 `diagnostic-capability.v1` manifest 做型号/意图/固件范围门禁，再决定调用在线 Agent 或直接返回追问/handoff；Go 也负责生成并复核 `evidence-packet.v1` 摘要。能力意图是 Go 侧的封闭目录：manifest 只能引用同时具备显式匹配规则和显示名的 intent，未知 intent 在加载时失败；设备能力目录把服务端显示名连同机器标识投影给前端，前端不得自行推断 intent 语义。`GET /v1/devices/{deviceId}/diagnostic-capabilities` 只投影该 actor 可见设备的精确型号 `supported` 摘要，不能替代某轮诊断的固件、意图或证据判定。Pi Runtime 只能通过 `knowledge.read.v1` MCP 读取 Go 已授权的证据。TypeScript 和 Python 都不能直接连接业务数据库或写业务事实。
 
 ### R12/R13 质量与价值闭环
 
@@ -60,7 +60,7 @@ Pi 是唯一在线生产入口。运行时共享 30 秒硬截止时间，每个�
 
 ### Python AI Data Service
 
-Python 负责 Docling 解析、离线 BGE-M3 Embedding 和评测数据处理。Go Worker 使用短时预签名 URL 调用它，随后由 Go 校验原件哈希、chunk、页码、向量维度、模型版本和资料适用范围。Python 不提供 Agent endpoint、MCP Client 或在线 Provider；历史 PydanticAI 结果只在脱敏报告中作为实现标签保留。
+Python 负责 Docling 解析、离线 BGE-M3 Embedding 和评测数据处理。Go Worker 使用短时预签名 URL 调用它，随后由 Go 校验原件哈希、chunk、页码、向量维度、模型版本和资料适用范围。Python 的下载器只接受 `AI_OBJECT_URL_ALLOWED_HOSTS` 中登记的精确主机，禁用重定向与环境代理，且受 64 MiB 流式上限约束；该服务不提供 Agent endpoint、MCP Client 或在线 Provider。历史 PydanticAI 结果只在脱敏报告中作为实现标签保留。
 
 ### Knowledge MCP
 
@@ -78,7 +78,7 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     C->>G: 设备上下文 + 问题
-    G->>DB: 鉴权并读取会话
+    G->>DB: 鉴权、读取会话并预占幂等键
     G->>G: capability manifest 范围解析
     G->>P: supported → agent.request.v3
     P->>P: 单 Agent 在受控 evidence policy 内执行
@@ -124,6 +124,8 @@ sequenceDiagram
 
 ## 一致性、降级与观测
 
-诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
+诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。调用 Pi 前，Go 另以 `diagnostic_idempotency_claims` 的短期、带 token 预占防止并发重放重复触发外部调用；完成或失败时按 token 释放，异常遗留仅在 2 分钟租约到期后才能被同键重试接管。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
+
+`/healthz` 保持进程存活探针；包含依赖细节的 `/readyz` 与 Prometheus `/metrics` 只接受 TCP 回环客户端。当前本机原生交付不信任转发头；若未来需要平台代理探针或抓取，必须先定义独立监听器、网络 ACL 和代理信任边界，不能在应用层直接放开来源判断。公开部署前置研究见 [ADR 0015](adr/0015-public-deployment-prerequisites.md)，在该 ADR 被接受并补齐真实环境证据前，不改变本机监听和信任模型。
 
 Go 生成并贯穿 `trace_id` 与 `agent_run_id`。观测只记录 runtime、route、角色、工具名、参数哈希、引用数、错误类、耗时、Token、估算费用、单次运行内缓存命中数和最终结果哈希；HTTP 还导出只含有限枚举的诊断能力状态、证据状态、是否 handoff、Agent 阶段耗时和实际远程工具执行计数，不包含用户、设备、会话、问题、引用或模型正文。历史 R10 与严格 DeepSeek 报告仍按各自冻结数据集解释，不外推为生产准确率。

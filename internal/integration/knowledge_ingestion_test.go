@@ -13,14 +13,14 @@ import (
 	miniosdk "github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/ai"
-	minioadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/minio"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	riveradapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/river"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/adapters/ai"
+	minioadapter "github.com/2116657276/DevicePilot/internal/adapters/minio"
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	riveradapter "github.com/2116657276/DevicePilot/internal/adapters/river"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 // This test is deliberately opt-in. It exercises the real MinIO, Python HTTP

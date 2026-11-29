@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/platform/config"
 )
 
 func TestBuildAgentRunnerUsesPiV3ProductionMetadata(t *testing.T) {

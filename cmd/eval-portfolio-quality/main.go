@@ -21,15 +21,15 @@ import (
 
 	"github.com/google/uuid"
 
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
 const (
@@ -385,7 +385,7 @@ func runJourney(value portfolioCase, manifest capability.Manifest, iteration int
 	if err != nil {
 		return observation{passed: false, latencyMS: elapsedMS(started)}
 	}
-	session, err := service.CreateDiagnosticSession(context.Background(), application.CreateDiagnosticSessionCommand{Actor: actor, DeviceID: dev.ID, InitialQuestion: value.InitialQuestion})
+	session, err := service.CreateDiagnosticSession(context.Background(), application.CreateDiagnosticSessionCommand{Actor: actor, DeviceID: dev.ID})
 	if err != nil {
 		return observation{passed: false, latencyMS: elapsedMS(started)}
 	}

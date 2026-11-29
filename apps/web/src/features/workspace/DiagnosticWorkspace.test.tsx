@@ -85,7 +85,7 @@ describe("DiagnosticWorkspace", () => {
   it("uses registered devices and lets the user begin a fresh diagnostic session", async () => {
     const device = { id: "device-voron", ownerId: user.id, brand: "Voron", model: "V2.4", createdAt: "2026-08-20T00:00:00Z" };
     vi.spyOn(api, "listDevices").mockResolvedValue({ items: [device], nextCursor: "" });
-    vi.spyOn(api, "listDeviceDiagnosticCapabilities").mockResolvedValue({ items: [{ capabilityId: "voron-v24-klipper-configuration-organization", intent: "configuration_organization", firmwareFamily: "klipper", knowledgeLayer: "exact_model", riskLevel: "low" }] });
+    vi.spyOn(api, "listDeviceDiagnosticCapabilities").mockResolvedValue({ items: [{ capabilityId: "voron-v24-klipper-configuration-organization", intent: "configuration_organization", intentLabel: "配置组织", firmwareFamily: "klipper", knowledgeLayer: "exact_model", riskLevel: "low" }] });
     vi.spyOn(api, "createDiagnosticSession").mockResolvedValue({ id: "session-voron", deviceId: device.id, status: "active", createdAt: device.createdAt } as never);
     vi.spyOn(api, "getDiagnosticSessionHistory").mockResolvedValue({ session: { id: "session-voron", deviceId: device.id, status: "active", createdAt: device.createdAt }, messages: [], nextCursor: 0 });
     vi.spyOn(api, "sendDiagnosticMessage").mockResolvedValue({ schemaVersion: "agent.result.v1", summary: "受控建议", evidence: [], steps: ["保持安全状态"], risks: [], uncertainty: [], shouldEscalate: false, citations: [] });
@@ -111,5 +111,24 @@ describe("DiagnosticWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "开始受控诊断" }));
     await waitFor(() => expect(api.createDiagnosticSession).toHaveBeenCalledTimes(2));
     expect(api.createDiagnosticSession).toHaveBeenLastCalledWith("session-token", device.id);
+  });
+
+  it("offers an explicit retry after a diagnosis request fails", async () => {
+    const device = { id: "device-retry", ownerId: user.id, brand: "Voron", model: "V2.4", createdAt: "2026-08-20T00:00:00Z" };
+    const result = { schemaVersion: "agent.result.v1", summary: "重试后得到的受控建议", evidence: [], steps: [], userSteps: [], professionalSteps: [], risks: [], uncertainty: [], shouldEscalate: false, citations: [] } as DiagnosticResult;
+    vi.spyOn(api, "listDevices").mockResolvedValue({ items: [device], nextCursor: "" });
+    vi.spyOn(api, "createDiagnosticSession").mockResolvedValue({ id: "session-retry", deviceId: device.id, status: "active", createdAt: device.createdAt } as never);
+    vi.spyOn(api, "getDiagnosticSessionHistory").mockResolvedValue({ session: { id: "session-retry", deviceId: device.id, status: "active", createdAt: device.createdAt }, messages: [], nextCursor: 0 });
+    const send = vi.spyOn(api, "sendDiagnosticMessage").mockRejectedValueOnce(new ApiError("诊断服务暂时不可用", { code: "dependency_unavailable", status: 503 })).mockResolvedValueOnce(result);
+
+    renderWorkspace();
+    fireEvent.change(screen.getByLabelText("诊断问题"), { target: { value: "Klipper 配置如何组织？" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始受控诊断" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "开始受控诊断" }));
+
+    expect(await screen.findByText("诊断依赖暂不可用，当前结果应转人工处理")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重试上一轮" }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("重试后得到的受控建议")).toBeInTheDocument();
   });
 });

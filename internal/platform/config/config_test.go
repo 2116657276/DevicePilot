@@ -102,6 +102,18 @@ func TestValidateForAPIAcceptsLoopbackPiURLWhenAgentEnabled(t *testing.T) {
 	}
 }
 
+func TestValidateForAPIRejectsGeneratedSharedSecretPlaceholder(t *testing.T) {
+	for _, config := range []Config{
+		{DatabaseURL: "postgres://local", AgentEnabled: true, MCPEnabled: true, InternalSharedSecret: "generate-on-first-run", PiAgentServiceURL: "http://127.0.0.1:18110"},
+		{DatabaseURL: "postgres://local", MCPEnabled: true, InternalSharedSecret: "generate-on-first-run"},
+		{DatabaseURL: "postgres://local", AIServiceURL: "http://127.0.0.1:18090", InternalSharedSecret: "generate-on-first-run"},
+	} {
+		if err := config.ValidateForAPI(); err == nil {
+			t.Fatalf("ValidateForAPI accepted generated secret placeholder: %#v", config)
+		}
+	}
+}
+
 func TestValidateForAPIAllowsMissingPiURLWhenAgentDisabled(t *testing.T) {
 	config := Config{DatabaseURL: "postgres://local"}
 	if err := config.ValidateForAPI(); err != nil {
@@ -110,12 +122,12 @@ func TestValidateForAPIAllowsMissingPiURLWhenAgentDisabled(t *testing.T) {
 }
 
 func TestLoadHonorsQualityReportsDirectory(t *testing.T) {
-	t.Setenv("QUALITY_REPORTS_DIR", "/tmp/devicecopilot-quality-reports")
+	t.Setenv("QUALITY_REPORTS_DIR", "/tmp/devicepilot-quality-reports")
 	config, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.QualityReportsDir != "/tmp/devicecopilot-quality-reports" {
+	if config.QualityReportsDir != "/tmp/devicepilot-quality-reports" {
 		t.Fatalf("QualityReportsDir = %q", config.QualityReportsDir)
 	}
 }

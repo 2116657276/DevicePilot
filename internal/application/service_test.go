@@ -5,18 +5,19 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	. "github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	. "github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 type fixedClock struct{ now time.Time }
@@ -73,6 +74,35 @@ func (failingAgent) Run(context.Context, AgentRunRequest) (AgentResult, error) {
 type deadlineAgent struct {
 	request          AgentRunRequest
 	contextRemaining time.Duration
+}
+
+type blockingAgent struct {
+	started chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+func (a *blockingAgent) Run(ctx context.Context, _ AgentRunRequest) (AgentResult, error) {
+	a.mu.Lock()
+	a.calls++
+	a.mu.Unlock()
+	select {
+	case a.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-a.release:
+		return AgentResult{Result: handoffTestResult()}, nil
+	case <-ctx.Done():
+		return AgentResult{}, ctx.Err()
+	}
+}
+
+func (a *blockingAgent) CallCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.calls
 }
 
 func (a *deadlineAgent) Run(ctx context.Context, request AgentRunRequest) (AgentResult, error) {
@@ -307,6 +337,48 @@ func TestDiagnosticIdempotencyParameterConflictDoesNotCreateSecondMessage(t *tes
 	}
 	if len(store.AuditEntries()) != 4 {
 		t.Fatalf("parameter conflict created an audit side effect: %d", len(store.AuditEntries()))
+	}
+}
+
+func TestDiagnosticIdempotencyClaimPreventsDuplicateAgentExecution(t *testing.T) {
+	runner := &blockingAgent{started: make(chan struct{}, 1), release: make(chan struct{})}
+	service, _, user := newTestService(t, runner)
+	device, err := service.CreateDevice(context.Background(), CreateDeviceCommand{Actor: user, Brand: "Creality", Model: "Ender-3 V2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.CreateDiagnosticSession(context.Background(), CreateDiagnosticSessionCommand{Actor: user, DeviceID: device.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := SendDiagnosticMessageCommand{Actor: user, SessionID: session.ID, Content: "请检查温度异常", IdempotencyKey: "diagnostic-claim-key-0001"}
+	firstResult := make(chan error, 1)
+	go func() {
+		_, sendErr := service.SendDiagnosticMessage(context.Background(), command)
+		firstResult <- sendErr
+	}()
+	select {
+	case <-runner.started:
+	case <-time.After(time.Second):
+		t.Fatal("first Agent invocation did not start")
+	}
+	if _, err := service.SendDiagnosticMessage(context.Background(), command); !errors.Is(err, domain.ErrIdempotencyInProgress) {
+		t.Fatalf("concurrent duplicate error = %v", err)
+	}
+	conflicting := command
+	conflicting.Content = "不同内容不得复用同一幂等键"
+	if _, err := service.SendDiagnosticMessage(context.Background(), conflicting); !errors.Is(err, domain.ErrIdempotencyConflict) {
+		t.Fatalf("concurrent parameter conflict error = %v", err)
+	}
+	close(runner.release)
+	if err := <-firstResult; err != nil {
+		t.Fatalf("first diagnostic request failed: %v", err)
+	}
+	if _, err := service.SendDiagnosticMessage(context.Background(), command); err != nil {
+		t.Fatalf("completed idempotent replay failed: %v", err)
+	}
+	if calls := runner.CallCount(); calls != 1 {
+		t.Fatalf("Agent calls = %d, want 1", calls)
 	}
 }
 

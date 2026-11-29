@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
 type contextKey string
@@ -156,6 +156,8 @@ func httpError(err error) (int, string, string) {
 		return http.StatusNotFound, "not_found", "资源不存在或当前身份不可见"
 	case errors.Is(err, domain.ErrIdempotencyConflict):
 		return http.StatusConflict, "idempotency_conflict", "幂等键已绑定到不同请求"
+	case errors.Is(err, domain.ErrIdempotencyInProgress):
+		return http.StatusConflict, "idempotency_in_progress", "相同幂等请求仍在处理中，请稍后使用同一幂等键重试"
 	case errors.Is(err, domain.ErrAlreadyConsumed):
 		return http.StatusConflict, "approval_already_consumed", "确认令牌已经消费"
 	case errors.Is(err, domain.ErrExpired):

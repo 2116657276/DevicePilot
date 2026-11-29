@@ -10,14 +10,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
-func (s *Store) CreateDiagnosticSession(ctx context.Context, value diagnosis.Session, _ string, entry audit.Entry) error {
+func (s *Store) CreateDiagnosticSession(ctx context.Context, value diagnosis.Session, entry audit.Entry) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -30,6 +30,78 @@ func (s *Store) CreateDiagnosticSession(ctx context.Context, value diagnosis.Ses
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+const diagnosticClaimLease = 2 * time.Minute
+
+func (s *Store) ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, now time.Time) (application.DiagnosticClaim, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return application.DiagnosticClaim{}, err
+	}
+	defer rollback(ctx, tx)
+
+	var existingHash string
+	var existingResponse []byte
+	err = tx.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, actor.ID, "diagnostic_message", idempotencyKey).Scan(&existingHash, &existingResponse)
+	if err == nil {
+		if existingHash != requestHash {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
+		}
+		var replay diagnosis.Result
+		if err := json.Unmarshal(existingResponse, &replay); err != nil {
+			return application.DiagnosticClaim{}, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, idempotencyKey); err != nil {
+			return application.DiagnosticClaim{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return application.DiagnosticClaim{}, err
+		}
+		return application.DiagnosticClaim{Replay: &replay}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return application.DiagnosticClaim{}, err
+	}
+
+	token := uuid.New()
+	commandTag, err := tx.Exec(ctx, `INSERT INTO diagnostic_idempotency_claims (actor_id, idempotency_key, request_hash, claim_token, claimed_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (actor_id, idempotency_key) DO NOTHING`, actor.ID, idempotencyKey, requestHash, token, now.UTC())
+	if err != nil {
+		return application.DiagnosticClaim{}, translateDBError(err)
+	}
+	if commandTag.RowsAffected() == 1 {
+		if err := tx.Commit(ctx); err != nil {
+			return application.DiagnosticClaim{}, err
+		}
+		return application.DiagnosticClaim{Token: token}, nil
+	}
+
+	var claimedHash string
+	var claimedAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT request_hash, claimed_at FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2 FOR UPDATE`, actor.ID, idempotencyKey).Scan(&claimedHash, &claimedAt); err != nil {
+		return application.DiagnosticClaim{}, err
+	}
+	if claimedHash != requestHash {
+		return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
+	}
+	if claimedAt.Add(diagnosticClaimLease).After(now.UTC()) {
+		return application.DiagnosticClaim{}, domain.ErrIdempotencyInProgress
+	}
+	if _, err := tx.Exec(ctx, `UPDATE diagnostic_idempotency_claims SET claim_token = $3, claimed_at = $4 WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, idempotencyKey, token, now.UTC()); err != nil {
+		return application.DiagnosticClaim{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return application.DiagnosticClaim{}, err
+	}
+	return application.DiagnosticClaim{Token: token}, nil
+}
+
+func (s *Store) ReleaseDiagnosticClaim(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, token uuid.UUID) error {
+	if token == uuid.Nil {
+		return nil
+	}
+	_, err := s.Pool.Exec(ctx, `DELETE FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2 AND request_hash = $3 AND claim_token = $4`, actor.ID, idempotencyKey, requestHash, token)
+	return err
 }
 
 func (s *Store) GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error) {

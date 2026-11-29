@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/minio"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	riveradapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/river"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform/config"
+	"github.com/2116657276/DevicePilot/internal/adapters/minio"
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	riveradapter "github.com/2116657276/DevicePilot/internal/adapters/river"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/platform/config"
 )
 
 func main() {

@@ -288,7 +288,7 @@ git commit -m "feat: validate capabilities against R10 baseline"
 **Files:**
 - Create: `cmd/validate-capabilities/main.go`
 - Test: `cmd/validate-capabilities/main_test.go`
-- Modify: `scripts/devicecopilot.sh`
+- Modify: `scripts/devicepilot.sh`
 - Modify: `Makefile`
 - Modify: `docs/AGENT-RAG-EVOLUTION.md`
 - Modify: `docs/CURRENT-PRIORITIES.md`
@@ -332,7 +332,7 @@ Expected: FAIL because the command package does not exist.
 
 - [ ] **Step 4: Add the explicit repository command.**
 
-Add `capabilities-check` to `scripts/devicecopilot.sh` usage and dispatch it to `go run ./cmd/validate-capabilities`. Add a `check-capabilities` Make target that runs the command with the fixed default paths, and include it in `check` immediately after `check-structure`.
+Add `capabilities-check` to `scripts/devicepilot.sh` usage and dispatch it to `go run ./cmd/validate-capabilities`. Add a `check-capabilities` Make target that runs the command with the fixed default paths, and include it in `check` immediately after `check-structure`.
 
 - [ ] **Step 5: Run the command and Make target.**
 
@@ -359,7 +359,7 @@ Expected: all checks pass; only the planned domain/adapter/data/command/script/M
 - [ ] **Step 8: Commit the repository gate and status update.**
 
 ```bash
-git add cmd/validate-capabilities internal/adapters/capability scripts/devicecopilot.sh Makefile docs/AGENT-RAG-EVOLUTION.md docs/CURRENT-PRIORITIES.md docs/ROADMAP.md
+git add cmd/validate-capabilities internal/adapters/capability scripts/devicepilot.sh Makefile docs/AGENT-RAG-EVOLUTION.md docs/CURRENT-PRIORITIES.md docs/ROADMAP.md
 git commit -m "chore: gate diagnostic capability baseline"
 ```
 

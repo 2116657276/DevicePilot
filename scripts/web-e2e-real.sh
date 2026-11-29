@@ -5,11 +5,11 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
 
-"$DEVICECOPILOT_ROOT/scripts/devicecopilot.sh" config-check
+"$DEVICEPILOT_ROOT/scripts/devicepilot.sh" config-check
 
 require_ready() {
   local label="$1"
@@ -33,5 +33,5 @@ require_ready "MinIO" "${minio_scheme}://${MINIO_ENDPOINT}/minio/health/live"
 require_ready "Pi Runtime" "${PI_AGENT_SERVICE_URL%/}/healthz"
 
 printf '%s\n' '正在运行本机真实 API E2E；将验证 Fixture 诊断、安全接管，以及附件上传、Worker 校验和可引用状态。'
-cd "$DEVICECOPILOT_ROOT/apps/web"
+cd "$DEVICEPILOT_ROOT/apps/web"
 REAL_API_E2E=true PLAYWRIGHT_BASE_URL="http://127.0.0.1:${web_port}" PLAYWRIGHT_REUSE_EXISTING_SERVER=true npm run test:e2e -- tests/e2e/real-api-flow.spec.ts

@@ -4,10 +4,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
 )
 
 func TestR10BoundaryAndNegativeCasesNeverResolveToSupported(t *testing.T) {

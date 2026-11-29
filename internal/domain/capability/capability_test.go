@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
 )
 
 const (
@@ -64,5 +64,37 @@ func TestManifestValidateRejectsEvidenceOutsideDeclaredCase(t *testing.T) {
 	manifest.Capabilities[0].Evidence[0].CaseID = "r10-unknown"
 	if err := manifest.Validate(); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("undeclared evidence case error = %v", err)
+	}
+}
+
+func TestManifestValidateRejectsIntentWithoutControlledMatchingRules(t *testing.T) {
+	manifest := validManifest()
+	manifest.Capabilities[0].Intent = "unreviewed_future_intent"
+	if err := manifest.Validate(); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown intent error = %v", err)
+	}
+}
+
+func TestKnownIntentDefinitionsProvideStableLabelsAndExplicitClaims(t *testing.T) {
+	tests := []struct {
+		intent   string
+		label    string
+		question string
+	}{
+		{intent: "configuration_organization", label: "配置组织", question: "Klipper 配置文件如何组织？"},
+		{intent: "configuration_reference_scope", label: "配置参考范围", question: "上游示例配置可以作为参考吗？"},
+		{intent: "buddy_error_code_scope", label: "故障码范围", question: "这个错误码代表什么范围？"},
+		{intent: "motion_calibration_reference", label: "运动校准", question: "如何做运动系统校准？"},
+		{intent: "firmware_board_compatibility", label: "固件/主板兼容性", question: "升级前如何确认 STM32F4 主板版本？"},
+	}
+	for _, test := range tests {
+		t.Run(test.intent, func(t *testing.T) {
+			if !capability.IsKnownIntent(test.intent) || capability.IntentLabel(test.intent) != test.label || !capability.IntentMatchesQuestion(test.intent, test.question) {
+				t.Fatalf("intent definition = %#v", test)
+			}
+		})
+	}
+	if capability.IsKnownIntent("unreviewed_future_intent") || capability.IntentLabel("unreviewed_future_intent") != "未分类能力" || capability.IntentMatchesQuestion("unreviewed_future_intent", "配置文件如何组织") {
+		t.Fatal("unknown intent must not receive a matching or display rule")
 	}
 }

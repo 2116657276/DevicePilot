@@ -5,17 +5,17 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
-scripts/devicecopilot.sh config-check
+scripts/devicepilot.sh config-check
 
 # 演示只会启动仓库约定的本机依赖；不会下载镜像或接入外部模型。将
 # MinIO 别名和 bucket 初始化收敛到统一入口，避免 `make demo` 因本机
 # 未预先配置 mc alias 而失败。
-scripts/devicecopilot-local.sh deps-up
+scripts/devicepilot-local.sh deps-up
 
 go run ./cmd/migrate
 
@@ -48,9 +48,9 @@ export MCP_ALLOWED_ORIGINS=
 export AGENT_RUNTIME_HOST=127.0.0.1
 export AGENT_RUNTIME_PORT="${PI_AGENT_SERVICE_URL##*:}"
 export MCP_ENDPOINT="http://127.0.0.1:${HTTP_ADDR##*:}/internal/mcp"
-scripts/devicecopilot.sh config-check
+scripts/devicepilot.sh config-check
 
-log_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicecopilot-demo.XXXXXX")"
+log_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicepilot-demo.XXXXXX")"
 api_pid=""
 ai_pid=""
 agent_pid=""
@@ -70,7 +70,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 (
-  cd "$DEVICECOPILOT_ROOT/services/ai"
+  cd "$DEVICEPILOT_ROOT/services/ai"
   exec uv run uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
 ) >"$log_dir/ai.log" 2>&1 &
 ai_pid=$!
@@ -80,13 +80,13 @@ ai_pid=$!
 ) >"$log_dir/api.log" 2>&1 &
 api_pid=$!
 
-if [[ ! -d "$DEVICECOPILOT_ROOT/services/agent-runtime/node_modules" ]]; then
+if [[ ! -d "$DEVICEPILOT_ROOT/services/agent-runtime/node_modules" ]]; then
   printf '%s\n' 'services/agent-runtime/node_modules 不存在；请先执行 npm ci。' >&2
   exit 1
 fi
-(cd "$DEVICECOPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
+(cd "$DEVICEPILOT_ROOT/services/agent-runtime" && npm run build >/dev/null)
 (
-  cd "$DEVICECOPILOT_ROOT/services/agent-runtime"
+  cd "$DEVICEPILOT_ROOT/services/agent-runtime"
   exec node dist/fixture-server.js
 ) >"$log_dir/agent-runtime.log" 2>&1 &
 agent_pid=$!
@@ -134,8 +134,8 @@ if [[ "$import_approved" == "true" ]]; then
   fi
 fi
 
-if [[ ! -d "$DEVICECOPILOT_ROOT/apps/web/node_modules" ]]; then
-  (cd "$DEVICECOPILOT_ROOT/apps/web" && NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-/tmp/devicecopilot-npm-cache}" npm ci --ignore-scripts --prefer-offline)
+if [[ ! -d "$DEVICEPILOT_ROOT/apps/web/node_modules" ]]; then
+  (cd "$DEVICEPILOT_ROOT/apps/web" && NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-/tmp/devicepilot-npm-cache}" npm ci --ignore-scripts --prefer-offline)
 fi
 
 printf '%s\n' '本机 Fixture 演示已就绪：http://127.0.0.1:18100'
@@ -143,7 +143,7 @@ printf '%s\n' 'Go API: http://127.0.0.1:18080; deterministic Pi fixture is enabl
 printf '%s\n' 'Run `make demo-eval` in another terminal for the redacted real-API acceptance report.'
 
 (
-  cd "$DEVICECOPILOT_ROOT/apps/web"
+  cd "$DEVICEPILOT_ROOT/apps/web"
   exec env VITE_DEMO_MODE=true npm run dev
 ) >"$log_dir/frontend.log" 2>&1 &
 frontend_pid=$!

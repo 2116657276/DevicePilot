@@ -810,6 +810,8 @@ export interface components {
         DeviceDiagnosticCapability: {
             capabilityId: string;
             intent: string;
+            /** @description 由服务端受控意图目录提供的中文显示名；客户端不得根据 intent 标识自行推断能力语义。 */
+            intentLabel: string;
             firmwareFamily: string;
             knowledgeLayer: string;
             riskLevel: string;
@@ -820,7 +822,6 @@ export interface components {
         CreateDiagnosticSessionRequest: {
             /** Format: uuid */
             deviceId: string;
-            initialQuestion?: string;
         };
         DiagnosticSession: {
             /** Format: uuid */

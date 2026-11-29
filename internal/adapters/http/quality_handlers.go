@@ -3,7 +3,7 @@ package httpadapter
 import (
 	"net/http"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 func (s *Server) getWorkOrderRepairSummary(w http.ResponseWriter, r *http.Request) {

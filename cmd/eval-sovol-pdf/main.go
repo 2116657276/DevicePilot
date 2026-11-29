@@ -15,11 +15,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/postgres"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 var defaultSourceIDs = []string{

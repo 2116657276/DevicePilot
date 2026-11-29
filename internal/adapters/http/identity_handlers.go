@@ -4,15 +4,18 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "devicecopilot-api"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "devicepilot-api"})
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if !requireLoopback(w, r) {
+		return
+	}
 	checks := s.app.Readiness(r.Context())
 	status := "ready"
 	code := http.StatusOK

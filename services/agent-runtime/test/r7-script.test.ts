@@ -18,7 +18,7 @@ async function executable(path: string, body: string) {
 }
 
 async function harness(occupied = "") {
-  const root = await mkdtemp(join(tmpdir(), "devicecopilot-r7-script-"));
+  const root = await mkdtemp(join(tmpdir(), "devicepilot-r7-script-"));
   temporaryDirectories.push(root);
   const bin = join(root, "bin");
   const state = join(root, "state");
@@ -27,7 +27,7 @@ async function harness(occupied = "") {
   const envFile = join(root, ".env");
   await writeFile(envFile, [
     "INTERNAL_SHARED_SECRET=fixture-shared",
-    "DATABASE_URL=postgres://fixture@127.0.0.1/devicecopilot",
+    "DATABASE_URL=postgres://fixture@127.0.0.1/devicepilot",
     "AI_SERVICE_URL=http://127.0.0.1:18090",
     "PI_AGENT_SERVICE_URL=http://127.0.0.1:18110",
     "MINIO_ENDPOINT=127.0.0.1:9000",
@@ -115,7 +115,7 @@ exit 98
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH ?? ""}`,
-          DEVICECOPILOT_ENV_FILE: envFile,
+          DEVICEPILOT_ENV_FILE: envFile,
           R7_TEST_STATE: state,
           R7_TEST_OCCUPIED: occupied,
           R7_AGENT_API_ADDR: ":18081",

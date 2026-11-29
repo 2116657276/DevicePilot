@@ -52,6 +52,10 @@ describe("R7 Pi fixture runtime", () => {
       INTERNAL_SHARED_SECRET: "shared",
       MCP_ENDPOINT: "https://provider.invalid/mcp",
     })).toThrow(/loopback HTTP/);
+    expect(() => loadR7FixtureConfig({
+      INTERNAL_SHARED_SECRET: "generate-on-first-run",
+      MCP_ENDPOINT: "http://127.0.0.1:18081/internal/mcp",
+    })).toThrow(/must be generated/);
   });
 
   it("returns a validated v2 result using only the injected local MCP client", async () => {

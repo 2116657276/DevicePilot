@@ -6,7 +6,7 @@
 
 首轮验收推荐只运行受控的 `TestRealKnowledgeIngestion`。该测试会在指定的临时 PostgreSQL 中创建临时管理员、登记来源、启动 River worker、调用真实 Python 解析/Embedding 服务、验证 active revision、审计、原件哈希、chunk/Embedding 和幂等，然后清理数据库记录和 MinIO 对象。它不需要先启动 Go API、`cmd/worker` 或前端，也不会自动下载互联网资料。
 
-本手册中的测试数据库必须是专用验收对象；MinIO 也优先使用专用验收 bucket。当前持久 R2 演示使用 `devicecopilot_r1_20260802` 和 `devicecopilot-audit`，重新执行时不得直接把这两个持久对象当作可删除的测试对象。不要把真实用户资料、未审核的第三方文件、模型权重或密钥提交 Git、写入公开报告或上传到默认业务 bucket。
+本手册中的测试数据库必须是专用验收对象；MinIO 也优先使用专用验收 bucket。当前持久 R2 演示使用 `devicepilot_r1_20260802` 和 `devicepilot-audit`，重新执行时不得直接把这两个持久对象当作可删除的测试对象。不要把真实用户资料、未审核的第三方文件、模型权重或密钥提交 Git、写入公开报告或上传到默认业务 bucket。
 
 ## 已固定的 R1 资料
 
@@ -114,7 +114,7 @@ jq -e '.content_sha256 == "'"$CONTENT_SHA256"'" and .review_status == "approved"
 准备或重新验证项目内缓存：
 
 ```text
-scripts/devicecopilot.sh prepare-model
+scripts/devicepilot.sh prepare-model
 ```
 
 命令会使用 `BGE_M3_REVISION` 指定的 snapshot（当前验收固定为 `5617a9f61b028005a4858fdac845db406aefb181`），下载到 `data/models/bge-m3/`，然后在离线模式加载并验证 1024 维归一化向量。中断后重复执行即可继续下载；只有校验通过才算模型可用。已有的用户级 Hugging Face 缓存仍可作为迁移来源，但不再作为项目验收的唯一证据。
@@ -123,9 +123,9 @@ scripts/devicecopilot.sh prepare-model
 
 ```text
 cd services/ai
-UV_CACHE_DIR=/tmp/devicecopilot-uv-cache uv sync --locked
+UV_CACHE_DIR=/tmp/devicepilot-uv-cache uv sync --locked
 cd ../..
-scripts/devicecopilot.sh prepare-model
+scripts/devicepilot.sh prepare-model
 ```
 
 不要为了让测试通过而把模型替换为 `bge-small`、随机向量或其他维度。模型下载通常需要约 2.3 GB 磁盘空间和较长的首次加载时间，第一次 Embedding 请求也可能明显变慢。当前历史用户级缓存中存在部分 `.incomplete` 传输文件，但固定 snapshot 的 `pytorch_model.bin` 已可离线加载；判断依据应是 `prepare-model` 的实际加载校验，而不是单看这些临时文件。
@@ -134,16 +134,16 @@ scripts/devicecopilot.sh prepare-model
 
 当前 Python 服务只有两个内部 endpoint：`POST /internal/v1/documents/parse` 和 `POST /internal/v1/embeddings`。它目前没有 `/healthz` 路由，因此不要用 Python 的 `/healthz` 判断 R1 是否就绪；进程存活使用 `/openapi.json`，模型就绪使用带共享密钥的 Embedding 请求。
 
-当前统一配置已经由项目根目录 `scripts/devicecopilot-env.sh` 管理：首次运行 `scripts/devicecopilot.sh ai` 会从 `.env.example` 创建被 Git 忽略的 `.env` 并生成本机共享密钥，不需要手工复制或在终端回显密钥。历史 R1 smoke 使用过下面的独立环境变量方式；重新执行时请使用统一入口：
+当前统一配置已经由项目根目录 `scripts/devicepilot-env.sh` 管理：首次运行 `scripts/devicepilot.sh ai` 会从 `.env.example` 创建被 Git 忽略的 `.env` 并生成本机共享密钥，不需要手工复制或在终端回显密钥。历史 R1 smoke 使用过下面的独立环境变量方式；重新执行时请使用统一入口：
 
 ```text
-scripts/devicecopilot.sh ai
+scripts/devicepilot.sh ai
 ```
 
 另开终端进行服务预检。必须继续导出与服务进程相同的 `INTERNAL_SHARED_SECRET`、`NO_PROXY` 和模型缓存变量：
 
 ```text
-source scripts/devicecopilot-env.sh
+source scripts/devicepilot-env.sh
 curl -fsS http://127.0.0.1:18090/openapi.json >/dev/null
 
 curl -fsS \
@@ -162,8 +162,8 @@ curl -fsS \
 不要让集成测试写入开发者默认数据库。使用唯一数据库名，执行应用和 River 迁移：
 
 ```text
-export R1_DB_NAME=devicecopilot_r1_smoke_20260802
-export R1_DATABASE_URL="postgres://devicecopilot@127.0.0.1:5432/$R1_DB_NAME?sslmode=disable"
+export R1_DB_NAME=devicepilot_r1_smoke_20260802
+export R1_DATABASE_URL="postgres://devicepilot@127.0.0.1:5432/$R1_DB_NAME?sslmode=disable"
 
 createdb "$R1_DB_NAME"
 psql "$R1_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector;'
@@ -174,13 +174,13 @@ DATABASE_URL="$R1_DATABASE_URL" go run ./cmd/migrate
 
 ### 第 1 步：确认专用 MinIO bucket
 
-当前本机已有 `devicecopilot-audit` bucket，其中包含持久演示库的 24 个 active 原件对象；R2 初始快照曾只有 9 个对象。重新执行 R1 时建议创建独立的 `devicecopilot-r1-smoke-20260802` bucket；如果确实复用现有 bucket，测试只清理自己创建的对象，也绝不能清空整个 bucket。使用实际本机密钥确认目标 bucket 存在；不要把包含其他项目资料的 bucket 作为未审查的测试目标：
+当前本机已有 `devicepilot-audit` bucket，其中包含持久演示库的 24 个 active 原件对象；R2 初始快照曾只有 9 个对象。重新执行 R1 时建议创建独立的 `devicepilot-r1-smoke-20260802` bucket；如果确实复用现有 bucket，测试只清理自己创建的对象，也绝不能清空整个 bucket。使用实际本机密钥确认目标 bucket 存在；不要把包含其他项目资料的 bucket 作为未审查的测试目标：
 
 ```text
-mc ls shareo-local/devicecopilot-audit
-mc stat shareo-local/devicecopilot-audit
-mc mb --ignore-existing shareo-local/devicecopilot-r1-smoke-20260802
-mc stat shareo-local/devicecopilot-r1-smoke-20260802
+mc ls shareo-local/devicepilot-audit
+mc stat shareo-local/devicepilot-audit
+mc mb --ignore-existing shareo-local/devicepilot-r1-smoke-20260802
+mc stat shareo-local/devicepilot-r1-smoke-20260802
 ```
 
 如果在另一台机器执行，先建立独立 alias 和 bucket，并把 endpoint、access key、secret key 和 bucket 名称作为一次性环境变量传给测试。测试会删除自己的对象，但不会自动删除 bucket。
@@ -208,7 +208,7 @@ export TEST_DATABASE_URL="$R1_DATABASE_URL"
 export TEST_MINIO_ENDPOINT=127.0.0.1:9000
 export TEST_MINIO_ACCESS_KEY=minioadmin
 export TEST_MINIO_SECRET_KEY=minioadmin
-export TEST_MINIO_BUCKET=devicecopilot-r1-smoke-20260802
+export TEST_MINIO_BUCKET=devicepilot-r1-smoke-20260802
 export TEST_AI_SERVICE_URL=http://127.0.0.1:18090
 export TEST_INTERNAL_SHARED_SECRET="$INTERNAL_SHARED_SECRET"
 export TEST_KNOWLEDGE_MANIFEST="$MANIFEST_FILE"
@@ -250,13 +250,13 @@ psql "$R1_DATABASE_URL" -c "SELECT id,email,role FROM users WHERE email='r1-admi
 将查询得到的 UUID 设置为 `WORKER_ACTOR_ID`，使用同一个数据库、MinIO bucket、Python URL 和共享密钥启动 `cmd/worker`，再执行。当前持久 R2 演示优先使用项目根目录 `.env` 的统一入口，不需要把共享密钥复制到多个终端：
 
 ```text
-scripts/devicecopilot.sh worker
+scripts/devicepilot.sh worker
 ```
 
 另开终端运行：
 
 ```text
-scripts/devicecopilot.sh ingest \
+scripts/devicepilot.sh ingest \
   --manifest "$MANIFEST_FILE" \
   --file "$ORIGINAL_FILE" \
   --actor-id <admin-user-uuid>
@@ -266,7 +266,7 @@ scripts/devicecopilot.sh ingest \
 
 ## 完成 R1 后的交接物
 
-本次真实 smoke 已保存的关键运行事实：Python 3.12.13、Docling 本地解析、`BAAI/bge-m3`、1024 维归一化向量；本机模型 snapshot 为 `5617a9f61b028005a4858fdac845db406aefb181`，当前项目缓存位于 `data/models/bge-m3/`，历史用户级缓存位于 `~/.cache/devicecopilot/`。重新执行时应使用独立的 smoke PostgreSQL 和 MinIO bucket；当前持久 R2 演示数据库为 `devicecopilot_r1_20260802`，bucket 为 `devicecopilot-audit`，不得在清理步骤中删除它们。共享密钥只在两个本机进程的环境变量中使用，不写入仓库。
+本次真实 smoke 已保存的关键运行事实：Python 3.12.13、Docling 本地解析、`BAAI/bge-m3`、1024 维归一化向量；本机模型 snapshot 为 `5617a9f61b028005a4858fdac845db406aefb181`，当前项目缓存位于 `data/models/bge-m3/`，历史用户级缓存位于 `~/.cache/devicepilot/`。重新执行时应使用独立的 smoke PostgreSQL 和 MinIO bucket；当前持久 R2 演示数据库为 `devicepilot_r1_20260802`，bucket 为 `devicepilot-audit`，不得在清理步骤中删除它们。共享密钥只在两个本机进程的环境变量中使用，不写入仓库。
 
 R1 通过后，将以下内容写入 `eval/reports/<dataset-version>/<run-id>/`，并更新 [`ACCEPTANCE-R1.md`](ACCEPTANCE-R1.md)、[`PROGRESS-AUDIT.md`](PROGRESS-AUDIT.md) 和 [`NEXT-PHASE.md`](NEXT-PHASE.md)：
 
@@ -276,6 +276,6 @@ R1 通过后，将以下内容写入 `eval/reports/<dataset-version>/<run-id>/`�
 - 完整命令、运行时间、失败重试和清理结果；
 - 真实 active revision 上的第一组引用和检索样本。
 
-上述证据和 R2 的 60 条检索评测已经完成，R4 的受保护真实 Agent 联调、R5.2 的 30 条确定性场景与 11 项故障矩阵、R5.3 管理员知识库 API、R5.4 统一错误/列表游标/Prometheus 指标/登录限流也已完成；当前项目进入 R6 前端前置检查。持久 R2 演示使用 `scripts/devicecopilot.sh r2-ingest` 导入已批准的 Creality/Marlin Ender-3 V2 文本资料，再使用 `scripts/devicecopilot.sh eval --dataset eval/retrieval/r2-ender3-v2-v1.json` 生成指标；Prusa、pending PDF、源码和固件 ZIP 不进入活动索引。R6 前置检查完成前不创建前端业务代码、不启用 WebSocket、不处理未审核用户资料，也不接入正式工单写工具。本文只记录 R1 事实，当前状态以 [`docs/ROADMAP.md`](ROADMAP.md) 和 [`docs/NEXT-PHASE.md`](NEXT-PHASE.md) 为准。
+上述证据和 R2 的 60 条检索评测已经完成，R4 的受保护真实 Agent 联调、R5.2 的 30 条确定性场景与 11 项故障矩阵、R5.3 管理员知识库 API、R5.4 统一错误/列表游标/Prometheus 指标/登录限流也已完成；当前项目进入 R6 前端前置检查。持久 R2 演示使用 `scripts/devicepilot.sh r2-ingest` 导入已批准的 Creality/Marlin Ender-3 V2 文本资料，再使用 `scripts/devicepilot.sh eval --dataset eval/retrieval/r2-ender3-v2-v1.json` 生成指标；Prusa、pending PDF、源码和固件 ZIP 不进入活动索引。R6 前置检查完成前不创建前端业务代码、不启用 WebSocket、不处理未审核用户资料，也不接入正式工单写工具。本文只记录 R1 事实，当前状态以 [`docs/ROADMAP.md`](ROADMAP.md) 和 [`docs/NEXT-PHASE.md`](NEXT-PHASE.md) 为准。
 
 本机已完成上述 R2 历史基线：当时为 9 个 active revision、43 个 chunk/Embedding；60 条问题（50 条切片内问题、10 条无结果/转人工边界问题）最终报告位于 `eval/reports/generated/r2-ender3-v2-v1/20260802T150402Z/`，Recall@5/10 为 1.00，MRR 为 0.99，nDCG@5 为 0.9926，型号过滤、故障码命中、版本一致、引用可访问和无结果准确率均为 1.00，失败样本为 0。该报告不代表当前多品牌资料状态。

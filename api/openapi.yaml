@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: DeviceCopilot API
+  title: DevicePilot API
   version: 0.1.0
-  x-devicecopilot-status: r5.4-implemented
+  x-devicepilot-status: r5.4-implemented
   description: |
     设备售后智能协作平台的 HTTP 契约。业务代码通过 oapi-codegen
     生成类型和接口适配层。R5.4 已启用统一 Problem 错误、列表游标、
@@ -124,7 +124,7 @@ paths:
       security:
         - bearerAuth: []
       summary: 查询当前账号可见设备
-      x-devicecopilot-pagination: r5.4-cursor
+      x-devicepilot-pagination: r5.4-cursor
       parameters:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/Cursor'
@@ -417,7 +417,7 @@ paths:
         返回当前身份可见的工单，默认使用稳定的 createdAt/id 游标排序，也可选择按优先级和更新时间排序。
         客服和管理员可以查询全部和未分派队列，并按状态、优先级和工程师筛选；
         工程师只能看到已分派给自己的工单，并可使用 mine 队列；客户只能看到自己的工单。
-      x-devicecopilot-pagination: r5.4-cursor
+      x-devicepilot-pagination: r5.4-cursor
       parameters:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/Cursor'
@@ -1536,12 +1536,15 @@ components:
           type: string
     DeviceDiagnosticCapability:
       type: object
-      required: [capabilityId, intent, firmwareFamily, knowledgeLayer, riskLevel]
+      required: [capabilityId, intent, intentLabel, firmwareFamily, knowledgeLayer, riskLevel]
       properties:
         capabilityId:
           type: string
         intent:
           type: string
+        intentLabel:
+          type: string
+          description: 由服务端受控意图目录提供的中文显示名；客户端不得根据 intent 标识自行推断能力语义。
         firmwareFamily:
           type: string
         knowledgeLayer:
@@ -1563,9 +1566,6 @@ components:
         deviceId:
           type: string
           format: uuid
-        initialQuestion:
-          type: string
-          maxLength: 6000
     DiagnosticSession:
       type: object
       required: [id, deviceId, status, createdAt]

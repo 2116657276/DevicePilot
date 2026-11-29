@@ -6,9 +6,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 func (s *Service) ListWorkOrders(ctx context.Context, actor identity.User) ([]workorder.WorkOrder, error) {
@@ -21,6 +21,13 @@ func (s *Service) ListWorkOrdersPage(ctx context.Context, actor identity.User, q
 		return WorkOrderList{}, err
 	}
 	return s.workOrderStore.ListWorkOrdersPage(ctx, actor, query)
+}
+
+func (s *Service) GetWorkOrder(ctx context.Context, actor identity.User, id uuid.UUID) (workorder.WorkOrder, error) {
+	if id == uuid.Nil {
+		return workorder.WorkOrder{}, domain.ErrValidation
+	}
+	return s.workOrderStore.GetWorkOrder(ctx, actor, id)
 }
 
 type ConfirmWorkOrderCommand struct {

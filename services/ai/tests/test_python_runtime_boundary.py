@@ -48,9 +48,9 @@ def test_python_dependencies_exclude_online_agent_framework() -> None:
 def test_production_startup_has_no_python_mcp_smoke_entrypoint() -> None:
     production_scripts = (
         REPOSITORY_ROOT / "Makefile",
-        REPOSITORY_ROOT / "scripts" / "devicecopilot.sh",
-        REPOSITORY_ROOT / "scripts" / "devicecopilot-local.sh",
-        REPOSITORY_ROOT / "scripts" / "devicecopilot-demo.sh",
+        REPOSITORY_ROOT / "scripts" / "devicepilot.sh",
+        REPOSITORY_ROOT / "scripts" / "devicepilot-local.sh",
+        REPOSITORY_ROOT / "scripts" / "devicepilot-demo.sh",
     )
     forbidden_tokens = ("app.mcp", "/internal/v1/agent/run")
 

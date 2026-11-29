@@ -12,11 +12,12 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/agent"
-	capabilityadapter "github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/memory"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/platform"
+	"github.com/2116657276/DevicePilot/internal/adapters/agent"
+	capabilityadapter "github.com/2116657276/DevicePilot/internal/adapters/capability"
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 func TestRequiresAuthenticationDefaultsToProtectedV1Routes(t *testing.T) {
@@ -39,6 +40,13 @@ func TestRequiresAuthenticationDefaultsToProtectedV1Routes(t *testing.T) {
 				t.Fatalf("requiresAuthentication(%q) = %v, want %v", test.path, got, test.want)
 			}
 		})
+	}
+}
+
+func TestHTTPErrorMapsDiagnosticIdempotencyInProgress(t *testing.T) {
+	status, code, _ := httpError(domain.ErrIdempotencyInProgress)
+	if status != http.StatusConflict || code != "idempotency_in_progress" {
+		t.Fatalf("idempotency in-progress error = (%d, %q), want (409, idempotency_in_progress)", status, code)
 	}
 }
 
@@ -70,6 +78,36 @@ func TestSecurityHeadersCoverPublicProtectedAndNotFoundResponses(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body=%s", recorder.Code, test.want, recorder.Body.String())
 			}
 			assertSecurityHeaders(t, recorder.Header())
+		})
+	}
+}
+
+func TestOperationalEndpointsRequireLoopbackPeer(t *testing.T) {
+	store := memory.NewStore()
+	app, err := application.NewService(application.ServiceOptions{Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{}, Passwords: application.BcryptPasswordHasher{Cost: 4}, Agent: agent.Unavailable{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewServer(app, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/readyz", "/metrics"} {
+		t.Run(path, func(t *testing.T) {
+			remote := httptest.NewRequest(http.MethodGet, path, nil)
+			remote.RemoteAddr = "203.0.113.10:9000"
+			remoteRecorder := httptest.NewRecorder()
+			handler.ServeHTTP(remoteRecorder, remote)
+			if remoteRecorder.Code != http.StatusNotFound {
+				t.Fatalf("remote %s status = %d, want 404", path, remoteRecorder.Code)
+			}
+			local := httptest.NewRequest(http.MethodGet, path, nil)
+			local.RemoteAddr = "127.0.0.1:9000"
+			localRecorder := httptest.NewRecorder()
+			handler.ServeHTTP(localRecorder, local)
+			if localRecorder.Code != http.StatusOK {
+				t.Fatalf("loopback %s status = %d, want 200", path, localRecorder.Code)
+			}
 		})
 	}
 }
@@ -122,7 +160,7 @@ func TestListDeviceDiagnosticCapabilitiesRestrictsToOwnedExactSupportedSlices(t 
 	if len(catalog.Items) != 2 || catalog.Items[0].CapabilityID != "voron-v24-klipper-configuration-organization" || catalog.Items[1].CapabilityID != "voron-v24-motion-calibration" {
 		t.Fatalf("catalog items = %#v", catalog.Items)
 	}
-	if catalog.Items[0].FirmwareFamily != "klipper" || catalog.Items[0].KnowledgeLayer != "exact_model" || catalog.Items[0].RiskLevel != "low" {
+	if catalog.Items[0].IntentLabel != "配置组织" || catalog.Items[0].FirmwareFamily != "klipper" || catalog.Items[0].KnowledgeLayer != "exact_model" || catalog.Items[0].RiskLevel != "low" {
 		t.Fatalf("catalog item unexpectedly omitted scope summary: %#v", catalog.Items[0])
 	}
 

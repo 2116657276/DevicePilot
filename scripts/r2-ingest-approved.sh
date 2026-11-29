@@ -6,9 +6,9 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
 
 actor_id="${1:-${WORKER_ACTOR_ID:-}}"
 if [[ -z "$actor_id" ]]; then
@@ -20,7 +20,7 @@ if [[ -z "$actor_id" ]]; then
 fi
 
 reviewed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-staging_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicecopilot-r2-manifests.XXXXXX")"
+staging_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicepilot-r2-manifests.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
 
 register_source() {
@@ -29,16 +29,16 @@ register_source() {
   local staged_manifest="$staging_dir/$(basename "$manifest_path")"
   jq --arg actor "$actor_id" --arg reviewed_at "$reviewed_at" \
     '.reviewer_id = $actor | .reviewed_at = $reviewed_at' \
-    "$DEVICECOPILOT_ROOT/$manifest_path" > "$staged_manifest"
-  registration="$($DEVICECOPILOT_ROOT/scripts/devicecopilot.sh ingest \
+    "$DEVICEPILOT_ROOT/$manifest_path" > "$staged_manifest"
+  registration="$($DEVICEPILOT_ROOT/scripts/devicepilot.sh ingest \
     --manifest "$staged_manifest" \
-    --file "$DEVICECOPILOT_ROOT/$file_path" \
+    --file "$DEVICEPILOT_ROOT/$file_path" \
     --actor-id "$actor_id")"
   printf '%s\n' "$registration"
   task_id="$(jq -r '.task_id' <<<"$registration")"
   task_state="$(psql "$DATABASE_URL" -Atqc "select state from river_job where id = $task_id")"
   if [[ "$task_state" == "cancelled" || "$task_state" == "failed" ]]; then
-    "$DEVICECOPILOT_ROOT/scripts/devicecopilot.sh" retry-job --job-id "$task_id"
+    "$DEVICEPILOT_ROOT/scripts/devicepilot.sh" retry-job --job-id "$task_id"
   fi
 }
 

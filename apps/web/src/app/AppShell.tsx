@@ -37,9 +37,9 @@ export function AppShell({ auth, children, onLogout }: { auth: AuthState; childr
   return (
     <Layout className="product-shell">
       <Sider className="product-sider" breakpoint="lg" collapsedWidth="0" collapsible collapsed={collapsed} trigger={null} onBreakpoint={(broken) => setCollapsed(broken)}>
-        <div className="brand-lockup" aria-label="DeviceCopilot">
-          <span className="brand-mark">DC</span>
-          <span className="brand-copy"><strong>DeviceCopilot</strong><small>Evidence operations</small></span>
+        <div className="brand-lockup" aria-label="DevicePilot">
+          <span className="brand-mark">DP</span>
+          <span className="brand-copy"><strong>DevicePilot</strong><small>Evidence operations</small></span>
         </div>
         <nav aria-label="主导航">
           <Menu className="main-nav" mode="inline" theme="dark" selectedKeys={[isOperations ? "/operations" : isWorkOrders ? "/work-orders" : "/workspace"]} items={items} onClick={({ key }) => navigate(key)} />

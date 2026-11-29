@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/adapters/capability"
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/adapters/capability"
+	"github.com/2116657276/DevicePilot/internal/application"
 )
 
 const (
@@ -43,7 +43,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "R10 capability baseline invalid: %v\n", err)
 		return 1
 	}
-	if err := capability.ValidateAgainstR10(manifest, dataset); err != nil {
+	if err := capability.ValidateAgainstR10ActiveRelease(manifest, dataset); err != nil {
 		fmt.Fprintf(stderr, "R10 capability binding invalid: %v\n", err)
 		return 1
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/capability"
 )
 
 func TestEvaluateCapabilityReleaseCarriesImmutableProvenance(t *testing.T) {

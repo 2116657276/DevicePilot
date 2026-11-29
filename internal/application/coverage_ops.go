@@ -20,16 +20,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
 const (
 	OfficialUpstreamsSchemaVersion = "r10.official-upstreams.v1"
 	CoverageOpsPolicyVersion       = "r10.coverage-ops.v1"
 	CoverageOpsDatasetVersion      = "r10-open-firmware-v4-coverage-ops"
-	LocalAIReviewerEmail           = "local-ai-reviewer-v1@devicecopilot.invalid"
+	LocalAIReviewerEmail           = "local-ai-reviewer-v1@devicepilot.invalid"
 	LocalAIReviewerDisplayName     = "Local AI reviewer v1"
 	MaxCoverageCandidateBytes      = 2 << 20
 )
@@ -50,7 +50,7 @@ func IsHighRiskCoverageCase(caseID string) bool {
 // human reviewer's UUID. It lets the existing source reviewer_id/audit model
 // represent an automated local principal without adding a schema migration.
 func LocalAIReviewerUUID() uuid.UUID {
-	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicecopilot:"+LocalAIReviewerID))
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:"+LocalAIReviewerID))
 }
 
 func IsLocalAIReviewer(user identity.User) bool {

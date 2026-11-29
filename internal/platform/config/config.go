@@ -154,7 +154,7 @@ func Load() (Config, error) {
 		AppEnv: os.Getenv("APP_ENV"), HTTPAddr: valueOr("HTTP_ADDR", "127.0.0.1:18080"), DatabaseURL: os.Getenv("DATABASE_URL"),
 		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: databaseAutoMigrate, KnowledgeUploadMaxBytes: knowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: knowledgeManifestMaxBytes, AttachmentMaxBytes: attachmentMaxBytes,
 		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"),
-		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicecopilot"),
+		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicepilot"),
 		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
 		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: agentEnabled, PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: mcpEnabled, MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
 	}, nil
@@ -171,6 +171,9 @@ func (c Config) ValidateForAPI() error {
 		if strings.TrimSpace(c.InternalSharedSecret) == "" {
 			return fmt.Errorf("INTERNAL_SHARED_SECRET is required when AGENT_ENABLED=true")
 		}
+		if isGeneratedSharedSecretPlaceholder(c.InternalSharedSecret) {
+			return fmt.Errorf("INTERNAL_SHARED_SECRET must be generated before AGENT_ENABLED=true")
+		}
 		if !c.MCPEnabled {
 			return fmt.Errorf("MCP_ENABLED must be true when AGENT_ENABLED=true")
 		}
@@ -178,7 +181,14 @@ func (c Config) ValidateForAPI() error {
 			return fmt.Errorf("PI_AGENT_SERVICE_URL must be a local HTTP service URL when AGENT_ENABLED=true")
 		}
 	}
+	if (c.MCPEnabled || strings.TrimSpace(c.AIServiceURL) != "") && isGeneratedSharedSecretPlaceholder(c.InternalSharedSecret) {
+		return fmt.Errorf("INTERNAL_SHARED_SECRET must be generated before enabling internal services")
+	}
 	return nil
+}
+
+func isGeneratedSharedSecretPlaceholder(value string) bool {
+	return strings.EqualFold(strings.TrimSpace(value), "generate-on-first-run")
 }
 
 func isLocalHTTPServiceURL(raw string) bool {

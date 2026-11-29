@@ -30,7 +30,7 @@
 - Modify: `apps/web/vitest.config.ts:5-11`
 
 **Interfaces:**
-- Consumes: 现有 `KnowledgeMcpClient.ready()` 真实官方 SDK 测试、`scripts/r7-agent-eval.sh` 隔离 fixture 与 `scripts/devicecopilot-local.sh` lifecycle fixture。
+- Consumes: 现有 `KnowledgeMcpClient.ready()` 真实官方 SDK 测试、`scripts/r7-agent-eval.sh` 隔离 fixture 与 `scripts/devicepilot-local.sh` lifecycle fixture。
 - Produces: 不改变生产 `RunBudget` 或 Web 行为、仅避免测试 worker 竞争导致的偶发超时的稳定测试基线。
 
 - [x] **Step 1: 复现并记录红灯**

@@ -8,7 +8,7 @@
 
 本轮通过审核并允许本机索引的资料，全部来自固定 revision 的 Klipper 和 Marlin Configurations 开源仓库。两个仓库的原件和许可证文件均记录为 GPL-3.0-only；manifest 已登记固定 URL、commit/release、SHA-256、适用范围、审核人和审核时间。激活记录最初只允许本机解析、Embedding、PostgreSQL/pgvector 索引和带出处引用，不把配置文件包装成厂商维修手册，不执行其中的 G-code、固件刷写、串口控制或自动维修动作。后续单独的管理员治理同步已将固定 Klipper revision 纳入受控本机 DeepSeek 质量链路，其他资料（包括 RRF）仍禁止外发。
 
-本轮批准 15 个知识文件，原件位于被 Git 忽略的 `data/raw/public/`，对应 15 个 active revision 已写入本机 MinIO `devicecopilot-audit`、PostgreSQL 和 pgvector。当前来源登记共有 27 份 manifest，其中 24 份 `approved`、3 份 `pending`。仍 pending 的是 Creality 官方 PDF、Prusa Buddy YAML 和 Prusa troubleshooting PDF；它们不在本轮索引中。
+本轮批准 15 个知识文件，原件位于被 Git 忽略的 `data/raw/public/`，对应 15 个 active revision 已写入本机 MinIO `devicepilot-audit`、PostgreSQL 和 pgvector。当前来源登记共有 27 份 manifest，其中 24 份 `approved`、3 份 `pending`。仍 pending 的是 Creality 官方 PDF、Prusa Buddy YAML 和 Prusa troubleshooting PDF；它们不在本轮索引中。
 
 ## 当前 active 资料
 
@@ -59,7 +59,7 @@ R7 已验证：
 审核后的资料导入命令仍使用本地 manifest 和文件，不根据 URL 自动下载：
 
 ```text
-scripts/devicecopilot.sh ingest \
+scripts/devicepilot.sh ingest \
   --manifest data/source-registry/<approved-manifest>.json \
   --file data/raw/public/<source>/<revision>/<sha256>/<file> \
   --actor-id a6094f4c-654b-4dba-afaf-ce26dc3761d5
@@ -79,4 +79,4 @@ WHERE (brand, model) IN (
 );
 ```
 
-这条 SQL 只同步型号目录状态，不会创建来源、revision、chunk 或 embedding；资料摄取必须先通过 `scripts/devicecopilot.sh ingest` 完成。Prusa 型号不执行该更新。
+这条 SQL 只同步型号目录状态，不会创建来源、revision、chunk 或 embedding；资料摄取必须先通过 `scripts/devicepilot.sh ingest` 完成。Prusa 型号不执行该更新。

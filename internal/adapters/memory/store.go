@@ -12,16 +12,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/attachment"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/audit"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/catalog"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/device"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/diagnosis"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/workorder"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/attachment"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
+	"github.com/2116657276/DevicePilot/internal/domain/catalog"
+	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
 type Store struct {
@@ -40,9 +40,9 @@ type Store struct {
 	comments              map[uuid.UUID][]workorder.Comment
 	repairResults         map[uuid.UUID]workorder.RepairResult
 	idempotency           map[string]idempotencyRecord
+	diagnosticClaims      map[string]diagnosticClaim
 	knownCitations        map[string]diagnosis.Citation
 	auditEntries          []audit.Entry
-	initialInputs         map[uuid.UUID]string
 	nextOrder             int64
 	nextEvent             int64
 	nextDiagnosticMessage int64
@@ -69,12 +69,20 @@ type idempotencyRecord struct {
 	repair      *workorder.RepairResult
 }
 
+type diagnosticClaim struct {
+	requestHash string
+	token       uuid.UUID
+	claimedAt   time.Time
+}
+
+const diagnosticClaimLease = 2 * time.Minute
+
 func NewStore() *Store {
 	store := &Store{
 		users: make(map[uuid.UUID]identity.User), usersByEmail: make(map[string]uuid.UUID), passwords: make(map[uuid.UUID]string),
 		sessions: make(map[string]application.SessionRecord), devices: make(map[uuid.UUID]device.Device), diagnostic: make(map[uuid.UUID]diagnosis.Session),
-		workOrders: make(map[uuid.UUID]workorder.WorkOrder), events: make(map[uuid.UUID][]workorder.Event), comments: make(map[uuid.UUID][]workorder.Comment), repairResults: make(map[uuid.UUID]workorder.RepairResult), idempotency: make(map[string]idempotencyRecord), diagnosticMessages: make(map[uuid.UUID][]application.DiagnosticMessageRecord), diagnosticOutcomes: make(map[uuid.UUID]diagnosis.OutcomeFeedback),
-		knownCitations: make(map[string]diagnosis.Citation), initialInputs: make(map[uuid.UUID]string),
+		workOrders: make(map[uuid.UUID]workorder.WorkOrder), events: make(map[uuid.UUID][]workorder.Event), comments: make(map[uuid.UUID][]workorder.Comment), repairResults: make(map[uuid.UUID]workorder.RepairResult), idempotency: make(map[string]idempotencyRecord), diagnosticClaims: make(map[string]diagnosticClaim), diagnosticMessages: make(map[uuid.UUID][]application.DiagnosticMessageRecord), diagnosticOutcomes: make(map[uuid.UUID]diagnosis.OutcomeFeedback),
+		knownCitations:   make(map[string]diagnosis.Citation),
 		knowledgeSources: make(map[uuid.UUID]knowledge.SourceRegistration), knowledgeSourceByKey: make(map[string]uuid.UUID), knowledgeDocuments: make(map[uuid.UUID]knowledge.Document),
 		knowledgeRevisions: make(map[uuid.UUID]knowledge.DocumentRevision), knowledgeChunks: make(map[uuid.UUID]knowledge.Chunk), knowledgeEmbeddings: make(map[string]knowledge.Embedding), knowledgeIdempotency: make(map[string]string), knowledgeTasks: make(map[string]application.EnqueuedTask), productModels: make(map[uuid.UUID]catalog.ProductModel),
 		attachments: make(map[uuid.UUID]attachment.Attachment), attachmentsByKey: make(map[string]attachmentIdempotency),
@@ -232,17 +240,55 @@ func (s *Store) GetDevice(_ context.Context, actor identity.User, id uuid.UUID) 
 	return value, nil
 }
 
-func (s *Store) CreateDiagnosticSession(_ context.Context, value diagnosis.Session, initialQuestion string, entry audit.Entry) error {
+func (s *Store) CreateDiagnosticSession(_ context.Context, value diagnosis.Session, entry audit.Entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.devices[value.DeviceID]; !ok {
 		return domain.ErrNotFound
 	}
 	s.diagnostic[value.ID] = value
-	if initialQuestion != "" {
-		s.initialInputs[value.ID] = initialQuestion
-	}
 	s.auditEntries = append(s.auditEntries, entry)
+	return nil
+}
+
+func (s *Store) ClaimDiagnostic(_ context.Context, actor identity.User, keyValue, requestHash string, now time.Time) (application.DiagnosticClaim, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(actor.ID, "diagnostic_message", keyValue)
+	if existing, ok := s.idempotency[key]; ok {
+		if existing.requestHash != requestHash {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
+		}
+		if existing.diagnostic == nil {
+			return application.DiagnosticClaim{}, domain.ErrConflict
+		}
+		replay := cloneResult(*existing.diagnostic)
+		delete(s.diagnosticClaims, key)
+		return application.DiagnosticClaim{Replay: &replay}, nil
+	}
+	if existing, ok := s.diagnosticClaims[key]; ok {
+		if existing.requestHash != requestHash {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
+		}
+		if existing.claimedAt.Add(diagnosticClaimLease).After(now.UTC()) {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyInProgress
+		}
+	}
+	claim := diagnosticClaim{requestHash: requestHash, token: uuid.New(), claimedAt: now.UTC()}
+	s.diagnosticClaims[key] = claim
+	return application.DiagnosticClaim{Token: claim.token}, nil
+}
+
+func (s *Store) ReleaseDiagnosticClaim(_ context.Context, actor identity.User, keyValue, requestHash string, token uuid.UUID) error {
+	if token == uuid.Nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := idempotencyKey(actor.ID, "diagnostic_message", keyValue)
+	if existing, ok := s.diagnosticClaims[key]; ok && existing.requestHash == requestHash && existing.token == token {
+		delete(s.diagnosticClaims, key)
+	}
 	return nil
 }
 
@@ -475,6 +521,16 @@ func (s *Store) ListWorkOrders(_ context.Context, actor identity.User) ([]workor
 		}
 	}
 	return result, nil
+}
+
+func (s *Store) GetWorkOrder(_ context.Context, actor identity.User, id uuid.UUID) (workorder.WorkOrder, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	value, ok := s.workOrders[id]
+	if !ok || !canSeeWorkOrder(actor, value) {
+		return workorder.WorkOrder{}, domain.ErrNotFound
+	}
+	return cloneWorkOrder(value), nil
 }
 
 func (s *Store) ListWorkOrdersPage(_ context.Context, actor identity.User, query application.WorkOrderListQuery) (application.WorkOrderList, error) {

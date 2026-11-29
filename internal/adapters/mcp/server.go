@@ -19,17 +19,17 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/catalog"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/identity"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/catalog"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 const (
 	KnowledgeSchemaVersion = "knowledge.read.v1"
 	MCPProtocolVersion     = "2025-06-18"
-	MCPServerName          = "devicecopilot-knowledge"
+	MCPServerName          = "devicepilot-knowledge"
 	maxRequestBytes        = 1 << 20
 	maxBatchMessages       = 8
 	maxBatchDuration       = 15 * time.Second
@@ -163,7 +163,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) externalEgressRequest(r *http.Request) (bool, error) {
-	marker := strings.TrimSpace(r.Header.Get("X-DeviceCopilot-External-Egress"))
+	marker := strings.TrimSpace(r.Header.Get("X-DevicePilot-External-Egress"))
 	secret := strings.TrimSpace(r.Header.Get("X-Internal-Shared-Secret"))
 	if marker == "" && secret == "" {
 		return false, nil

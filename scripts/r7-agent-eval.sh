@@ -5,10 +5,10 @@
 
 set -euo pipefail
 
-DEVICECOPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVICEPILOT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
-source "$DEVICECOPILOT_ROOT/scripts/devicecopilot-env.sh"
-cd "$DEVICECOPILOT_ROOT"
+source "$DEVICEPILOT_ROOT/scripts/devicepilot-env.sh"
+cd "$DEVICEPILOT_ROOT"
 
 api_addr="${R7_AGENT_API_ADDR:-:18081}"
 ai_addr="${R7_AGENT_AI_ADDR:-:18091}"
@@ -25,7 +25,7 @@ if curl -fsS --max-time 1 "$api_url/healthz" >/dev/null 2>&1 || \
   exit 1
 fi
 
-log_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicecopilot-r7-agent.XXXXXX")"
+log_dir="$(mktemp -d "${TMPDIR:-/tmp}/devicepilot-r7-agent.XXXXXX")"
 api_pid=""
 ai_pid=""
 agent_pid=""
@@ -77,8 +77,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-export GOCACHE="${GOCACHE:-/tmp/devicecopilot-go-cache}"
-export GOPATH="${GOPATH:-/tmp/devicecopilot-gopath}"
+export GOCACHE="${GOCACHE:-/tmp/devicepilot-go-cache}"
+export GOPATH="${GOPATH:-/tmp/devicepilot-gopath}"
 export AGENT_PROVIDER=fixture
 export DEEPSEEK_MODEL=r7-fixture
 export AGENT_ENABLED=true
@@ -100,19 +100,19 @@ export AI_EMBEDDING_BACKEND=bge-m3
 export AI_PARSER_BACKEND=disabled
 
 go run ./cmd/migrate
-(cd "$DEVICECOPILOT_ROOT/services/agent-runtime" && npm run build)
+(cd "$DEVICEPILOT_ROOT/services/agent-runtime" && npm run build)
 mkdir -p "$log_dir/bin"
-api_binary="$log_dir/bin/devicecopilot-api"
+api_binary="$log_dir/bin/devicepilot-api"
 go build -o "$api_binary" ./cmd/api
 
 (
-  cd "$DEVICECOPILOT_ROOT/services/ai"
+  cd "$DEVICEPILOT_ROOT/services/ai"
   exec uv run uvicorn app.main:app --host 127.0.0.1 --port "${ai_addr##*:}"
 ) >"$log_dir/ai.log" 2>&1 &
 ai_pid=$!
 
 (
-  cd "$DEVICECOPILOT_ROOT/services/agent-runtime"
+  cd "$DEVICEPILOT_ROOT/services/agent-runtime"
   unset DEEPSEEK_API_KEY DEEPSEEK_BASE_URL
   exec node dist/fixture-server.js
 ) >"$log_dir/agent-runtime.log" 2>&1 &

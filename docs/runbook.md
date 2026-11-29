@@ -51,7 +51,7 @@ Go 是业务事实、资料状态、权限、审计与工单写入的唯一控�
 已完成审核的本地文件可通过既有 Go 流程登记：
 
 ~~~bash
-scripts/devicecopilot.sh ingest +  --manifest data/source-registry/example.json +  --file data/raw/public/example.txt +  --actor-id "管理员 UUID" +  --content-type text/plain
+scripts/devicepilot.sh ingest +  --manifest data/source-registry/example.json +  --file data/raw/public/example.txt +  --actor-id "管理员 UUID" +  --content-type text/plain
 ~~~
 
 该流程计算并校验哈希，将原件写入 MinIO，再以 PostgreSQL 事务登记 revision、审计和 River 任务。失败 revision 只能用既有 retry/revoke 接口处理。用户资料、内部案例、RRF 和未经批准的资料默认不得外发给 DeepSeek。

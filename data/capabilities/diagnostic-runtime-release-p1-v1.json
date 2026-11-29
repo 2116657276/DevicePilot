@@ -1,0 +1,16 @@
+{
+  "schema_version": "capability-runtime-release.v1",
+  "release_id": "r10-v4-p1-candidate-2026-08-28",
+  "status": "candidate",
+  "manifest_id": "r10-v4-p1-candidate",
+  "dataset_version": "r10-open-firmware-v4-coverage-ops",
+  "manifest_content_hash": "6f62c67343b9a9d3322e20ffbf03e8f6d5367670191dee332d1abe147efe4985",
+  "case_set_hash": "2084361603d3fbca4986706a54d50fcb3b4acc275cb5fe6871e6ca242cea00f6",
+  "source_snapshot": "7b4a8354bd42d194147a6fee8781229e0950292873ff1c704186eddf7ee257b7",
+  "review_snapshot": "110c4e9b260db3000e45e4bc6899bf1c4bf3729aa6d90ffc35b009c524bd8e81",
+  "embedding_snapshot": "5617a9f61b028005a4858fdac845db406aefb181",
+  "runtime_version": "go-capability-resolver.v3",
+  "model_version": "not_used_deterministic_release",
+  "prompt_version": "not_used_deterministic_release",
+  "tool_registry_version": "knowledge.read.v1"
+}

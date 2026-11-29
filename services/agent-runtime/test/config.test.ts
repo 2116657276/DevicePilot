@@ -39,5 +39,10 @@ describe("runtime configuration", () => {
       MCP_ENDPOINT: "http://127.0.0.1/mcp",
       DEEPSEEK_API_KEY: "key",
     })).toThrow();
+    expect(() => loadConfig({
+      INTERNAL_SHARED_SECRET: "generate-on-first-run",
+      MCP_ENDPOINT: "http://127.0.0.1/mcp",
+      DEEPSEEK_API_KEY: "key",
+    })).toThrow(/must be generated/);
   });
 });

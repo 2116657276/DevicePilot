@@ -11,6 +11,8 @@
   "content_sha256": "bee71e4ee57d3066a679c5d4dd58cd0d9b4b2309fbd88139d376da55e546d740",
   "applicable_brands": ["Creality"],
   "applicable_models": ["Ender-3 S1"],
+  "applicable_firmware_families": ["marlin"],
+  "applicable_firmware_versions": ["2.1.2.7"],
   "knowledge_layer": "exact_model",
   "document_type": "configuration",
   "file_media_type": "text/markdown",

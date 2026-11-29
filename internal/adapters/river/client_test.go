@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	riverqueue "github.com/riverqueue/river"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/application"
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 func TestParseRevisionWorkerDelegatesValidJob(t *testing.T) {

@@ -6,17 +6,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zhoujianlin/DeviceCopilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
 func TestNewRequiresExplicitCredentialsAndBucket(t *testing.T) {
-	if _, err := New("127.0.0.1:9000", "", "secret", "devicecopilot", false); !errors.Is(err, domain.ErrValidation) {
+	if _, err := New("127.0.0.1:9000", "", "secret", "devicepilot", false); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("missing access key error = %v", err)
 	}
 }
 
 func TestPresignGetRejectsLongLivedURLsBeforeNetworkAccess(t *testing.T) {
-	store, err := New("127.0.0.1:9000", "access", "secret", "devicecopilot", false)
+	store, err := New("127.0.0.1:9000", "access", "secret", "devicepilot", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,4 +19,4 @@ uv run pytest
 uv run ruff check app tests
 ```
 
-执行 `scripts/devicecopilot.sh prepare-model` 会将固定 BGE-M3 snapshot 准备到 `data/models/bge-m3/`。真实 DeepSeek 不属于普通测试，只能由项目根目录的受保护质量命令显式运行。
+执行 `scripts/devicepilot.sh prepare-model` 会将固定 BGE-M3 snapshot 准备到 `data/models/bge-m3/`。真实 DeepSeek 不属于普通测试，只能由项目根目录的受保护质量命令显式运行。

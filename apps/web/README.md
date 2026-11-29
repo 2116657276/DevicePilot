@@ -1,6 +1,6 @@
 # Web 前端（R6.1/R6.2/R7.4/R8.1/R8.2）
 
-这是 DeviceCopilot 的最小前端闭环，使用 React、Vite、Ant Design 和 TanStack Query。开发服务器固定监听 `127.0.0.1:18100`，通过 Vite `/api` 代理访问 Go API `127.0.0.1:18080`；不会直接连接 PostgreSQL、MinIO 或 MCP。
+这是 DevicePilot 的最小前端闭环，使用 React、Vite、Ant Design 和 TanStack Query。开发服务器固定监听 `127.0.0.1:18100`，通过 Vite `/api` 代理访问 Go API `127.0.0.1:18080`；不会直接连接 PostgreSQL、MinIO 或 MCP。
 
 ## 本地运行
 

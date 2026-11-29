@@ -41,7 +41,7 @@ MCP Server 由 Go 适配层提供，当前在线客户端是 TypeScript Pi Runti
 
 当前实现选择单一 `POST /internal/mcp` 入口，接收 JSON-RPC 2.0 的 `initialize`、`ping`、`tools/list`、`tools/call` 和通知；支持单条消息与批量消息，不提供 GET/SSE。每个请求都要求 `Authorization: Bearer <session-token>`，`tools/call` 内的 `actor_id` 必须与 Go 会话身份一致；请求体上限为 1 MiB，查询 deadline 和工具预算由 Go 取较早者。HTTP `Origin` 只有在 `MCP_ALLOWED_ORIGINS` 中显式登记时才允许，未提供 Origin 的本机服务请求不受此项影响。
 
-外发模式是内部质量评测专用边界，不是公开 API。请求必须同时带 `X-DeviceCopilot-External-Egress: approved-sources` 和与服务端配置完全一致的 `X-Internal-Shared-Secret`；缺失、错误或模式值不匹配时返回 `403`，不能回退到普通检索。外发检索允许两类资料：显式标记 `allow_external_processing=true` 的 `active/approved` revision，或通过 `knowledge-egress.v1` 目录例外的资料（已登记且未 retired 的型号、brand/model 一致、source 为 `public/approved`，并且 source/revision/chunk 具备具体型号范围）。通配符、空范围、未绑定型号、内部/私有/待审核资料均拒绝外发；`search_approved_cases` 在该模式下始终返回空结果。外发质量夹具可以显式传入 `firmware_family`，但仍受来源 manifest 的固件族、revision、品牌/型号范围和 citation 白名单约束；普通业务调用不使用该内部断言。返回 citation 的 `external_processing_approved` 表示本次请求的有效外发授权，不仅是来源清单的原始布尔值。
+外发模式是内部质量评测专用边界，不是公开 API。请求必须同时带 `X-DevicePilot-External-Egress: approved-sources` 和与服务端配置完全一致的 `X-Internal-Shared-Secret`；缺失、错误或模式值不匹配时返回 `403`，不能回退到普通检索。外发检索允许两类资料：显式标记 `allow_external_processing=true` 的 `active/approved` revision，或通过 `knowledge-egress.v1` 目录例外的资料（已登记且未 retired 的型号、brand/model 一致、source 为 `public/approved`，并且 source/revision/chunk 具备具体型号范围）。通配符、空范围、未绑定型号、内部/私有/待审核资料均拒绝外发；`search_approved_cases` 在该模式下始终返回空结果。外发质量夹具可以显式传入 `firmware_family`，但仍受来源 manifest 的固件族、revision、品牌/型号范围和 citation 白名单约束；普通业务调用不使用该内部断言。返回 citation 的 `external_processing_approved` 表示本次请求的有效外发授权，不仅是来源清单的原始布尔值。
 
 适配器只调用现有 `KnowledgeTools`，不会新增数据库路径、对象下载路径或写入工具。调用结果使用 MCP `structuredContent` 携带本节定义的 `knowledge.read.v1` envelope；完整引用字段和对象权限仍由 Go Application/Store 决定。
 

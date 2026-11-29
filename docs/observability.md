@@ -2,7 +2,7 @@
 
 ## 当前实现状态
 
-当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。R5.4 已接入 HTTP 请求计数/延迟、登录结果和经 Go 校验后的诊断结果计数；Pi 路径现已接入 Agent run、分阶段耗时、受控 handoff、实际远程知识工具执行、工具延迟和单次运行内缓存命中计数。检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
+当前 Go 输出结构化日志、`X-Trace-Id`、`/healthz`、`/readyz` 和 `/metrics`。`/healthz` 仅表达进程存活；含依赖细节的 `/readyz` 与 `/metrics` 仅向 TCP 回环客户端开放，当前本机运行面不信任转发头。R5.4 已接入 HTTP 请求计数/延迟、登录结果和经 Go 校验后的诊断结果计数；Pi 路径现已接入 Agent run、分阶段耗时、受控 handoff、实际远程知识工具执行、工具延迟和单次运行内缓存命中计数。检索、River、解析/Embedding、引用校验和实时连接指标仍按后续业务调用逐步补齐，OpenTelemetry trace 仍未接入。
 
 ## 2026-08-21 R12 质量与结果信号
 
@@ -110,7 +110,7 @@ HTTP request
 
 ## 健康检查和降级
 
-目标运行面包含 `/healthz`、`/readyz`、分项依赖检查和 `/metrics`；当前代码已提供 `/healthz`、`/readyz` 和 Prometheus `/metrics`，独立 `/readyz/database`、`/readyz/storage`、`/readyz/agent` 尚未实现。当前 `readyz` 由 Go 应用返回数据库、向量、对象存储、Agent 和任务队列的 `ok`/`degraded`/`disabled`/`failed` 状态；后续增加分项端点时必须保持 `healthz` 只表示进程存活。Qdrant/MySQL 不存在对应检查项，Redis 只有在未来 ADR 批准后才可增加。
+目标运行面包含 `/healthz`、`/readyz`、分项依赖检查和 `/metrics`；当前代码已提供 `/healthz`、`/readyz` 和 Prometheus `/metrics`，独立 `/readyz/database`、`/readyz/storage`、`/readyz/agent` 尚未实现。当前 `readyz` 由 Go 应用返回数据库、向量、对象存储、Agent 和任务队列的 `ok`/`degraded`/`disabled`/`failed` 状态，且与 `/metrics` 一样仅限本机回环；后续增加分项端点时必须保持 `healthz` 只表示进程存活。Qdrant/MySQL 不存在对应检查项，Redis 只有在未来 ADR 批准后才可增加。
 
 LLM 或检索不可用时，接口返回可解释的降级状态，保留人工工单；SSE/WebSocket 不可用时由客户端使用查询和事件游标补偿。降级不能伪造成功、丢失审计或跳过审批。
 

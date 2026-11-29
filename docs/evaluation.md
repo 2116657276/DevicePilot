@@ -127,7 +127,7 @@ eval/reports/generated/failure-matrix/<run-id>/
 
 ```text
 make check
-GOCACHE=/tmp/devicecopilot-go-cache go test -race ./... -count=1
+GOCACHE=/tmp/devicepilot-go-cache go test -race ./... -count=1
 cd services/ai && uv run pytest -q && uv run ruff check app tests
 ```
 
