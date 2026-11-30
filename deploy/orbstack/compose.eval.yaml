@@ -1,0 +1,28 @@
+services:
+  postgres:
+    cpus: "2.0"
+    mem_limit: 2g
+
+  api:
+    cpus: "2.0"
+    mem_limit: 1g
+    environment:
+      DATABASE_MAX_CONNS: "32"
+      DATABASE_MIN_CONNS: "8"
+      DIAGNOSTIC_RATE_LIMIT_PER_MINUTE: "1000"
+      DIAGNOSTIC_CONCURRENCY_PER_ACTOR: "50"
+      PPROF_ADDR: "127.0.0.1:18060"
+    ports:
+      - "127.0.0.1:18060:18060"
+
+  worker:
+    cpus: "1.0"
+    mem_limit: 512m
+
+  minio:
+    cpus: "1.0"
+    mem_limit: 512m
+
+  pi:
+    cpus: "1.0"
+    mem_limit: 512m
