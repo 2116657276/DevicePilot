@@ -75,6 +75,7 @@ services:
     pull_policy: never
     environment:
       <<: [*go-environment, *go-objects]
+      DEVICEPILOT_ORBSTACK_FIXTURE: "true"
       HTTP_ADDR: 127.0.0.1:18080
       AGENT_ENABLED: "true"
       PI_AGENT_SERVICE_URL: http://127.0.0.1:18110
@@ -136,6 +137,7 @@ services:
     command: [/usr/local/bin/worker]
     environment:
       <<: [*go-environment, *go-objects]
+      WORKER_ACTOR_ID: a6094f4c-654b-4dba-afaf-ce26dc3761d5
     depends_on:
       api:
         condition: service_healthy

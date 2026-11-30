@@ -10,6 +10,7 @@
 !go.sum
 !cmd/
 !cmd/api/**
+!cmd/load-voron-fixture/**
 !cmd/migrate/**
 !cmd/worker/**
 !internal/

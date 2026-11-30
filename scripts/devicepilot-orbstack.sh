@@ -23,13 +23,18 @@ case "${1:-}" in
     fi
     printf 'DevicePilot credentials: %s\n' "$env_file"
     ;;
-  config|up|ps|logs|smoke|stop)
+  config|up|load-voron|ps|logs|smoke|stop)
     [[ -s "$env_file" ]] || { printf '%s\n' 'Run scripts/devicepilot-orbstack.sh init first.' >&2; exit 1; }
     case "$1" in
       config) exec "${compose[@]}" config --quiet ;;
       up)
         "${compose[@]}" build migrate minio pi python web
         exec "${compose[@]}" up --detach --wait --wait-timeout 120
+        ;;
+      load-voron)
+        [[ $# -eq 2 && -f "$2" ]] || { printf '%s\n' 'Usage: scripts/devicepilot-orbstack.sh load-voron LOCAL_BUNDLE.json' >&2; exit 2; }
+        "${compose[@]}" exec -T api /usr/local/bin/load-voron-fixture < "$2"
+        exec "${compose[@]}" restart worker
         ;;
       smoke)
         base_url=http://127.0.0.1:18200
@@ -51,5 +56,5 @@ case "${1:-}" in
       stop) exec "${compose[@]}" stop ;;
     esac
     ;;
-  *) printf '%s\n' 'Usage: scripts/devicepilot-orbstack.sh {init|config|up|ps|logs|smoke|stop}' >&2; exit 2 ;;
+  *) printf '%s\n' 'Usage: scripts/devicepilot-orbstack.sh {init|config|up|load-voron|ps|logs|smoke|stop}' >&2; exit 2 ;;
 esac

@@ -6,7 +6,7 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY deploy/orbstack/init-bucket.go deploy/orbstack/
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/migrate ./cmd/worker \
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/load-voron-fixture ./cmd/migrate ./cmd/worker \
     && CGO_ENABLED=0 go build -trimpath -o /out/init-bucket ./deploy/orbstack
 
 FROM alpine:3.22 AS go-service

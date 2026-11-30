@@ -100,7 +100,15 @@ scripts/devicepilot-orbstack.sh up
 scripts/devicepilot-orbstack.sh smoke
 ```
 
-访问 [DevicePilot 本机工作台](http://127.0.0.1:18200)。初次构建需访问依赖和镜像仓库。脚本为隔离数据库、对象存储和内部调用生成本地凭据，空库启动时应用 Go 与 River 迁移并创建私有 bucket。当前容器版验证固定响应运行环境，浏览器内可访问登录和注册。已审核的 Voron 资料、诊断引用验收、真实解析和模型调用均未配置。
+访问 [DevicePilot 本机工作台](http://127.0.0.1:18200)。初次构建需访问依赖和镜像仓库。脚本为隔离数据库、对象存储和内部调用生成本地凭据，空库启动时应用 Go 与 River 迁移并创建私有 bucket。浏览器内可访问登录和注册。Python 容器保留数据服务契约，演示配置使用原有索引和 Pi 固定响应。
+
+有本机已审核的 Voron 冻结索引包时，在栈启动后执行：
+
+```bash
+scripts/devicepilot-orbstack.sh load-voron data/local/orbstack/voron-approved.json
+```
+
+装载器核对发布状态、来源版本、原文与已发布片段的 SHA-256，并通过 Go 知识服务提交索引。索引包仅在本机保存，包含原文、已审核 revision 的片段以及该批次的既有向量。当前发布的 Voron V2.4 演示可使用 [三条固定题目](eval/demo/fixture-demo-v1.json)。
 
 使用 `scripts/devicepilot-orbstack.sh ps` 查看服务状态，使用 `scripts/devicepilot-orbstack.sh stop` 停止服务并保留卷。回环监听和访问边界见 [ADR 0016](docs/adr/0016-local-orbstack-fixture.md)。
 
