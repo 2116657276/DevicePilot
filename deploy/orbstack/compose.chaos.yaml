@@ -1,0 +1,20 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:15432:5432"
+
+  minio:
+    ports:
+      - "127.0.0.1:19000:9000"
+
+  api:
+    environment:
+      WORKER_JOB_TIMEOUT_SECONDS: "10"
+      WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS: "15"
+
+  worker:
+    environment:
+      WORKER_JOB_TIMEOUT_SECONDS: "10"
+      WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS: "15"
+      DEVICEPILOT_CHAOS_WORKER_DELAY_MS: "2500"
+      AI_SERVICE_URL: "http://host.docker.internal:18199"

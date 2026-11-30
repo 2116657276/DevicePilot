@@ -5,7 +5,10 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -64,7 +67,16 @@ func main() {
 		logger.Warn("knowledge parser orchestration disabled", "reason", "WORKER_ACTOR_ID, AI_SERVICE_URL, shared secret, and MinIO client are required")
 	}
 	if objectStore != nil {
-		attachmentService, attachmentErr := application.NewAttachmentService(application.AttachmentServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes})
+		var chaosDelay time.Duration
+		if cfg.AppEnv == "local" {
+			if raw := strings.TrimSpace(os.Getenv("DEVICEPILOT_CHAOS_WORKER_DELAY_MS")); raw != "" {
+				if ms, parseErr := strconv.Atoi(raw); parseErr == nil && ms > 0 && ms <= 30000 {
+					chaosDelay = time.Duration(ms) * time.Millisecond
+					logger.Warn("chaos worker delay enabled (local test-only)", "delay_ms", ms)
+				}
+			}
+		}
+		attachmentService, attachmentErr := application.NewAttachmentService(application.AttachmentServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes, ChaosProcessDelay: chaosDelay})
 		if attachmentErr != nil {
 			logger.Warn("attachment validation orchestration disabled", "error", attachmentErr)
 		} else {

@@ -94,22 +94,24 @@ type AttachmentObjectDeleter interface {
 // AttachmentService owns object ACL, upload validation and the bounded
 // processing state machine. It never exposes object bytes to callers.
 type AttachmentService struct {
-	store      AttachmentStore
-	objects    ObjectStore
-	reader     AttachmentObjectReader
-	authorizer AttachmentTargetAuthorizer
-	clock      Clock
-	ids        IDGenerator
-	maxBytes   int64
+	store             AttachmentStore
+	objects           ObjectStore
+	reader            AttachmentObjectReader
+	authorizer        AttachmentTargetAuthorizer
+	clock             Clock
+	ids               IDGenerator
+	maxBytes          int64
+	chaosProcessDelay time.Duration
 }
 
 type AttachmentServiceOptions struct {
-	Store      AttachmentStore
-	Objects    ObjectStore
-	Authorizer AttachmentTargetAuthorizer
-	Clock      Clock
-	IDs        IDGenerator
-	MaxBytes   int64
+	Store             AttachmentStore
+	Objects           ObjectStore
+	Authorizer        AttachmentTargetAuthorizer
+	Clock             Clock
+	IDs               IDGenerator
+	MaxBytes          int64
+	ChaosProcessDelay time.Duration
 }
 
 func NewAttachmentService(options AttachmentServiceOptions) (*AttachmentService, error) {
@@ -123,7 +125,7 @@ func NewAttachmentService(options AttachmentServiceOptions) (*AttachmentService,
 	if !ok {
 		return nil, fmt.Errorf("%w: attachment object reader is not configured", domain.ErrDependency)
 	}
-	return &AttachmentService{store: options.Store, objects: options.Objects, reader: reader, authorizer: options.Authorizer, clock: options.Clock, ids: options.IDs, maxBytes: options.MaxBytes}, nil
+	return &AttachmentService{store: options.Store, objects: options.Objects, reader: reader, authorizer: options.Authorizer, clock: options.Clock, ids: options.IDs, maxBytes: options.MaxBytes, chaosProcessDelay: options.ChaosProcessDelay}, nil
 }
 
 type UploadAttachmentCommand struct {
@@ -316,6 +318,15 @@ func (s *AttachmentService) Process(ctx context.Context, args ProcessAttachmentA
 	}
 	if !changed {
 		return nil
+	}
+	if s.chaosProcessDelay > 0 {
+		timer := time.NewTimer(s.chaosProcessDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 	content, err := s.reader.ReadContent(ctx, value.ObjectKey, s.maxBytes+1)
 	if err != nil {
