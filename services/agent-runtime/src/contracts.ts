@@ -29,13 +29,20 @@ export const AgentRequestV2Schema = z.strictObject({
 export type AgentRequestV2 = z.infer<typeof AgentRequestV2Schema>;
 
 const conversationContext = z.strictObject({
-  turn: z.int().nonnegative().max(8),
+  turn: z.int().nonnegative().max(1_000),
   confirmedFacts: z.array(nonBlank(240)).max(8),
   confirmedIntent: z.string().trim().max(160),
   confirmedFirmwareFamily: z.string().trim().max(160),
   capabilityId: z.string().trim().max(160),
   capabilityStatus: z.enum(["supported", "needs_clarification", "boundary"]).or(z.literal("")),
   outstandingQuestions: z.array(nonBlank(240)).max(4),
+});
+
+const evidenceSelector = z.strictObject({
+  sourceId: nonBlank(160),
+  revision: nonBlank(160),
+  chunkId: z.string().trim().max(160).optional(),
+  chunkSha256: z.string().regex(/^([0-9a-fA-F]{64})?$/).optional(),
 });
 
 const evidencePolicy = z.strictObject({
@@ -45,13 +52,23 @@ const evidencePolicy = z.strictObject({
   model: nonBlank(160).optional(),
   firmwareFamily: nonBlank(160).optional(),
   knowledgeLayer: z.enum(["exact_model", "model_family", "firmware_ecosystem", "generic_repair"]).optional(),
+  scopeMode: z.enum(["strict_chunk", "scope_revision"]).optional(),
   requiredCitationCount: z.int().positive().max(20),
-  selectors: z.array(z.strictObject({
-    sourceId: nonBlank(160),
-    revision: nonBlank(160),
-    chunkId: nonBlank(160),
-    chunkSha256: z.string().regex(/^[0-9a-fA-F]{64}$/),
-  })).min(1).max(20),
+  selectors: z.array(evidenceSelector).min(1).max(20),
+}).superRefine((value, ctx) => {
+  if (value.scopeMode !== "scope_revision") {
+    value.selectors.forEach((selector, index) => {
+      const hasChunkId = typeof selector.chunkId === "string" && selector.chunkId.length > 0;
+      const hasChunkHash = typeof selector.chunkSha256 === "string" && selector.chunkSha256.length > 0;
+      if (hasChunkId !== hasChunkHash) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["selectors", index],
+          message: "chunkId and chunkSha256 must both be present or both omitted",
+        });
+      }
+    });
+  }
 });
 
 export const AgentRequestV3Schema = z.strictObject({

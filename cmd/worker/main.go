@@ -74,13 +74,14 @@ func main() {
 	}
 
 	queue, err := riveradapter.New(riveradapter.Options{
-		Pool:              store.Pool,
-		Handler:           handler,
-		AttachmentHandler: attachmentHandler,
-		MaxWorkers:        cfg.RiverMaxWorkers,
-		JobTimeout:        cfg.WorkerJobTimeout,
-		MaxAttempts:       cfg.WorkerMaxAttempts,
-		Logger:            logger,
+		Pool:                 store.Pool,
+		Handler:              handler,
+		AttachmentHandler:    attachmentHandler,
+		MaxWorkers:           cfg.RiverMaxWorkers,
+		JobTimeout:           cfg.WorkerJobTimeout,
+		RescueStuckJobsAfter: cfg.WorkerRescueStuckJobsAfter,
+		MaxAttempts:          cfg.WorkerMaxAttempts,
+		Logger:               logger,
 	})
 	if err != nil {
 		logger.Error("build River client", "error", err)
@@ -89,7 +90,7 @@ func main() {
 
 	signalCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	logger.Info("worker starting", "max_workers", cfg.RiverMaxWorkers, "job_timeout", cfg.WorkerJobTimeout, "max_attempts", cfg.WorkerMaxAttempts)
+	logger.Info("worker starting", "max_workers", cfg.RiverMaxWorkers, "job_timeout", cfg.WorkerJobTimeout, "rescue_stuck_jobs_after", cfg.WorkerRescueStuckJobsAfter, "max_attempts", cfg.WorkerMaxAttempts)
 	if err := queue.Start(signalCtx); err != nil {
 		logger.Error("worker stopped during startup", "error", err)
 		os.Exit(1)

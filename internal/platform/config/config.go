@@ -15,6 +15,7 @@ import (
 type Config struct {
 	AppEnv                         string
 	HTTPAddr                       string
+	PprofAddr                      string
 	DatabaseURL                    string
 	DatabaseMaxConns               int32
 	DatabaseMinConns               int32
@@ -37,6 +38,7 @@ type Config struct {
 	MinIOBucket                    string
 	RiverMaxWorkers                int
 	WorkerJobTimeout               time.Duration
+	WorkerRescueStuckJobsAfter     time.Duration
 	WorkerMaxAttempts              int
 	WorkerActorID                  uuid.UUID
 	ParserVersion                  string
@@ -98,11 +100,16 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	defaultRescueSeconds := max(workerTimeoutSeconds+300, 900)
+	workerRescueSeconds, err := intEnv("WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS", defaultRescueSeconds)
+	if err != nil {
+		return Config{}, err
+	}
 	workerMaxAttempts, err := intEnv("WORKER_MAX_ATTEMPTS", 8)
 	if err != nil {
 		return Config{}, err
 	}
-	if riverWorkers <= 0 || riverWorkers > 1000 || workerTimeoutSeconds <= 0 || workerMaxAttempts <= 0 || workerMaxAttempts > 100 {
+	if riverWorkers <= 0 || riverWorkers > 1000 || workerTimeoutSeconds <= 0 || workerRescueSeconds <= 0 || workerMaxAttempts <= 0 || workerMaxAttempts > 100 {
 		return Config{}, fmt.Errorf("invalid worker settings")
 	}
 	loginRateLimit, err := intEnv("LOGIN_RATE_LIMIT_PER_MINUTE", 5)
@@ -151,11 +158,11 @@ func Load() (Config, error) {
 		}
 	}
 	return Config{
-		AppEnv: os.Getenv("APP_ENV"), HTTPAddr: valueOr("HTTP_ADDR", "127.0.0.1:18080"), DatabaseURL: os.Getenv("DATABASE_URL"),
+		AppEnv: os.Getenv("APP_ENV"), HTTPAddr: valueOr("HTTP_ADDR", "127.0.0.1:18080"), PprofAddr: strings.TrimSpace(os.Getenv("PPROF_ADDR")), DatabaseURL: os.Getenv("DATABASE_URL"),
 		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: databaseAutoMigrate, KnowledgeUploadMaxBytes: knowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: knowledgeManifestMaxBytes, AttachmentMaxBytes: attachmentMaxBytes,
 		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"),
 		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicepilot"),
-		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
+		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerRescueStuckJobsAfter: time.Duration(workerRescueSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
 		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", "docling-v1"), AgentEnabled: agentEnabled, PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: mcpEnabled, MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
 	}, nil
 }
@@ -184,11 +191,26 @@ func (c Config) ValidateForAPI() error {
 	if (c.MCPEnabled || strings.TrimSpace(c.AIServiceURL) != "") && isGeneratedSharedSecretPlaceholder(c.InternalSharedSecret) {
 		return fmt.Errorf("INTERNAL_SHARED_SECRET must be generated before enabling internal services")
 	}
+	if strings.TrimSpace(c.PprofAddr) != "" && !isLoopbackHostPort(c.PprofAddr) {
+		return fmt.Errorf("PPROF_ADDR must bind to a loopback host (127.0.0.1, localhost, or ::1)")
+	}
 	return nil
 }
 
 func isGeneratedSharedSecretPlaceholder(value string) bool {
 	return strings.EqualFold(strings.TrimSpace(value), "generate-on-first-run")
+}
+
+func isLoopbackHostPort(raw string) bool {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(raw))
+	if err != nil || host == "" || strings.TrimSpace(port) == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	address := net.ParseIP(host)
+	return address != nil && address.IsLoopback()
 }
 
 func isLocalHTTPServiceURL(raw string) bool {
@@ -208,8 +230,11 @@ func (c Config) ValidateForWorker() error {
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
-	if c.RiverMaxWorkers <= 0 || c.WorkerJobTimeout <= 0 || c.WorkerMaxAttempts <= 0 {
+	if c.RiverMaxWorkers <= 0 || c.WorkerJobTimeout <= 0 || c.WorkerRescueStuckJobsAfter <= 0 || c.WorkerMaxAttempts <= 0 {
 		return fmt.Errorf("worker settings are invalid")
+	}
+	if c.WorkerRescueStuckJobsAfter < c.WorkerJobTimeout {
+		return fmt.Errorf("WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS (%s) must be >= WORKER_JOB_TIMEOUT_SECONDS (%s)", c.WorkerRescueStuckJobsAfter, c.WorkerJobTimeout)
 	}
 	return nil
 }

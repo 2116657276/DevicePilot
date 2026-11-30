@@ -22,13 +22,14 @@ import (
 )
 
 type Options struct {
-	Pool              *pgxpool.Pool
-	Handler           application.KnowledgeRevisionJobHandler
-	AttachmentHandler application.AttachmentJobHandler
-	MaxWorkers        int
-	JobTimeout        time.Duration
-	MaxAttempts       int
-	Logger            *slog.Logger
+	Pool                 *pgxpool.Pool
+	Handler              application.KnowledgeRevisionJobHandler
+	AttachmentHandler    application.AttachmentJobHandler
+	MaxWorkers           int
+	JobTimeout           time.Duration
+	RescueStuckJobsAfter time.Duration
+	MaxAttempts          int
+	Logger               *slog.Logger
 }
 
 type Client struct {
@@ -49,6 +50,12 @@ func New(options Options) (*Client, error) {
 	if options.JobTimeout <= 0 {
 		options.JobTimeout = 10 * time.Minute
 	}
+	if options.RescueStuckJobsAfter <= 0 {
+		options.RescueStuckJobsAfter = max(options.JobTimeout+2*time.Minute, 15*time.Minute)
+	}
+	if options.RescueStuckJobsAfter < options.JobTimeout {
+		return nil, fmt.Errorf("%w: rescue stuck jobs duration must be >= job timeout", domain.ErrValidation)
+	}
 	if options.MaxAttempts <= 0 {
 		options.MaxAttempts = 8
 	}
@@ -66,12 +73,13 @@ func New(options Options) (*Client, error) {
 		riverqueue.QueueDefault: {MaxWorkers: options.MaxWorkers},
 	}
 	client, err := riverqueue.NewClient(riverpgxv5.New(options.Pool), &riverqueue.Config{
-		Logger:          options.Logger,
-		Workers:         workers,
-		Queues:          queueConfig,
-		JobTimeout:      options.JobTimeout,
-		MaxAttempts:     options.MaxAttempts,
-		SoftStopTimeout: 30 * time.Second,
+		Logger:               options.Logger,
+		Workers:              workers,
+		Queues:               queueConfig,
+		JobTimeout:           options.JobTimeout,
+		RescueStuckJobsAfter: options.RescueStuckJobsAfter,
+		MaxAttempts:          options.MaxAttempts,
+		SoftStopTimeout:      30 * time.Second,
 	})
 	if err != nil {
 		return nil, err

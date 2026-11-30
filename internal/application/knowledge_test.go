@@ -14,6 +14,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/adapters/memory"
 	. "github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/audit"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
@@ -324,5 +325,117 @@ func TestKnowledgeSearchUsesQueryEmbeddingAndSafeFallbacks(t *testing.T) {
 	}
 	if embedder.calls != beforeSectionCalls {
 		t.Fatalf("section-only search invoked query embedder: before=%d after=%d", beforeSectionCalls, embedder.calls)
+	}
+}
+
+type failingRegisterKnowledgeStore struct {
+	KnowledgeStore
+	registerErr error
+}
+
+func (s *failingRegisterKnowledgeStore) RegisterKnowledgeAndEnqueue(ctx context.Context, source knowledge.SourceRegistration, document knowledge.Document, revision knowledge.DocumentRevision, entry audit.Entry, args ParseRevisionArgs) (KnowledgeRegistrationOutcome, error) {
+	if s.registerErr != nil {
+		return KnowledgeRegistrationOutcome{}, s.registerErr
+	}
+	return s.KnowledgeStore.RegisterKnowledgeAndEnqueue(ctx, source, document, revision, entry, args)
+}
+
+func (s *failingRegisterKnowledgeStore) RegisterKnowledgeAndEnqueueIdempotent(ctx context.Context, source knowledge.SourceRegistration, document knowledge.Document, revision knowledge.DocumentRevision, entry audit.Entry, args ParseRevisionArgs, idempotencyKey, requestHash string) (KnowledgeRegistrationOutcome, error) {
+	if s.registerErr != nil {
+		return KnowledgeRegistrationOutcome{}, s.registerErr
+	}
+	return s.KnowledgeStore.RegisterKnowledgeAndEnqueueIdempotent(ctx, source, document, revision, entry, args, idempotencyKey, requestHash)
+}
+
+type stubDocumentParser struct{}
+
+func (stubDocumentParser) Parse(context.Context, DocumentParseRequest) (knowledge.ParsedDocument, error) {
+	return knowledge.ParsedDocument{}, errors.New("parser should not be called")
+}
+
+func TestKnowledgeRegisterSourceCleansUpUnreferencedObjectOnStoreFailure(t *testing.T) {
+	clock := fixedClock{now: time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)}
+	baseStore := memory.NewStore()
+	failingStore := &failingRegisterKnowledgeStore{KnowledgeStore: baseStore, registerErr: errors.New("simulated db commit failure")}
+	objects := memory.NewObjectStore()
+	service, err := NewKnowledgeService(KnowledgeServiceOptions{Store: failingStore, Objects: objects, Clock: clock, IDs: &incrementingIDs{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := identity.User{ID: uuid.New(), Role: identity.RoleAdmin}
+	reviewedAt := clock.now
+	content := []byte("cleanup-on-failure fixture")
+	cmd := RegisterKnowledgeSourceCommand{
+		Actor: actor, SourceID: "cleanup-source", Title: "Cleanup source", Publisher: "Fixture", CanonicalURL: "https://example.test/cleanup",
+		RetrievedAt: clock.now, Revision: "v1", License: "CC BY", AllowedUse: "index", DeclaredSHA256: hashBytes(content),
+		DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved,
+		ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
+	}
+
+	if _, err := service.RegisterSource(context.Background(), cmd); err == nil {
+		t.Fatal("expected RegisterSource to fail when store fails")
+	}
+
+	contentHash := hashBytes(content)
+	sourceUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:knowledge:source\x00cleanup-source\x00v1\x00manual\x00"))
+	revisionUUID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("devicepilot:knowledge:revision\x00"+sourceUUID.String()+"\x00v1\x00manual\x00"+contentHash))
+	expectedKey := "knowledge/cleanup-source/" + revisionUUID.String() + "/" + contentHash
+	if _, err := objects.PresignGet(context.Background(), expectedKey, time.Minute); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected unreferenced object to be deleted after DB failure, PresignGet err = %v", err)
+	}
+
+	// Now allow registration to commit, then simulate a subsequent failure for
+	// the same deterministic object key: the already-referenced object must NOT be deleted.
+	failingStore.registerErr = nil
+	registered, err := service.RegisterSource(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("RegisterSource commit failed: %v", err)
+	}
+	failingStore.registerErr = domain.ErrIdempotencyConflict
+	if _, err := service.RegisterSource(context.Background(), cmd); !errors.Is(err, domain.ErrIdempotencyConflict) {
+		t.Fatalf("expected ErrIdempotencyConflict, got %v", err)
+	}
+	if _, err := objects.PresignGet(context.Background(), registered.Revision.ObjectKey, time.Minute); err != nil {
+		t.Fatalf("referenced object was wrongly deleted on subsequent failure: %v", err)
+	}
+}
+
+func TestKnowledgeProcessRevisionPropagatesNotFoundWhenObjectMissing(t *testing.T) {
+	clock := fixedClock{now: time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)}
+	store := memory.NewStore()
+	objects := memory.NewObjectStore()
+	service, err := NewKnowledgeService(KnowledgeServiceOptions{Store: store, Objects: objects, Clock: clock, IDs: &incrementingIDs{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := identity.User{ID: uuid.New(), Role: identity.RoleAdmin}
+	reviewedAt := clock.now
+	content := []byte("missing-object fixture")
+	registered, err := service.RegisterSource(context.Background(), RegisterKnowledgeSourceCommand{
+		Actor: actor, SourceID: "missing-object-source", Title: "Missing object", Publisher: "Fixture", CanonicalURL: "https://example.test/missing",
+		RetrievedAt: clock.now, Revision: "v1", License: "CC BY", AllowedUse: "index", DeclaredSHA256: hashBytes(content),
+		DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved,
+		ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Delete(context.Background(), registered.Revision.ObjectKey); err != nil {
+		t.Fatal(err)
+	}
+	args, err := NewParseRevisionArgs(registered.Revision.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = service.ProcessRevision(context.Background(), actor, args, stubDocumentParser{}, "docling-v1")
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected domain.ErrNotFound when object is missing, got %v", err)
+	}
+	rev, err := store.GetKnowledgeRevisionAdmin(context.Background(), actor, registered.Revision.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rev.Revision.Status != knowledge.RevisionFailed {
+		t.Fatalf("expected revision status failed, got %s", rev.Revision.Status)
 	}
 }

@@ -36,6 +36,9 @@ func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachme
 		return application.AttachmentRegistrationOutcome{}, err
 	}
 	defer rollback(ctx, tx)
+	if err := acquireIdempotencyLock(ctx, tx, value.OwnerID, "diagnostic_attachment_upload", idempotencyKey); err != nil {
+		return application.AttachmentRegistrationOutcome{}, err
+	}
 	var existingHash string
 	var existingResponse []byte
 	err = tx.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, value.OwnerID, "diagnostic_attachment_upload", idempotencyKey).Scan(&existingHash, &existingResponse)

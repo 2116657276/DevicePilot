@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	riverqueue "github.com/riverqueue/river"
 
 	"github.com/2116657276/DevicePilot/internal/application"
@@ -73,4 +75,54 @@ func TestParseRevisionWorkerCancelsPermanentHandlerErrors(t *testing.T) {
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("cancellation must preserve original error, got %v", err)
 	}
+}
+
+func TestNewRejectsRescueStuckJobsAfterLessThanJobTimeout(t *testing.T) {
+	_, err := New(Options{
+		Pool:                 &pgxpool.Pool{},
+		Handler:              application.UnavailableKnowledgeRevisionHandler{},
+		JobTimeout:           10 * time.Second,
+		RescueStuckJobsAfter: 5 * time.Second,
+	})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("expected domain.ErrValidation when RescueStuckJobsAfter < JobTimeout, got %v", err)
+	}
+}
+
+func TestWorkersCancelOnNotFound(t *testing.T) {
+	t.Run("ParseRevisionWorker", func(t *testing.T) {
+		args, err := application.NewParseRevisionArgs(uuid.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker := &ParseRevisionWorker{Handler: application.KnowledgeRevisionJobHandlerFunc(func(context.Context, application.ParseRevisionArgs) error {
+			return domain.ErrNotFound
+		})}
+		err = worker.Work(context.Background(), &riverqueue.Job[application.ParseRevisionArgs]{Args: args})
+		var cancelErr *riverqueue.JobCancelError
+		if !errors.As(err, &cancelErr) {
+			t.Fatalf("expected River JobCancelError on ErrNotFound, got %v", err)
+		}
+		if !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("expected wrapped domain.ErrNotFound, got %v", err)
+		}
+	})
+
+	t.Run("AttachmentWorker", func(t *testing.T) {
+		args, err := application.NewProcessAttachmentArgs(uuid.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker := &AttachmentWorker{Handler: application.AttachmentJobHandlerFunc(func(context.Context, application.ProcessAttachmentArgs) error {
+			return domain.ErrNotFound
+		})}
+		err = worker.Work(context.Background(), &riverqueue.Job[application.ProcessAttachmentArgs]{Args: args})
+		var cancelErr *riverqueue.JobCancelError
+		if !errors.As(err, &cancelErr) {
+			t.Fatalf("expected River JobCancelError on ErrNotFound, got %v", err)
+		}
+		if !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("expected wrapped domain.ErrNotFound, got %v", err)
+		}
+	})
 }

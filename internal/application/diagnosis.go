@@ -434,30 +434,82 @@ func (s *Service) GetDiagnosticOutcomeSummary(ctx context.Context, actor identit
 }
 
 func buildEvidencePolicy(manifest capability.Manifest, resolution CapabilityResolution) EvidencePolicy {
-	policy := EvidencePolicy{CapabilityID: resolution.Summary.CapabilityID, ManifestID: manifest.ManifestID, Brand: resolution.Summary.Scope.Brand, Model: resolution.Summary.Scope.Model, FirmwareFamily: resolution.Summary.Scope.FirmwareFamily, KnowledgeLayer: resolution.Summary.Scope.KnowledgeLayer, RequiredCitationCount: 1}
+	policy := EvidencePolicy{
+		CapabilityID:          resolution.Summary.CapabilityID,
+		ManifestID:            manifest.ManifestID,
+		Brand:                 resolution.Summary.Scope.Brand,
+		Model:                 resolution.Summary.Scope.Model,
+		FirmwareFamily:        resolution.Summary.Scope.FirmwareFamily,
+		KnowledgeLayer:        resolution.Summary.Scope.KnowledgeLayer,
+		ScopeMode:             EvidenceScopeModeStrictChunk,
+		RequiredCitationCount: 1,
+	}
 	if resolution.Capability == nil {
 		return policy
 	}
-	policy.RequiredCitationCount = len(resolution.Capability.Evidence)
-	if policy.RequiredCitationCount < 1 {
-		policy.RequiredCitationCount = 1
-	}
+	scopeRevision := false
 	for _, evidence := range resolution.Capability.Evidence {
-		policy.Selectors = append(policy.Selectors, EvidenceSelector{SourceID: evidence.SourceID, Revision: evidence.Revision, ChunkID: evidence.ChunkID, ChunkSHA256: evidence.ChunkSHA256})
+		if strings.TrimSpace(evidence.ChunkID) == "" {
+			scopeRevision = true
+		}
+		policy.Selectors = append(policy.Selectors, EvidenceSelector{
+			SourceID:    evidence.SourceID,
+			Revision:    evidence.Revision,
+			ChunkID:     evidence.ChunkID,
+			ChunkSHA256: evidence.ChunkSHA256,
+		})
+	}
+	if scopeRevision {
+		policy.ScopeMode = EvidenceScopeModeScopeRevision
+		policy.RequiredCitationCount = 1
+	} else {
+		policy.RequiredCitationCount = len(resolution.Capability.Evidence)
+		if policy.RequiredCitationCount < 1 {
+			policy.RequiredCitationCount = 1
+		}
 	}
 	return policy
+}
+
+func effectiveEvidenceScopeMode(policy EvidencePolicy) string {
+	if strings.EqualFold(strings.TrimSpace(policy.ScopeMode), EvidenceScopeModeScopeRevision) {
+		return EvidenceScopeModeScopeRevision
+	}
+	for _, selector := range policy.Selectors {
+		if strings.TrimSpace(selector.ChunkID) == "" {
+			return EvidenceScopeModeScopeRevision
+		}
+	}
+	return EvidenceScopeModeStrictChunk
 }
 
 func validateEvidencePolicy(policy EvidencePolicy, citations []diagnosis.Citation) error {
 	if policy.CapabilityID == "" || policy.ManifestID == "" || len(policy.Selectors) == 0 || len(citations) < policy.RequiredCitationCount {
 		return fmt.Errorf("%w: evidence policy is incomplete or citation count is insufficient", domain.ErrConflict)
 	}
+	mode := effectiveEvidenceScopeMode(policy)
 	for _, citation := range citations {
 		matched := false
-		for _, selector := range policy.Selectors {
-			if citation.SourceID == selector.SourceID && citation.Revision == selector.Revision && citation.ChunkID == selector.ChunkID && strings.EqualFold(citation.ContentHash, selector.ChunkSHA256) && citation.KnowledgeLayer == policy.KnowledgeLayer && containsFoldString(citation.FirmwareFamilies, policy.FirmwareFamily) {
-				matched = true
-				break
+		if mode == EvidenceScopeModeScopeRevision {
+			if strings.TrimSpace(citation.ChunkID) == "" || strings.TrimSpace(citation.ContentHash) == "" {
+				return fmt.Errorf("%w: citation is missing chunk identity or content hash", domain.ErrConflict)
+			}
+			layerOK := strings.TrimSpace(policy.KnowledgeLayer) == "" || citation.KnowledgeLayer == policy.KnowledgeLayer
+			firmwareOK := strings.TrimSpace(policy.FirmwareFamily) == "" || containsFoldString(citation.FirmwareFamilies, policy.FirmwareFamily)
+			if layerOK && firmwareOK {
+				for _, selector := range policy.Selectors {
+					if citation.SourceID == selector.SourceID && citation.Revision == selector.Revision {
+						matched = true
+						break
+					}
+				}
+			}
+		} else {
+			for _, selector := range policy.Selectors {
+				if citation.SourceID == selector.SourceID && citation.Revision == selector.Revision && citation.ChunkID == selector.ChunkID && strings.EqualFold(citation.ContentHash, selector.ChunkSHA256) && citation.KnowledgeLayer == policy.KnowledgeLayer && containsFoldString(citation.FirmwareFamilies, policy.FirmwareFamily) {
+					matched = true
+					break
+				}
 			}
 		}
 		if !matched {
@@ -477,13 +529,17 @@ func containsFoldString(values []string, target string) bool {
 }
 
 func (s *Service) loadCapabilityDecisionContext(ctx context.Context, actor identity.User, sessionID uuid.UUID) ConversationContext {
-	history, err := s.diagnosisStore.GetDiagnosticSessionHistory(ctx, actor, sessionID, 0, 8)
+	messages, err := s.diagnosisStore.GetRecentDiagnosticMessages(ctx, actor, sessionID, 8)
 	if err != nil {
 		return ConversationContext{}
 	}
-	context := ConversationContext{Turn: len(history.Messages)}
-	for index := len(history.Messages) - 1; index >= 0; index-- {
-		result := history.Messages[index].Result
+	turn := len(messages)
+	if len(messages) > 0 && messages[len(messages)-1].Sequence > 0 {
+		turn = int(messages[len(messages)-1].Sequence)
+	}
+	context := ConversationContext{Turn: turn}
+	for index := len(messages) - 1; index >= 0; index-- {
+		result := messages[index].Result
 		if len(context.ConfirmedFacts) < 8 {
 			remaining := 8 - len(context.ConfirmedFacts)
 			facts := result.ConfirmedInformation

@@ -285,6 +285,7 @@ type agentEvidencePolicyWire struct {
 	Model                 string                      `json:"model,omitempty"`
 	FirmwareFamily        string                      `json:"firmwareFamily,omitempty"`
 	KnowledgeLayer        string                      `json:"knowledgeLayer,omitempty"`
+	ScopeMode             string                      `json:"scopeMode,omitempty"`
 	RequiredCitationCount int                         `json:"requiredCitationCount"`
 	Selectors             []agentEvidenceSelectorWire `json:"selectors"`
 }
@@ -292,15 +293,15 @@ type agentEvidencePolicyWire struct {
 type agentEvidenceSelectorWire struct {
 	SourceID    string `json:"sourceId"`
 	Revision    string `json:"revision"`
-	ChunkID     string `json:"chunkId"`
-	ChunkSHA256 string `json:"chunkSha256"`
+	ChunkID     string `json:"chunkId,omitempty"`
+	ChunkSHA256 string `json:"chunkSha256,omitempty"`
 }
 
 func evidencePolicyWire(value *application.EvidencePolicy) *agentEvidencePolicyWire {
 	if value == nil {
 		return nil
 	}
-	result := &agentEvidencePolicyWire{CapabilityID: value.CapabilityID, ManifestID: value.ManifestID, Brand: value.Brand, Model: value.Model, FirmwareFamily: value.FirmwareFamily, KnowledgeLayer: value.KnowledgeLayer, RequiredCitationCount: value.RequiredCitationCount, Selectors: make([]agentEvidenceSelectorWire, 0, len(value.Selectors))}
+	result := &agentEvidencePolicyWire{CapabilityID: value.CapabilityID, ManifestID: value.ManifestID, Brand: value.Brand, Model: value.Model, FirmwareFamily: value.FirmwareFamily, KnowledgeLayer: value.KnowledgeLayer, ScopeMode: value.ScopeMode, RequiredCitationCount: value.RequiredCitationCount, Selectors: make([]agentEvidenceSelectorWire, 0, len(value.Selectors))}
 	for _, selector := range value.Selectors {
 		result.Selectors = append(result.Selectors, agentEvidenceSelectorWire{SourceID: selector.SourceID, Revision: selector.Revision, ChunkID: selector.ChunkID, ChunkSHA256: selector.ChunkSHA256})
 	}

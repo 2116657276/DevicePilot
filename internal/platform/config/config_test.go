@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLoadUsesR2LocalHTTPDefaults(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "")
@@ -189,5 +192,71 @@ func TestLoadRejectsInvalidBooleanSettings(t *testing.T) {
 				t.Fatalf("Load accepted invalid %s", name)
 			}
 		})
+	}
+}
+
+func TestLoadWorkerRescueStuckJobsAfterDefaultAndOverride(t *testing.T) {
+	t.Setenv("WORKER_JOB_TIMEOUT_SECONDS", "")
+	t.Setenv("WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WorkerJobTimeout != 600*time.Second {
+		t.Fatalf("WorkerJobTimeout = %s, want 10m", cfg.WorkerJobTimeout)
+	}
+	if cfg.WorkerRescueStuckJobsAfter != 900*time.Second {
+		t.Fatalf("WorkerRescueStuckJobsAfter = %s, want 15m", cfg.WorkerRescueStuckJobsAfter)
+	}
+
+	t.Setenv("WORKER_JOB_TIMEOUT_SECONDS", "10")
+	t.Setenv("WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS", "15")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WorkerRescueStuckJobsAfter != 15*time.Second {
+		t.Fatalf("WorkerRescueStuckJobsAfter = %s, want 15s", cfg.WorkerRescueStuckJobsAfter)
+	}
+
+	t.Setenv("WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted non-positive WORKER_RESCUE_STUCK_JOBS_AFTER_SECONDS")
+	}
+}
+
+func TestValidateForWorkerRescueStuckJobsAfterConstraint(t *testing.T) {
+	invalid := Config{
+		DatabaseURL:                "postgres://local",
+		RiverMaxWorkers:            4,
+		WorkerJobTimeout:           10 * time.Second,
+		WorkerRescueStuckJobsAfter: 9 * time.Second,
+		WorkerMaxAttempts:          8,
+	}
+	if err := invalid.ValidateForWorker(); err == nil {
+		t.Fatal("ValidateForWorker accepted WorkerRescueStuckJobsAfter < WorkerJobTimeout")
+	}
+
+	for _, rescue := range []time.Duration{10 * time.Second, 15 * time.Second} {
+		valid := invalid
+		valid.WorkerRescueStuckJobsAfter = rescue
+		if err := valid.ValidateForWorker(); err != nil {
+			t.Fatalf("ValidateForWorker rejected WorkerRescueStuckJobsAfter=%s >= JobTimeout=%s: %v", rescue, valid.WorkerJobTimeout, err)
+		}
+	}
+}
+
+func TestValidateForAPIPprofAddrLoopbackOnly(t *testing.T) {
+	for _, addr := range []string{"", "127.0.0.1:18060", "localhost:18060", "[::1]:18060"} {
+		cfg := Config{DatabaseURL: "postgres://local", PprofAddr: addr}
+		if err := cfg.ValidateForAPI(); err != nil {
+			t.Fatalf("ValidateForAPI rejected valid PprofAddr %q: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"0.0.0.0:18060", ":18060", "192.168.1.10:18060", "example.com:18060", "127.0.0.1"} {
+		cfg := Config{DatabaseURL: "postgres://local", PprofAddr: addr}
+		if err := cfg.ValidateForAPI(); err == nil {
+			t.Fatalf("ValidateForAPI accepted non-loopback or invalid PprofAddr %q", addr)
+		}
 	}
 }

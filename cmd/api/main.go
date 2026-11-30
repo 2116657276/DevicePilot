@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"strings"
@@ -146,6 +147,22 @@ func main() {
 		os.Exit(1)
 	}
 	server := &http.Server{Addr: cfg.HTTPAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	var pprofServer *http.Server
+	if cfg.PprofAddr != "" {
+		pprofMux := http.NewServeMux()
+		pprofMux.HandleFunc("/debug/pprof/", pprof.Index)
+		pprofMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		pprofMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		pprofMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		pprofMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		pprofServer = &http.Server{Addr: cfg.PprofAddr, Handler: pprofMux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 120 * time.Second}
+		go func() {
+			logger.Info("pprof started", "addr", cfg.PprofAddr)
+			if serveErr := pprofServer.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				logger.Error("pprof stopped unexpectedly", "error", serveErr)
+			}
+		}()
+	}
 	go func() {
 		logger.Info("api started", "addr", cfg.HTTPAddr)
 		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
@@ -158,6 +175,11 @@ func main() {
 	<-stop
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if pprofServer != nil {
+		if err := pprofServer.Shutdown(shutdownCtx); err != nil {
+			logger.Error("shutdown pprof", "error", err)
+		}
+	}
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("shutdown api", "error", err)
 	}
@@ -181,7 +203,7 @@ func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *p
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: application.UnavailableKnowledgeRevisionHandler{}, AttachmentHandler: application.UnavailableAttachmentHandler{}, MaxWorkers: cfg.RiverMaxWorkers, JobTimeout: cfg.WorkerJobTimeout, MaxAttempts: cfg.WorkerMaxAttempts})
+	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: application.UnavailableKnowledgeRevisionHandler{}, AttachmentHandler: application.UnavailableAttachmentHandler{}, MaxWorkers: cfg.RiverMaxWorkers, JobTimeout: cfg.WorkerJobTimeout, RescueStuckJobsAfter: cfg.WorkerRescueStuckJobsAfter, MaxAttempts: cfg.WorkerMaxAttempts})
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}

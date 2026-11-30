@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -193,6 +194,55 @@ func (s *Store) GetDiagnosticSessionHistory(ctx context.Context, actor identity.
 		}
 	}
 	return application.DiagnosticSessionHistory{Session: session, Messages: messages, CurrentDraft: currentDraft, NextCursor: nextCursor}, nil
+}
+
+func (s *Store) GetRecentDiagnosticMessages(ctx context.Context, actor identity.User, sessionID uuid.UUID, limit int) ([]application.DiagnosticMessageRecord, error) {
+	if limit < 1 {
+		return nil, domain.ErrValidation
+	}
+	if _, err := s.GetDiagnosticSession(ctx, actor, sessionID); err != nil {
+		return nil, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT m.sequence, m.id, m.session_id, m.actor_id, m.content, m.result_json, m.created_at, o.result_hash, o.outcome, o.updated_at
+		FROM diagnostic_messages m
+		LEFT JOIN diagnostic_outcomes o ON o.diagnostic_message_id = m.id
+		WHERE m.session_id = $1
+		ORDER BY m.sequence DESC
+		LIMIT $2`, sessionID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	messages := make([]application.DiagnosticMessageRecord, 0, limit)
+	for rows.Next() {
+		var value application.DiagnosticMessageRecord
+		var resultJSON []byte
+		var outcomeResultHash *string
+		var outcome *string
+		var outcomeUpdatedAt *time.Time
+		if err := rows.Scan(&value.Sequence, &value.ID, &value.SessionID, &value.ActorID, &value.Content, &resultJSON, &value.CreatedAt, &outcomeResultHash, &outcome, &outcomeUpdatedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(resultJSON, &value.Result); err != nil {
+			return nil, err
+		}
+		value.Result = application.RedactDiagnosticResult(value.Result)
+		if outcomeResultHash != nil && outcome != nil && outcomeUpdatedAt != nil {
+			feedback := diagnosis.OutcomeFeedback{MessageID: value.ID, ResultHash: *outcomeResultHash, Outcome: diagnosis.Outcome(*outcome), UpdatedAt: outcomeUpdatedAt.UTC()}
+			if feedback.Validate() == nil {
+				value.Outcome = &feedback
+			}
+		}
+		messages = append(messages, value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
+	}
+	return messages, nil
 }
 
 func (s *Store) RecordDiagnostic(ctx context.Context, record application.DiagnosticRecord) (diagnosis.Result, error) {
@@ -480,10 +530,31 @@ func insertRetrievalCitations(ctx context.Context, tx pgx.Tx, messageID uuid.UUI
 	return nil
 }
 
-func (s *Store) ValidateCitations(ctx context.Context, actor identity.User, deviceID uuid.UUID, citations []diagnosis.Citation) error {
-	for _, citation := range citations {
-		var exists bool
-		err := s.Pool.QueryRow(ctx, `
+func buildValidateCitationQuery(actor identity.User, deviceID uuid.UUID, citation diagnosis.Citation) (string, []any) {
+	args := []any{
+		citation.RevisionID,
+		citation.DocumentID,
+		citation.Section,
+		citation.Excerpt,
+		citation.SourceURL,
+		deviceID,
+		string(actor.Role),
+		actor.ID,
+	}
+	var extraConds strings.Builder
+	argNum := len(args) + 1
+	if rawChunkID := strings.TrimSpace(citation.ChunkID); rawChunkID != "" {
+		if chunkID, err := uuid.Parse(rawChunkID); err == nil {
+			fmt.Fprintf(&extraConds, "\n\t\t\t\t  AND c.id = $%d", argNum)
+			args = append(args, chunkID)
+			argNum++
+		}
+	}
+	if contentHash := strings.TrimSpace(citation.ContentHash); contentHash != "" {
+		fmt.Fprintf(&extraConds, "\n\t\t\t\t  AND lower(c.content_hash) = lower($%d)", argNum)
+		args = append(args, contentHash)
+	}
+	query := fmt.Sprintf(`
 			SELECT EXISTS (
 				SELECT 1
 				FROM document_revisions r
@@ -491,8 +562,8 @@ func (s *Store) ValidateCitations(ctx context.Context, actor identity.User, devi
 				JOIN knowledge_sources src ON src.id = d.source_id
 				JOIN document_chunks c ON c.revision_id = r.id
 				WHERE r.id = $1 AND d.id = $2 AND r.status = 'active' AND src.review_status = 'approved'
-				  AND c.section = $3 AND c.content LIKE '%' || $4 || '%'
-				  AND src.canonical_url = $5
+				  AND c.section = $3 AND strpos(c.content, $4) > 0
+				  AND src.canonical_url = $5%s
 				  AND EXISTS (
 					  SELECT 1 FROM devices dev
 					  WHERE dev.id = $6
@@ -523,13 +594,29 @@ func (s *Store) ValidateCitations(ctx context.Context, actor identity.User, devi
 						  )
 					    )
 					  )
-			)`, citation.RevisionID, citation.DocumentID, citation.Section, citation.Excerpt, citation.SourceURL, deviceID, string(actor.Role), actor.ID).Scan(&exists)
-		if err != nil {
+			)`, extraConds.String())
+	return query, args
+}
+
+func (s *Store) ValidateCitations(ctx context.Context, actor identity.User, deviceID uuid.UUID, citations []diagnosis.Citation) error {
+	if len(citations) == 0 {
+		return nil
+	}
+	batch := &pgx.Batch{}
+	for _, citation := range citations {
+		query, args := buildValidateCitationQuery(actor, deviceID, citation)
+		batch.Queue(query, args...)
+	}
+	results := s.Pool.SendBatch(ctx, batch)
+	defer results.Close()
+	for range citations {
+		var exists bool
+		if err := results.QueryRow().Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
 			return domain.ErrNotFound
 		}
 	}
-	return nil
+	return results.Close()
 }

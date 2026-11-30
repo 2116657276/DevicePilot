@@ -32,6 +32,12 @@ type ObjectStore interface {
 	PresignGet(ctx context.Context, key string, expiry time.Duration) (string, error)
 }
 
+// ObjectDeleter is an optional extension implemented by object stores that
+// support best-effort cleanup of unregistered objects after a failed DB commit.
+type ObjectDeleter interface {
+	Delete(ctx context.Context, key string) error
+}
+
 type KnowledgeStore interface {
 	RegisterKnowledgeAndEnqueue(ctx context.Context, source knowledge.SourceRegistration, document knowledge.Document, revision knowledge.DocumentRevision, entry audit.Entry, args ParseRevisionArgs) (KnowledgeRegistrationOutcome, error)
 	RegisterKnowledgeAndEnqueueIdempotent(ctx context.Context, source knowledge.SourceRegistration, document knowledge.Document, revision knowledge.DocumentRevision, entry audit.Entry, args ParseRevisionArgs, idempotencyKey, requestHash string) (KnowledgeRegistrationOutcome, error)
@@ -225,24 +231,27 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 	if err := revision.Validate(); err != nil {
 		return RegisteredKnowledge{}, err
 	}
+	idempotencyKey := strings.TrimSpace(command.IdempotencyKey)
+	if idempotencyKey != "" && (len(idempotencyKey) < 16 || len(command.IdempotencyKey) > 128) {
+		return RegisteredKnowledge{}, domain.ErrValidation
+	}
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "knowledge_revision", revisionID, "register", now)
 	object, err := s.objects.Put(ctx, objectKey, contentType(command.ContentType), command.Content)
 	if err != nil {
 		return RegisteredKnowledge{}, fmt.Errorf("store original: %w", err)
 	}
 	if object.SHA256 != contentSHA256 || object.Key != objectKey {
+		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
 		return RegisteredKnowledge{}, domain.ErrConflict
 	}
 	args, err := NewParseRevisionArgs(revisionID)
 	if err != nil {
+		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
 		return RegisteredKnowledge{}, err
 	}
 	var outcome KnowledgeRegistrationOutcome
 	requestHash := ""
-	if strings.TrimSpace(command.IdempotencyKey) != "" {
-		if len(strings.TrimSpace(command.IdempotencyKey)) < 16 || len(command.IdempotencyKey) > 128 {
-			return RegisteredKnowledge{}, domain.ErrValidation
-		}
+	if idempotencyKey != "" {
 		requestHash = hashValue(struct {
 			SourceID         string
 			Revision         string
@@ -263,11 +272,12 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 			ReviewStatus     knowledge.ReviewStatus
 			Notes            string
 		}{command.SourceID, command.Revision, contentSHA256, contentType(command.ContentType), command.Title, command.Publisher, command.CanonicalURL, command.TermsURL, command.License, command.AllowedUse, command.ApplicableBrands, command.ApplicableModels, layer, command.DocumentType, command.Language, command.Visibility, command.ReviewStatus, command.Notes})
-		outcome, err = s.store.RegisterKnowledgeAndEnqueueIdempotent(ctx, source, document, revision, entry, args, strings.TrimSpace(command.IdempotencyKey), requestHash)
+		outcome, err = s.store.RegisterKnowledgeAndEnqueueIdempotent(ctx, source, document, revision, entry, args, idempotencyKey, requestHash)
 	} else {
 		outcome, err = s.store.RegisterKnowledgeAndEnqueue(ctx, source, document, revision, entry, args)
 	}
 	if err != nil {
+		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
 		return RegisteredKnowledge{}, err
 	}
 	if !outcome.Created {
@@ -278,6 +288,25 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 		return RegisteredKnowledge{Source: existing.Source, Document: existing.Document, Revision: existing.Revision, Object: object, Task: outcome.Task, Created: false}, nil
 	}
 	return RegisteredKnowledge{Source: source, Document: document, Revision: revision, Object: object, Task: outcome.Task, Created: outcome.Created}, nil
+}
+
+func (s *KnowledgeService) deleteUnregisteredObject(ctx context.Context, actor identity.User, revisionID uuid.UUID, objectKey string) {
+	deleter, ok := s.objects.(ObjectDeleter)
+	if !ok {
+		return
+	}
+	// Knowledge object keys are deterministic and content-addressed, so only
+	// delete when the database confirms no revision references this object.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	existing, err := s.store.GetKnowledgeRevisionAdmin(cleanupCtx, actor, revisionID)
+	if err == nil && existing.Revision.ObjectKey == objectKey {
+		return
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return
+	}
+	_ = deleter.Delete(cleanupCtx, objectKey)
 }
 
 func (s *KnowledgeService) StartRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID) error {

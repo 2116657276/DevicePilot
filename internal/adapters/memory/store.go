@@ -388,6 +388,34 @@ func (s *Store) GetDiagnosticSessionHistory(_ context.Context, actor identity.Us
 	return application.DiagnosticSessionHistory{Session: session, Messages: result, CurrentDraft: currentDraft, NextCursor: nextCursor}, nil
 }
 
+func (s *Store) GetRecentDiagnosticMessages(_ context.Context, actor identity.User, sessionID uuid.UUID, limit int) ([]application.DiagnosticMessageRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	session, ok := s.diagnostic[sessionID]
+	if !ok || (!canSeeAll(actor.Role) && session.OwnerID != actor.ID) {
+		return nil, domain.ErrNotFound
+	}
+	if limit < 1 {
+		return nil, domain.ErrValidation
+	}
+	values := s.diagnosticMessages[sessionID]
+	start := 0
+	if len(values) > limit {
+		start = len(values) - limit
+	}
+	result := make([]application.DiagnosticMessageRecord, 0, len(values)-start)
+	for _, value := range values[start:] {
+		copyValue := value
+		copyValue.Result = application.RedactDiagnosticResult(value.Result)
+		if outcome, ok := s.diagnosticOutcomes[value.ID]; ok {
+			copyOutcome := outcome
+			copyValue.Outcome = &copyOutcome
+		}
+		result = append(result, copyValue)
+	}
+	return result, nil
+}
+
 func (s *Store) UpsertDiagnosticOutcome(_ context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome, entry audit.Entry) (diagnosis.OutcomeFeedback, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

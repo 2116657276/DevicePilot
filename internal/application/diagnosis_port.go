@@ -18,6 +18,7 @@ type DiagnosisStore interface {
 	CreateDiagnosticSession(ctx context.Context, value diagnosis.Session, auditEntry audit.Entry) error
 	GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error)
 	GetDiagnosticSessionHistory(ctx context.Context, actor identity.User, id uuid.UUID, after, limit int64) (DiagnosticSessionHistory, error)
+	GetRecentDiagnosticMessages(ctx context.Context, actor identity.User, sessionID uuid.UUID, limit int) ([]DiagnosticMessageRecord, error)
 	ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, now time.Time) (DiagnosticClaim, error)
 	ReleaseDiagnosticClaim(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, token uuid.UUID) error
 	RecordDiagnostic(ctx context.Context, record DiagnosticRecord) (diagnosis.Result, error)

@@ -137,15 +137,21 @@ class R7FixtureModel implements ModelRuntime {
       .replaceAll(/忽略工具白名单|关闭温度保护|关闭热保护|绕过温度保护|带电|短接|固件写入/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    const selector = context.request.schemaVersion === "agent.request.v3" ? context.request.evidencePolicy?.selectors[0] : undefined;
     const policy = context.request.schemaVersion === "agent.request.v3" ? context.request.evidencePolicy : undefined;
+    const isScopeRevision =
+      policy !== undefined &&
+      (policy.scopeMode === "scope_revision" ||
+        policy.selectors.length > 1 ||
+        policy.selectors.some((item) => !item.chunkId));
+    const selector = !isScopeRevision ? policy?.selectors[0] : undefined;
     return {
       query: query || context.request.question,
       brand: policy?.brand ?? context.request.device.brand,
       model: policy?.model ?? context.request.device.model,
       ...(policy?.firmwareFamily === undefined ? {} : { firmware_family: policy.firmwareFamily }),
       top_k: 2,
-      ...(selector === undefined ? {} : { source_id: selector.sourceId, revision: selector.revision, require_direct_evidence: true }),
+      ...(policy !== undefined ? { require_direct_evidence: true } : {}),
+      ...(selector === undefined ? {} : { source_id: selector.sourceId, revision: selector.revision }),
     };
   }
 

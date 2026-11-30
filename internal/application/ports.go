@@ -65,6 +65,11 @@ type EvidenceSelector struct {
 	ChunkSHA256 string
 }
 
+const (
+	EvidenceScopeModeStrictChunk   = "strict_chunk"
+	EvidenceScopeModeScopeRevision = "scope_revision"
+)
+
 type EvidencePolicy struct {
 	CapabilityID          string
 	ManifestID            string
@@ -72,6 +77,7 @@ type EvidencePolicy struct {
 	Model                 string
 	FirmwareFamily        string
 	KnowledgeLayer        string
+	ScopeMode             string `json:"scopeMode,omitempty"`
 	RequiredCitationCount int
 	Selectors             []EvidenceSelector
 }

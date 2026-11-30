@@ -446,45 +446,27 @@ func (t *KnowledgeTools) searchScoped(ctx context.Context, actor identity.User, 
 		return nil, err
 	}
 	layers := []knowledge.KnowledgeLayer{knowledge.LayerExactModel, knowledge.LayerModelFamily, knowledge.LayerFirmwareEcosystem, knowledge.LayerGenericRepair}
-	// A text hit in a lower evidence layer is safer than allowing a broad
-	// vector-only result from an earlier, more specific layer to consume the
-	// whole budget. The vector has already been prepared once above; this
-	// keyword pass only reuses the PostgreSQL search port and never calls the
-	// embedding service again.
-	keywordQuery := query
-	keywordQuery.Embedding = nil
-	keywordQuery.EmbeddingModel = ""
-	keywordQuery.EmbeddingModelVersion = ""
-	keywordResult := make([]knowledge.SearchHit, 0, query.Limit)
-	keywordSeen := make(map[uuid.UUID]struct{})
-	for _, layer := range layers {
-		keywordQuery.KnowledgeLayer = layer
-		hits, err := t.search.store.SearchKnowledge(ctx, actor, keywordQuery)
-		if err != nil {
-			return nil, err
-		}
-		for _, hit := range hits {
-			if _, exists := keywordSeen[hit.ChunkID]; exists {
-				continue
-			}
-			keywordSeen[hit.ChunkID] = struct{}{}
-			keywordResult = append(keywordResult, hit)
-			if len(keywordResult) >= query.Limit {
-				break
-			}
-		}
-		if len(keywordResult) >= query.Limit {
-			break
-		}
-	}
-	if len(keywordResult) > 0 {
-		return keywordResult, nil
-	}
 	result := make([]knowledge.SearchHit, 0, query.Limit)
 	seen := make(map[uuid.UUID]struct{})
 	for _, layer := range layers {
 		query.KnowledgeLayer = layer
-		hits, err := t.search.Search(ctx, actor, query)
+		var hits []knowledge.SearchHit
+		var err error
+		if len(query.Embedding) > 0 {
+			hits, err = t.search.Search(ctx, actor, query)
+		} else {
+			ftsQuery := query
+			originalText := strings.TrimSpace(ftsQuery.SemanticText)
+			if originalText == "" {
+				originalText = strings.TrimSpace(ftsQuery.Text)
+			}
+			ftsQuery.Text = knowledge.ExpandControlledTerms(ftsQuery.Text)
+			ftsQuery.SemanticText = originalText
+			if strings.TrimSpace(ftsQuery.KeywordText) == "" && ftsQuery.Text != originalText {
+				ftsQuery.KeywordText = knowledge.ControlledTermKeywordText(originalText)
+			}
+			hits, err = t.search.store.SearchKnowledge(ctx, actor, ftsQuery)
+		}
 		if err != nil {
 			return nil, err
 		}

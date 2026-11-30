@@ -92,6 +92,9 @@ func (s *Store) registerKnowledgeAndEnqueue(ctx context.Context, source knowledg
 	}
 	defer rollback(ctx, tx)
 	if strings.TrimSpace(idempotencyKey) != "" {
+		if err := acquireIdempotencyLock(ctx, tx, entry.ActorID, "knowledge_source_register", idempotencyKey); err != nil {
+			return application.KnowledgeRegistrationOutcome{}, err
+		}
 		var existingHash string
 		err = tx.QueryRow(ctx, `SELECT request_hash FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, entry.ActorID, "knowledge_source_register", idempotencyKey).Scan(&existingHash)
 		if err == nil {
@@ -386,6 +389,9 @@ func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application
 		return false, err
 	}
 	defer rollback(ctx, tx)
+	if err := acquireIdempotencyLock(ctx, tx, command.Actor.ID, "knowledge_revision_commit", command.IdempotencyKey); err != nil {
+		return false, err
+	}
 	var existingHash string
 	err = tx.QueryRow(ctx, `SELECT request_hash FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, command.Actor.ID, "knowledge_revision_commit", command.IdempotencyKey).Scan(&existingHash)
 	if err == nil {
@@ -543,6 +549,9 @@ func (s *Store) RetryKnowledgeRevision(ctx context.Context, command application.
 		return err
 	}
 	defer rollback(ctx, tx)
+	if err := acquireIdempotencyLock(ctx, tx, command.Actor.ID, "knowledge_revision_retry", command.IdempotencyKey); err != nil {
+		return err
+	}
 	var existingHash string
 	err = tx.QueryRow(ctx, `SELECT request_hash FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, command.Actor.ID, "knowledge_revision_retry", command.IdempotencyKey).Scan(&existingHash)
 	if err == nil {
@@ -598,6 +607,9 @@ func (s *Store) RevokeKnowledgeRevisionIdempotent(ctx context.Context, command a
 		return err
 	}
 	defer rollback(ctx, tx)
+	if err := acquireIdempotencyLock(ctx, tx, command.Actor.ID, "knowledge_revision_revoke", command.IdempotencyKey); err != nil {
+		return err
+	}
 	var existingHash string
 	err = tx.QueryRow(ctx, `SELECT request_hash FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, command.Actor.ID, "knowledge_revision_revoke", command.IdempotencyKey).Scan(&existingHash)
 	if err == nil {
@@ -885,19 +897,34 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		rankedParts = append(rankedParts, "SELECT chunk_id, 1.0 / (60 + rank) AS score FROM keyword_ranked")
 	}
 	if hasVector {
-		ctes = append(ctes, fmt.Sprintf(`vector_ranked AS (
-			SELECT f.chunk_id, row_number() OVER (ORDER BY e.embedding <=> $%d, f.chunk_index, f.chunk_id) AS rank
-			FROM filtered f
-			JOIN LATERAL (
-				SELECT e.embedding
-				FROM document_embeddings e
-				WHERE e.chunk_id = f.chunk_id AND e.is_active AND e.model = $%d AND e.model_version = $%d
-				ORDER BY e.created_at DESC, e.id DESC
-				LIMIT 1
-			) e ON true
-			ORDER BY e.embedding <=> $%d, f.chunk_index, f.chunk_id
+		vectorCandidateLimit := candidateLimit * 10
+		if vectorCandidateLimit < 1000 {
+			vectorCandidateLimit = 1000
+		}
+		vectorCandidateLimitPlaceholder := argNumber
+		args = append(args, vectorCandidateLimit)
+		argNumber++
+		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS (
+			SELECT e.chunk_id, e.embedding <=> $%d AS dist, e.model, e.model_version
+			FROM document_embeddings e
+			WHERE e.is_active
+			ORDER BY e.embedding <=> $%d
+			LIMIT $%d
+		)`, vectorPlaceholder, vectorPlaceholder, vectorCandidateLimitPlaceholder))
+		ctes = append(ctes, fmt.Sprintf(`vector_dedup AS (
+			SELECT f.chunk_id, f.chunk_index, MIN(vc.dist) AS dist
+			FROM vector_candidates vc
+			JOIN filtered f ON f.chunk_id = vc.chunk_id
+			WHERE vc.model = $%d AND vc.model_version = $%d
+			GROUP BY f.chunk_id, f.chunk_index
+		)`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder))
+		ctes = append(ctes, `vector_ranked AS (
+			SELECT chunk_id,
+			       row_number() OVER (ORDER BY dist, chunk_index, chunk_id) AS rank
+			FROM vector_dedup
+			ORDER BY dist, chunk_index, chunk_id
 			LIMIT $2
-		)`, vectorPlaceholder, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, vectorPlaceholder))
+		)`)
 		rankedParts = append(rankedParts, "SELECT chunk_id, 1.0 / (60 + rank) AS score FROM vector_ranked")
 	}
 	if len(rankedParts) == 0 {
@@ -943,7 +970,24 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	FROM selected
 	ORDER BY score DESC, chunk_id
 	LIMIT %d`, strings.Join(ctes, ",\n"), limit)
-	rows, err := s.Pool.Query(ctx, querySQL, args...)
+	var rows pgx.Rows
+	var err error
+	if hasVector {
+		tx, txErr := s.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if txErr != nil {
+			return nil, txErr
+		}
+		defer rollback(ctx, tx)
+		if _, txErr = tx.Exec(ctx, `SET LOCAL hnsw.iterative_scan = relaxed_order`); txErr != nil {
+			return nil, txErr
+		}
+		if _, txErr = tx.Exec(ctx, `SET LOCAL hnsw.ef_search = 64`); txErr != nil {
+			return nil, txErr
+		}
+		rows, err = tx.Query(ctx, querySQL, args...)
+	} else {
+		rows, err = s.Pool.Query(ctx, querySQL, args...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1048,6 +1092,12 @@ func nullableTime(value *time.Time) any {
 		return nil
 	}
 	return value.UTC()
+}
+
+func acquireIdempotencyLock(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, action, idempotencyKey string) error {
+	lockKey := fmt.Sprintf("%s:%s:%s", actorID, action, idempotencyKey)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey)
+	return err
 }
 
 var _ application.KnowledgeStore = (*Store)(nil)

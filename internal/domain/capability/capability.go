@@ -30,8 +30,8 @@ type EvidenceRef struct {
 	SourceID     string `json:"source_id"`
 	Revision     string `json:"revision"`
 	CaseID       string `json:"case_id"`
-	ChunkID      string `json:"chunk_id"`
-	ChunkSHA256  string `json:"chunk_sha256"`
+	ChunkID      string `json:"chunk_id,omitempty"`
+	ChunkSHA256  string `json:"chunk_sha256,omitempty"`
 	SourceSHA256 string `json:"source_sha256,omitempty"`
 }
 
@@ -154,7 +154,15 @@ func (s Scope) Validate() error {
 }
 
 func (e EvidenceRef) Validate() error {
-	if strings.TrimSpace(e.SourceID) == "" || strings.TrimSpace(e.Revision) == "" || strings.TrimSpace(e.CaseID) == "" || strings.TrimSpace(e.ChunkID) == "" || !validSHA256(e.ChunkSHA256) || (e.SourceSHA256 != "" && !validSHA256(e.SourceSHA256)) {
+	if strings.TrimSpace(e.SourceID) == "" || strings.TrimSpace(e.Revision) == "" || strings.TrimSpace(e.CaseID) == "" || (e.SourceSHA256 != "" && !validSHA256(e.SourceSHA256)) {
+		return fmt.Errorf("%w: invalid evidence reference", domain.ErrValidation)
+	}
+	hasChunkID := strings.TrimSpace(e.ChunkID) != ""
+	hasChunkHash := strings.TrimSpace(e.ChunkSHA256) != ""
+	if hasChunkID != hasChunkHash {
+		return fmt.Errorf("%w: invalid evidence reference", domain.ErrValidation)
+	}
+	if hasChunkHash && !validSHA256(e.ChunkSHA256) {
 		return fmt.Errorf("%w: invalid evidence reference", domain.ErrValidation)
 	}
 	return nil

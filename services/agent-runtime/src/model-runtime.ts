@@ -398,23 +398,33 @@ function stripBoundaryArguments(value: Record<string, unknown>): Record<string, 
   return args;
 }
 
-function applyEvidencePolicy(
+export function applyEvidencePolicy(
   toolName: string,
   args: Record<string, unknown>,
   policy: AgentRequestV3["evidencePolicy"] | undefined,
 ): Record<string, unknown> {
   if (policy === undefined || policy.selectors.length === 0) return args;
   if (toolName !== "search_knowledge" && toolName !== "lookup_fault_code") return args;
-  const selector = policy.selectors[0];
-  if (selector === undefined) return args;
-  return {
+  const isScopeRevision =
+    policy.scopeMode === "scope_revision" ||
+    policy.selectors.length > 1 ||
+    policy.selectors.some((item) => !item.chunkId);
+  const scopedArgs: Record<string, unknown> = {
     ...args,
     ...(policy.brand === undefined ? {} : { brand: policy.brand }),
     ...(policy.model === undefined ? {} : { model: policy.model }),
     ...(policy.firmwareFamily === undefined ? {} : { firmware_family: policy.firmwareFamily }),
+    ...(toolName === "search_knowledge" ? { require_direct_evidence: true } : {}),
+  };
+  if (isScopeRevision) {
+    return scopedArgs;
+  }
+  const selector = policy.selectors[0];
+  if (selector === undefined) return scopedArgs;
+  return {
+    ...scopedArgs,
     source_id: selector.sourceId,
     revision: selector.revision,
-    ...(toolName === "search_knowledge" ? { require_direct_evidence: true } : {}),
   };
 }
 

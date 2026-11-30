@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import os
@@ -96,7 +97,7 @@ class DocumentParserService:
         if self._parser is None or self._embedder is None:
             raise RuntimeError("document parser backend is not configured")
         payload = await self._fetcher.fetch(str(request.object_url))
-        return self._parse_fn(payload, request, self._parser, self._embedder)
+        return await asyncio.to_thread(self._parse_fn, payload, request, self._parser, self._embedder)
 
     def embed_query(self, request: QueryEmbeddingRequest) -> QueryEmbeddingResponse:
         if self._embedder is None:
@@ -214,7 +215,7 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
             )
         try:
-            return parser_service.embed_query(request)
+            return await asyncio.to_thread(parser_service.embed_query, request)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
