@@ -897,20 +897,20 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		rankedParts = append(rankedParts, "SELECT chunk_id, 1.0 / (60 + rank) AS score FROM keyword_ranked")
 	}
 	if hasVector {
-		vectorCandidateLimit := candidateLimit * 10
-		if vectorCandidateLimit < 1000 {
-			vectorCandidateLimit = 1000
+		vectorCandidateLimit := candidateLimit * 2
+		if vectorCandidateLimit < 40 {
+			vectorCandidateLimit = 40
 		}
-		vectorCandidateLimitPlaceholder := argNumber
-		args = append(args, vectorCandidateLimit)
-		argNumber++
+		if vectorCandidateLimit > 64 {
+			vectorCandidateLimit = 64
+		}
 		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS (
 			SELECT e.chunk_id, e.embedding <=> $%d AS dist, e.model, e.model_version
 			FROM document_embeddings e
 			WHERE e.is_active
 			ORDER BY e.embedding <=> $%d
-			LIMIT $%d
-		)`, vectorPlaceholder, vectorPlaceholder, vectorCandidateLimitPlaceholder))
+			LIMIT %d
+		)`, vectorPlaceholder, vectorPlaceholder, vectorCandidateLimit))
 		ctes = append(ctes, fmt.Sprintf(`vector_dedup AS (
 			SELECT f.chunk_id, f.chunk_index, MIN(vc.dist) AS dist
 			FROM vector_candidates vc
