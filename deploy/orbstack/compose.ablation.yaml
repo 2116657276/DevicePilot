@@ -1,0 +1,19 @@
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:15432:5432"
+
+  api:
+    environment:
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
+      CAPABILITY_MANIFEST_PATH: data/capabilities/diagnostic-capabilities-eval-v1.json
+      DIAGNOSTIC_RATE_LIMIT_PER_MINUTE: "1000"
+      DIAGNOSTIC_CONCURRENCY_PER_ACTOR: "50"
+
+  pi:
+    command: ["node", "dist/server.js"]
+    environment:
+      AGENT_PROVIDER: deepseek
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?fill data/local/orbstack/.env.deepseek}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
+      AGENT_RUN_TIMEOUT_MS: "30000"
