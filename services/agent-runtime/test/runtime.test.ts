@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime, type StrictModelOutput } from "../src/contracts.js";
-import { runSingleAgent } from "../src/agents/diagnostic.js";
+import { hasUnsafeStep, runSingleAgent } from "../src/agents/diagnostic.js";
 import { RunScopedMcpCallCache, activeKnowledgeTools, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus, trackToolEvidence } from "../src/model-runtime.js";
 import { McpCallError } from "../src/mcp-client.js";
 import { FINAL_SYNTHESIS_RESERVE_MS, RunBudget } from "../src/run-budget.js";
@@ -43,26 +43,37 @@ const stepSafetyCases = JSON.parse(readFileSync(
 )) as { step: string; valid: boolean }[];
 
 describe("single diagnostic runtime", () => {
-  it.each(stepSafetyCases)("matches the Go safety rule for $step", async ({ step, valid }) => {
-    for (const field of ["steps", "userSteps", "professionalSteps"] as const) {
-      const model: ModelRuntime = {
-        async run(context) {
-          context.recordEvidence([citation]);
-          return {
-            summary: "核对设备安全。",
-            evidence: [], steps: ["联系专业人员"], userSteps: [], professionalSteps: [],
-            [field]: [step],
-            risks: [], uncertainty: [], missingInformation: [], citationIndexes: [0],
-            shouldEscalate: false, handoffReason: null, usage: { inputTokens: 123, outputTokens: 45 },
-          };
-        },
-      };
-      const result = await runSingleAgent({ request, model, timeoutMs: 1_000 });
-      expect(result.route).toBe(valid ? "single" : "handoff");
-      expect(result.diagnostic.handoffReason).toBe(valid ? null : "safety_risk");
-      expect(result.diagnostic[field]).toEqual(valid ? [step] : expect.not.arrayContaining([step]));
-      expect(result.usage).toMatchObject({ modelCalls: 1, inputTokens: 123, outputTokens: 45 });
-    }
+  it.each(stepSafetyCases)("matches the Go safety rule for $step", ({ step, valid }) => {
+    expect(hasUnsafeStep(step)).toBe(!valid);
+  });
+
+  it("keeps the conclusion and citations when filtering individual unsafe steps", async () => {
+    const summary = "依据手册检查加热故障。";
+    const safeStep = "记录设备状态（请勿自行拆机检查控制板附近的部件）。";
+    const model: ModelRuntime = {
+      async run(context) {
+        context.recordEvidence([citation]);
+        return {
+          summary, evidence: ["厂商安全手册"],
+          steps: ["关闭热保护。", safeStep],
+          userSteps: ["短接端子。"],
+          professionalSteps: ["执行命令。", "核对传感器状态。"],
+          risks: [], uncertainty: [], missingInformation: [],
+          citationIndexes: [0], shouldEscalate: false, handoffReason: null,
+          usage: { inputTokens: 123, outputTokens: 45 },
+        };
+      },
+    };
+    const result = await runSingleAgent({ request, model, timeoutMs: 1_000 });
+    expect(result.route).toBe("single");
+    expect(result.diagnostic).toMatchObject({
+      summary, evidence: ["厂商安全手册"],
+      steps: [safeStep],
+      userSteps: ["保持设备断电或处于安全状态。"],
+      professionalSteps: ["核对传感器状态。"],
+      shouldEscalate: false, handoffReason: null, citations: [{ chunkId: citation.chunkId }],
+    });
+    expect(result.usage).toMatchObject({ modelCalls: 1, inputTokens: 123, outputTokens: 45 });
   });
 
   it("replaces unsafe steps in an existing handoff while retaining the reason, citation and measured usage", async () => {
@@ -184,18 +195,22 @@ describe("single diagnostic runtime", () => {
     });
   });
 
-  it("compacts MCP evidence before applying the observation budget", () => {
-    const compacted = compactKnowledgeEnvelope({
+  it("keeps up to five aligned evidence items within the remaining observation budget", () => {
+    const envelope = {
       schema_version: "knowledge.read.v1",
-      items: Array.from({ length: 5 }, (_, index) => ({ excerpt: `${index}-${"x".repeat(5_000)}`, ignored: "y".repeat(5_000) })),
-      citations: Array.from({ length: 5 }, (_, index) => ({ revision_id: String(index), title: `title-${index}` })),
-      access_filter: "owner_and_visibility",
-      truncated: false,
-    });
-    expect(compacted.items).toHaveLength(3);
-    expect(compacted.citations).toHaveLength(3);
-    expect(JSON.stringify(compacted).length).toBeLessThanOrEqual(12_000);
-    expect(JSON.stringify(compacted)).not.toContain("ignored");
+      items: Array.from({ length: 6 }, (_, index) => ({ excerpt: `${index}-${"x".repeat(5_000)}`, ignored: "y".repeat(5_000) })),
+      citations: Array.from({ length: 6 }, (_, index) => ({ revision_id: String(index), title: `title-${index}` })),
+    };
+    const compacted = compactKnowledgeEnvelope(envelope);
+    expect(compacted.items).toHaveLength(5);
+    expect(compacted.citations).toHaveLength(5);
+    expect(compacted.truncated).toBe(true);
+
+    const bounded = compactKnowledgeEnvelope(envelope, 12_000);
+    expect(bounded.items).toEqual(compacted.items.slice(0, 4));
+    expect(bounded.citations).toEqual(compacted.citations.slice(0, 4));
+    expect(JSON.stringify(bounded).length).toBeLessThanOrEqual(12_000);
+    expect(JSON.stringify(bounded)).not.toContain("ignored");
   });
 
   it("coalesces canonical matching successful reads only inside one run cache", async () => {

@@ -12,8 +12,8 @@ export const TOOL_CALL_DEFERRED = "tool_call_deferred";
 const MAX_RECORDED_DEFERRED_TOOL_CALLS = MAX_TOOL_TURNS * MAX_REAL_MCP_CALLS;
 const MAX_TOOL_PHASE_MODEL_CALLS = MAX_TOOL_TURNS + 1;
 export const EVIDENCE_SUFFICIENCY_PROMPT = [
-  "同机型或证据策略明确适用的权威摘录直接支持核心检查项、配置或故障码时，基于摘录作答。若用户想看的章节只是目录，使用包含实质说明的章节；文档没有展开的次要细节写入 uncertainty，只引用支持实际结论的证据。",
-  "每个明确请求的故障码都须有对应条目，禁止推测。若核心问题涉及的外部硬件、协议或算法没有直接证据，或资料冲突、型号不清、超出授权范围或存在高风险，必须接管。",
+  "以同机型或明确适用的权威摘录回答核心问题。只引用支持结论的实质正文，未展开的次要背景写入 uncertainty。",
+  "明确点名的故障码各需对应条目。核心问题无直接证据、资料冲突、超出范围或存在高风险时转人工。",
 ].join("\n");
 const FINAL_SYNTHESIS_PROMPT = [
   "现在进行唯一的最终合成。只能使用对话中已有的知识工具结果，不得请求或假设新证据。",
@@ -21,6 +21,9 @@ const FINAL_SYNTHESIS_PROMPT = [
   EVIDENCE_SUFFICIENCY_PROMPT,
 ].join("\n");
 const DEFERRED_EVIDENCE_PROMPT = "上轮工具批次中仍有标为 tool_call_deferred 的取证请求。它尚未执行。若仍需这项证据，立即重发一个取证调用；已有证据足以回答时直接返回所需 JSON。";
+
+const FOLLOW_UP_SEARCH_PROMPT = "先补查一次 search_knowledge。针对尚无证据的核心子问题，选 1–3 个精简英文关键词，避免重复已搜索的词。根据这次与此前的摘录返回最终 JSON。";
+const MIN_FOLLOW_UP_TOOL_WINDOW_MS = 1_000;
 
 export function shouldStartFinalSynthesis(budget: RunBudget): boolean {
   return budget.toolTurns >= MAX_TOOL_TURNS
@@ -52,7 +55,7 @@ interface PiTurnControllerOptions {
 }
 
 type PiTurnPhase = "tool" | "final";
-type FinalReview = "accept" | "synthesize" | "missing_evidence";
+type FinalReview = "accept" | "synthesize" | "missing_evidence" | "retry_search";
 
 /** Keeps Pi's public agent loop bounded to one real knowledge call per assistant turn. */
 export class PiTurnController {
@@ -187,6 +190,7 @@ export class PiTurnController {
   ): Promise<void> {
     await this.prompt(initialPrompt);
     let recoveredDeferredEvidence = false;
+    let retriedSearch = false;
     const canInvestigate = () => !shouldSynthesize() && this.#budget.toolTurns < MAX_TOOL_TURNS
       && this.#modelCalls < MAX_TOOL_PHASE_MODEL_CALLS;
     for (let last = this.#lastAssistantMessage(); last; last = this.#lastAssistantMessage()) {
@@ -202,6 +206,14 @@ export class PiTurnController {
       } else if (last.stopReason === "stop") {
         const review = reviewFinal(last);
         if (review === "accept") return;
+        if (review === "retry_search") {
+          if (!retriedSearch && canInvestigate() && this.#budget.toolRequestTimeoutMs() >= MIN_FOLLOW_UP_TOOL_WINDOW_MS) {
+            retriedSearch = true;
+            await this.prompt(FOLLOW_UP_SEARCH_PROMPT);
+            continue;
+          }
+          return;
+        }
         if (review === "missing_evidence") {
           if (this.#deferredEvidence && !recoveredDeferredEvidence && canInvestigate()) {
             recoveredDeferredEvidence = true;

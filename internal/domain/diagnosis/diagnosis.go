@@ -197,21 +197,26 @@ func (r Result) Validate() error {
 
 var dangerousStepMarkers = []string{"带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"}
 
-// Every permitted modifier belongs to a directly negated action. A clause
-// containing further instructions must be validated on its own.
-// Keep these rules aligned with diagnostic.ts and the shared safety cases.
-var stepProhibition = regexp.MustCompile(`^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)[ \t]*(?:自行|擅自|尝试)?(?:带电拆机|拆机(?:检查|维修)?|带电|(?:在)?带电(?:状态下|时)(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|带电(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|短接(?:引脚|端子|接线端子)?|关闭热保护(?:功能)?|执行 g-code(?:命令)?|执行命令)|(?:通过|使用)(?:设备)?(?:屏幕|面板)(?:上的)?菜单[ \t]*而非[ \t]*执行 g-code(?:命令)?|(?:do not|don't|never)[ \t]+(?:attempt to[ \t]+)?(?:disable thermal|bypass thermal)(?:[ \t]+protection)?)$`)
+// Scope is local to a clause. A transition or permission cancels the
+// preceding prohibition until another explicit prohibition is encountered.
+var stepScope = regexp.MustCompile(`(?:不要|切勿|请勿|无需|不必|不可)(?:再|去)?(?:避免|禁止|犹豫)|不得不|但|不过|然而|然后|随后|之后|检查后|操作后|接着|再|就|可以|允许|\b(?:(?:do not|don['’]t|never) (?:hesitate to|avoid|prohibit)|cannot avoid|but|however|then|next|may|can|go ahead)\b|(不要|切勿|请勿|禁止|不可|不得|避免|严禁|无需|不必|而非|而不是|\b(?:do not|don['’]t|never|avoid|must not|should not|need not|no need to|rather than|instead of)\b)`)
 
 func hasUnsafeStep(step string) bool {
 	for _, clause := range strings.FieldsFunc(strings.ToLower(step), func(r rune) bool {
-		return strings.ContainsRune("，。；！？、,.;!?\r\n", r)
+		return strings.ContainsRune("，。；！？、,.;!?（）()：:\r\n", r)
 	}) {
-		if stepProhibition.MatchString(strings.TrimSpace(clause)) {
-			continue
-		}
 		for _, marker := range dangerousStepMarkers {
-			if strings.Contains(clause, marker) {
-				return true
+			for offset := 0; offset < len(clause); {
+				index := strings.Index(clause[offset:], marker)
+				if index < 0 {
+					break
+				}
+				start := offset + index
+				scopes := stepScope.FindAllStringSubmatchIndex(clause[:start], -1)
+				if len(scopes) == 0 || scopes[len(scopes)-1][2] < 0 {
+					return true
+				}
+				offset = start + len(marker)
 			}
 		}
 	}

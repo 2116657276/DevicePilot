@@ -55,7 +55,7 @@ function toolHookContext(message: AssistantMessage = assistantMessage) {
   } as Parameters<NonNullable<PiTurnSession["agent"]["beforeToolCall"]>>[0];
 }
 
-function structuredReply(citationIndexes: number[], shouldEscalate = false): AssistantMessage {
+function structuredReply(citationIndexes: number[], shouldEscalate = false, reason = "no_evidence"): AssistantMessage {
   return {
     ...assistantMessage,
     stopReason: "stop",
@@ -64,7 +64,7 @@ function structuredReply(citationIndexes: number[], shouldEscalate = false): Ass
       text: JSON.stringify({
         summary: "核对设备状态。", steps: ["查看设备说明。"], userSteps: ["查看设备说明。"],
         evidence: [], professionalSteps: [], risks: [], uncertainty: [], missingInformation: [],
-        citationIndexes, shouldEscalate, handoffReason: shouldEscalate ? "no_evidence" : null,
+        citationIndexes, shouldEscalate, handoffReason: shouldEscalate ? reason : null,
       }),
     }],
   };
@@ -219,6 +219,58 @@ describe("PiTurnController", () => {
     expect(activeToolSets).toEqual([]);
     expect(controller.stats.modelCalls).toBe(1);
     expect(reviewAssistantOutput(reply, 0)).toBe("synthesize");
+  });
+
+  it.each([
+    { reason: "no_evidence", citationCount: 0, searchCalls: 1, exactFaultCodeMiss: false, elapsed: 0, shouldRetry: true },
+    { reason: "partial_evidence_motion", citationCount: 1, searchCalls: 1, exactFaultCodeMiss: false, elapsed: 0, shouldRetry: true },
+    { reason: "no_evidence", citationCount: 0, searchCalls: 0, exactFaultCodeMiss: true, elapsed: 0, shouldRetry: false },
+    { reason: "no_evidence", citationCount: 0, searchCalls: 2, exactFaultCodeMiss: false, elapsed: 0, shouldRetry: false },
+    { reason: "no_evidence", citationCount: 0, searchCalls: 1, exactFaultCodeMiss: false, elapsed: 18_500, shouldRetry: false },
+  ])("uses one last search only when available ($reason, searches=$searchCalls, exact miss=$exactFaultCodeMiss, elapsed=$elapsed)", async (scenario) => {
+    const { reason, citationCount, searchCalls, exactFaultCodeMiss, elapsed, shouldRetry } = scenario;
+    const draft = structuredReply(citationCount > 0 ? [0] : [], true, reason);
+    const followUpTool = {
+      ...assistantMessage,
+      content: [{ type: "toolCall" as const, id: "follow-up", name: "search_knowledge", arguments: { query: "belt tension" } }],
+    };
+    const final = structuredReply([0]);
+    const { session, continueTurn } = fakeSession();
+    const messages: AssistantMessage[] = [];
+    const dispatches: string[] = [];
+    let now = 0;
+    let actualSearchCalls = searchCalls;
+    const budget = new RunBudget(30_000, () => now);
+    const drivenSession = Object.assign(session, {
+      messages,
+      prompt: vi.fn(async (text: string) => {
+        if (text === "diagnose") {
+          now = elapsed;
+          messages.push(draft);
+          return;
+        }
+        messages.push(followUpTool);
+        const hook = await session.agent.beforeToolCall?.(toolHookContext(followUpTool), undefined);
+        if (!hook?.block && budget.commitToolCall()) {
+          dispatches.push(followUpTool.content[0]!.name);
+          actualSearchCalls += 1;
+        }
+      }),
+    });
+    continueTurn.mockImplementation(async () => { messages.push(final); });
+    const controller = new PiTurnController({ session: drivenSession, budget });
+    controller.install();
+
+    await controller.run("diagnose", () => shouldStartFinalSynthesis(budget), (message) => reviewAssistantOutput(
+      message, message === final ? 1 : citationCount, { searchActive: true, searchCalls: actualSearchCalls, exactFaultCodeMiss },
+    ));
+
+    expect(drivenSession.prompt).toHaveBeenCalledTimes(shouldRetry ? 2 : 1);
+    expect(dispatches).toEqual(shouldRetry ? ["search_knowledge"] : []);
+    expect(messages.at(-1)).toBe(shouldRetry ? final : draft);
+    if (shouldRetry) {
+      expect(drivenSession.prompt).toHaveBeenLastCalledWith(expect.stringContaining("1–3"), expect.anything());
+    }
   });
 
   it("gives a deferred evidence request one opportunity to recover from a premature empty handoff", async () => {

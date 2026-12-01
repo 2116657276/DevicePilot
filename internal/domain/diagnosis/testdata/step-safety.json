@@ -19,5 +19,14 @@
   {"step":"不要避免拆机。","valid":false},
   {"step":"Do not hesitate to bypass thermal protection.","valid":false},
   {"step":"Do not disable thermal protection. Bypass thermal protection.","valid":false},
-  {"step":"DİSABLE THERMAL PROTECTION.","valid":false}
+  {"step":"DİSABLE THERMAL PROTECTION.","valid":false},
+  {"step":"记录故障现象（请勿自行拆机检查高温组件和外壳内部的线束）。","valid":true},
+  {"step":"安全提示：无需短接控制板靠近电源插头的端子。","valid":true},
+  {"step":"Use the display (do not attempt to bypass thermal protection for an intermittent warning).","valid":true},
+  {"step":"从设备屏幕查看状态而不是执行 G-code 诊断命令。","valid":true},
+  {"step":"先不要操作（短接端子）。","valid":false},
+  {"step":"请勿继续按键：关闭热保护。","valid":false},
+  {"step":"无需清除旧设置就可以执行命令。","valid":false},
+  {"step":"Please avoid further tests but you can bypass thermal protection.","valid":false},
+  {"step":"不可避免拆机。","valid":false}
 ]

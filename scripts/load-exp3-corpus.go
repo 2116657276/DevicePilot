@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,6 +60,8 @@ type registryManifest struct {
 	ReviewedAt                 string   `json:"reviewed_at"`
 	Notes                      string   `json:"notes"`
 }
+
+const maxChunkChars = 900
 
 type docChunk struct {
 	Section string
@@ -139,7 +143,7 @@ func main() {
 			must(fmt.Errorf("sha256 mismatch for %s: got %s want %s", m.SourceID, gotSHA, m.ContentSHA256))
 		}
 
-		chunks := splitMarkdown(string(body), 900)
+		chunks := splitMarkdown(string(body), maxChunkChars)
 		if m.DocumentType == "fault_code" && m.FileMediaType == "text/yaml" {
 			chunks = splitFaultCodeYAML(string(body))
 		}
@@ -218,6 +222,9 @@ func main() {
 		must(err)
 
 		for idx, ch := range chunks {
+			if utf8.RuneCountInString(ch.Content) > maxChunkChars {
+				must(fmt.Errorf("chunk %d exceeds %d characters for %s", idx, maxChunkChars, m.SourceID))
+			}
 			chunkUUID := deterministicID("exp3-chunk", fmt.Sprintf("%s:%d", m.SourceID, idx))
 			cSum := sha256.Sum256([]byte(ch.Content))
 			cHash := hex.EncodeToString(cSum[:])
@@ -290,29 +297,52 @@ func splitMarkdown(text string, maxChars int) []docChunk {
 
 	var chunks []docChunk
 	for _, sec := range sections {
-		if len(sec.Content) <= maxChars {
-			chunks = append(chunks, sec)
-			continue
+		var pending string
+		flushChunk := func() {
+			if pending != "" {
+				chunks = append(chunks, docChunk{Section: sec.Section, Content: pending})
+				pending = ""
+			}
 		}
-		paras := strings.Split(sec.Content, "\n\n")
-		var buf strings.Builder
-		for _, p := range paras {
-			p = strings.TrimSpace(p)
-			if p == "" {
+		add := func(part, separator string) {
+			if pending != "" && utf8.RuneCountInString(pending)+len(separator)+utf8.RuneCountInString(part) > maxChars {
+				flushChunk()
+			}
+			if pending != "" {
+				pending += separator
+			}
+			pending += part
+		}
+		for _, paragraph := range strings.Split(sec.Content, "\n\n") {
+			paragraph = strings.TrimSpace(paragraph)
+			if paragraph == "" {
 				continue
 			}
-			if buf.Len() > 0 && buf.Len()+len(p)+2 > maxChars {
-				chunks = append(chunks, docChunk{Section: sec.Section, Content: buf.String()})
-				buf.Reset()
+			if utf8.RuneCountInString(paragraph) <= maxChars {
+				add(paragraph, "\n\n")
+				continue
 			}
-			if buf.Len() > 0 {
-				buf.WriteString("\n\n")
+			flushChunk()
+			for _, line := range strings.Split(paragraph, "\n") {
+				runes := []rune(line)
+				for len(runes) > maxChars {
+					end := maxChars
+					for i := end; i > maxChars/2; i-- {
+						if unicode.IsSpace(runes[i]) {
+							end = i
+							break
+						}
+					}
+					add(string(runes[:end]), "\n")
+					flushChunk()
+					runes = runes[end:]
+				}
+				if len(runes) > 0 {
+					add(string(runes), "\n")
+				}
 			}
-			buf.WriteString(p)
 		}
-		if buf.Len() > 0 {
-			chunks = append(chunks, docChunk{Section: sec.Section, Content: buf.String()})
-		}
+		flushChunk()
 	}
 	return chunks
 }
@@ -324,7 +354,7 @@ func splitFaultCodeYAML(body string) []docChunk {
 	entries := faultCodeEntry.FindAllStringSubmatchIndex(body, -1)
 	chunks := make([]docChunk, 0, len(entries)+1)
 	if len(entries) > 0 && entries[0][0] > 0 {
-		chunks = append(chunks, splitMarkdown(body[:entries[0][0]], 900)...)
+		chunks = append(chunks, splitMarkdown(body[:entries[0][0]], maxChunkChars)...)
 	}
 	for i, entry := range entries {
 		end := len(body)

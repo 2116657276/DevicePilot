@@ -136,7 +136,8 @@ export function normalizeModelHandoffReason(value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
   const output = value as Record<string, unknown>;
   const reason = output.handoffReason;
-  if (output.shouldEscalate === true && (reason == null || (typeof reason === "string" && reason.trim() === ""))) {
+  if (output.shouldEscalate === true && (reason == null ||
+      (typeof reason === "string" && /^(?:\s*|no_evidence|partial_evidence(?:_.*)?)$/iu.test(reason.trim())))) {
     return { ...output, handoffReason: "no_evidence" };
   }
   return value;

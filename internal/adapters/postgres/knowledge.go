@@ -977,7 +977,7 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	querySQL := fmt.Sprintf(`WITH
 	%s
 		SELECT chunk_id, chunk_index, document_id, revision_id, source_id, title, section, page,
-		       left(content, 1000), content_hash, canonical_url, revision, license, allow_external_processing, visibility,
+		       left(content, 2500), content_hash, canonical_url, revision, license, allow_external_processing, visibility,
 		       document_type, language, applicable_brands, source_models, source_firmware_families, source_firmware_versions, revision_models, revision_firmware_families, revision_firmware_versions, chunk_models,
 	       parser_version, embedding_model, embedding_model_version, knowledge_layer, score
 	FROM selected

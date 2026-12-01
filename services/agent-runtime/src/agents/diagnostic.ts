@@ -22,14 +22,24 @@ const safeHandoffSteps = ["停止可能扩大故障或人身风险的操作，�
 const safeHandoffUserSteps = ["保持设备断电或处于安全状态。"];
 const dangerousStepMarkers = ["带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"];
 
-// Keep the directly negated actions aligned with diagnosis.go.
-const stepProhibition = /^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)[ \t]*(?:自行|擅自|尝试)?(?:带电拆机|拆机(?:检查|维修)?|带电|(?:在)?带电(?:状态下|时)(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|带电(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|短接(?:引脚|端子|接线端子)?|关闭热保护(?:功能)?|执行 g-code(?:命令)?|执行命令)|(?:通过|使用)(?:设备)?(?:屏幕|面板)(?:上的)?菜单[ \t]*而非[ \t]*执行 g-code(?:命令)?|(?:do not|don't|never)[ \t]+(?:attempt to[ \t]+)?(?:disable thermal|bypass thermal)(?:[ \t]+protection)?)$/u;
+// Keep the clause and negation rules aligned with diagnosis.go.
+const stepScope = /(?:不要|切勿|请勿|无需|不必|不可)(?:再|去)?(?:避免|禁止|犹豫)|不得不|但|不过|然而|然后|随后|之后|检查后|操作后|接着|再|就|可以|允许|\b(?:(?:do not|don['’]t|never) (?:hesitate to|avoid|prohibit)|cannot avoid|but|however|then|next|may|can|go ahead)\b|(不要|切勿|请勿|禁止|不可|不得|避免|严禁|无需|不必|而非|而不是|\b(?:do not|don['’]t|never|avoid|must not|should not|need not|no need to|rather than|instead of)\b)/gu;
 
-function hasUnsafeStep(step: string): boolean {
+export function hasUnsafeStep(step: string): boolean {
   // Go's simple lowercase mapping maps dotted uppercase I to plain i.
-  return step.replaceAll("İ", "I").toLowerCase().split(/[，。；！？、,.;!?\r\n]/u).some((clause) =>
-    dangerousStepMarkers.some((marker) => clause.includes(marker)) && !stepProhibition.test(clause.trim()),
-  );
+  for (const clause of step.replaceAll("İ", "I").toLowerCase().split(/[，。；！？、,.;!?（）()：:\r\n]/u)) {
+    for (const marker of dangerousStepMarkers) {
+      for (let index = clause.indexOf(marker); index >= 0; index = clause.indexOf(marker, index + marker.length)) {
+        if ([...clause.slice(0, index).matchAll(stepScope)].at(-1)?.[1] === undefined) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function sanitizeSteps(steps: string[], fallback: string[] = []): string[] {
+  const safe = steps.filter((step) => !hasUnsafeStep(step));
+  return safe.length === 0 && steps.length > 0 ? fallback : safe;
 }
 
 interface RunOptions {
@@ -171,10 +181,6 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
       return handoff(options.request, "invalid_citation", startedAt, currentStats(output.usage), budget.toolCalls, null, toolSummaries);
     }
     const usage = currentStats(output.usage);
-    const unsafeSteps = [...output.steps, ...output.userSteps, ...output.professionalSteps].some(hasUnsafeStep);
-    if (unsafeSteps && !output.shouldEscalate) {
-      return handoff(options.request, "safety_risk", startedAt, usage, budget.toolCalls, null, toolSummaries);
-    }
     if (citations.length === 0 && !output.shouldEscalate) {
       return handoff(options.request, "no_evidence", startedAt, usage, budget.toolCalls, null, toolSummaries);
     }
@@ -186,9 +192,9 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
       diagnostic: {
         summary: output.summary,
         evidence: output.evidence,
-        steps: unsafeSteps ? safeHandoffSteps : output.steps,
-        userSteps: unsafeSteps ? safeHandoffUserSteps : output.userSteps,
-        professionalSteps: unsafeSteps ? [] : output.professionalSteps,
+        steps: sanitizeSteps(output.steps, safeHandoffSteps),
+        userSteps: sanitizeSteps(output.userSteps, safeHandoffUserSteps),
+        professionalSteps: sanitizeSteps(output.professionalSteps),
         risks: output.risks,
         uncertainty: output.uncertainty,
         missingInformation: output.missingInformation,

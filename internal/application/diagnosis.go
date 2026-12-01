@@ -313,6 +313,25 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		result.HandoffReason = "evidence_conflict"
 		assessment.Reason = "引用存在冲突，已停止自动结论并转人工。"
 	}
+	if !result.ShouldEscalate && !allowsClarificationWithoutCitation(capabilityResolution) {
+		reason, summary := s.reviewDiagnosticRequest(ctx, content, dev)
+		if reason != "" {
+			toolSummaries := result.ToolSummaries
+			result = diagnosis.Result{
+				Summary: summary, Steps: []string{"请保留设备当前安全状态，等待人工复核。"},
+				ShouldEscalate: true, HandoffReason: reason, ToolSummaries: toolSummaries,
+			}
+			agentResult.Route = "handoff"
+			assessment = assessEvidence(capabilityResolution, nil)
+			if evidencePolicy != nil {
+				assessment.RequiredCitationCount = evidencePolicy.RequiredCitationCount
+			}
+			if reason == "evidence_conflict" {
+				assessment.Status = "conflict"
+				assessment.Reason = summary
+			}
+		}
+	}
 	applyCapabilityMetadata(&result, capabilityResolution, assessment)
 	var draft *workorder.WorkOrder
 	if agentResult.Draft != nil && !result.ShouldEscalate {

@@ -210,6 +210,7 @@ check-go:
 	@test -z "$$($(GO_ENV) gofmt -l $$(find cmd internal -type f -name '*.go'))"
 	@$(GO_ENV) go vet $(GO_CHECK_PACKAGES)
 	@$(GO_ENV) go test $(GO_CHECK_PACKAGES)
+	@$(GO_ENV) go test scripts/load-exp3-corpus.go scripts/load-exp3-corpus_test.go
 	@$(GO_ENV) go mod verify
 
 check-go-race:
