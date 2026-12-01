@@ -139,11 +139,10 @@ func main() {
 			must(fmt.Errorf("sha256 mismatch for %s: got %s want %s", m.SourceID, gotSHA, m.ContentSHA256))
 		}
 
-		maxChars := 900
-		if m.SourceID == "prusa-buddy-error-codes" {
-			maxChars = 1500
+		chunks := splitMarkdown(string(body), 900)
+		if m.DocumentType == "fault_code" && m.FileMediaType == "text/yaml" {
+			chunks = splitFaultCodeYAML(string(body))
 		}
-		chunks := splitMarkdown(string(body), maxChars)
 		if len(chunks) == 0 {
 			must(fmt.Errorf("zero chunks extracted for %s", m.SourceID))
 		}
@@ -314,6 +313,25 @@ func splitMarkdown(text string, maxChars int) []docChunk {
 		if buf.Len() > 0 {
 			chunks = append(chunks, docChunk{Section: sec.Section, Content: buf.String()})
 		}
+	}
+	return chunks
+}
+
+var faultCodeEntry = regexp.MustCompile(`(?m)^  - code: "([^"]+)"`)
+
+// Keep each upstream YAML entry within the excerpt returned for its code.
+func splitFaultCodeYAML(body string) []docChunk {
+	entries := faultCodeEntry.FindAllStringSubmatchIndex(body, -1)
+	chunks := make([]docChunk, 0, len(entries)+1)
+	if len(entries) > 0 && entries[0][0] > 0 {
+		chunks = append(chunks, splitMarkdown(body[:entries[0][0]], 900)...)
+	}
+	for i, entry := range entries {
+		end := len(body)
+		if i+1 < len(entries) {
+			end = entries[i+1][0]
+		}
+		chunks = append(chunks, docChunk{Section: body[entry[2]:entry[3]], Content: strings.TrimRight(body[entry[0]:end], "\r\n \t")})
 	}
 	return chunks
 }

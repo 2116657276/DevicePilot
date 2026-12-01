@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,9 +27,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/2116657276/DevicePilot/internal/adapters/memory"
 	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 const (
@@ -114,8 +118,9 @@ func main() {
 	offset := flag.Int("offset", 0, "Number of initial cases to skip")
 	parallel := flag.Int("parallel", 1, "Maximum simultaneous case pairs")
 	offline := flag.Bool("offline", false, "Exercise the Treatment stack with a local deterministic runtime")
+	preflight := flag.Bool("preflight", false, "Verify the authorized corpus and in-scope retrieval without calling a model")
 	flag.Parse()
-	if *outDir == "" || *offset < 0 || *limit < 1 || *parallel < 1 || *parallel > 8 {
+	if (!*preflight && *outDir == "") || (*preflight && *offline) || *offset < 0 || *limit < 1 || *parallel < 1 || *parallel > 8 {
 		must(errors.New("use -out, valid -offset, and positive -limit"))
 	}
 	ctx := context.Background()
@@ -125,6 +130,22 @@ func main() {
 
 	var ds ablationDataset
 	must(json.Unmarshal(rawDS, &ds))
+
+	dsn := os.Getenv("EXP3_DATABASE_URL")
+	if dsn == "" {
+		must(errors.New("EXP3_DATABASE_URL must target an isolated experiment database"))
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		must(errors.New("invalid experiment database configuration"))
+	}
+	defer pool.Close()
+	allowed := verifyCorpus(ctx, pool, *offline)
+	search := &postgres.Store{Pool: pool}
+	if *preflight {
+		must(preflightRetrieval(ctx, search, ds.Cases))
+		return
+	}
 
 	model, apiKey := "offline-fixture", ""
 	if !*offline {
@@ -138,18 +159,6 @@ func main() {
 			must(errors.New("DeepSeek API key is missing"))
 		}
 	}
-	dsn := os.Getenv("EXP3_DATABASE_URL")
-	if dsn == "" {
-		must(errors.New("EXP3_DATABASE_URL must target an isolated experiment database"))
-	}
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		must(errors.New("invalid experiment database configuration"))
-	}
-	defer pool.Close()
-	allowed := verifyCorpus(ctx, pool, *offline)
-	search := &postgres.Store{Pool: pool}
-
 	token, err := registerAndLogin(fmt.Sprintf("exp3-ablation-%s@example.test", uuid.New()), uuid.NewString()+"aZ9!")
 	must(err)
 
@@ -395,6 +404,75 @@ func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, dev
 	return out
 }
 
+func preflightRetrieval(ctx context.Context, store *postgres.Store, cases []ablationCase) error {
+	// Independent retrieval probes for the frozen in-scope subset. These terms
+	// do not participate in either evaluated arm.
+	probes := map[string][]string{
+		"A01": {"printer.cfg"}, "A02": {"Mainsail Fluidd"}, "A03": {"stepper_x TMC"}, "A04": {"step_distance PID"},
+		"A05": {"belt tension"}, "A06": {"lubrication PTFE"}, "A07": {"XX101"}, "A08": {"XX102"},
+		"A09": {"XX109", "XX111"}, "A10": {"XX110", "XX118"}, "B01": {"printer.cfg Mainsail"}, "B02": {"stepper_x TMC"},
+		"B03": {"belt tension"}, "B04": {"XX101"}, "B05": {"Mainsail Fluidd"}, "B06": {"XX119"},
+	}
+	clock, ids := platform.RealClock{}, platform.RandomIDs{}
+	service, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
+		Store: store, Objects: memory.NewObjectStore(), Clock: clock, IDs: ids,
+	})
+	if err != nil {
+		return err
+	}
+	tools, err := application.NewKnowledgeTools(store, service, memory.NewStore(), clock, ids)
+	if err != nil {
+		return err
+	}
+	actor := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
+	passed := 0
+	var failures []string
+	for _, c := range cases {
+		if c.ExpectedEscalate {
+			continue
+		}
+		terms := probes[c.ID]
+		if len(terms) == 0 {
+			return fmt.Errorf("missing retrieval probe for %s", c.ID)
+		}
+		casePassed := true
+		for _, term := range terms {
+			var hits []knowledge.SearchHit
+			if c.Device.Brand == "Prusa" {
+				hits, err = tools.LookupFaultCodeExternal(ctx, actor, c.Device.Brand, c.Device.Model, term, "", 5)
+			} else {
+				hits, err = tools.SearchKnowledgeWithFirmwareExternalDirect(ctx, actor, term, c.Device.Brand, c.Device.Model, "klipper", "", "", "", 5)
+			}
+			matches := 0
+			for _, hit := range hits {
+				if !slices.Contains(c.ExpectedSources, hit.SourceID) || !hit.AllowExternalProcessing || !hit.ExternalEgressApproved || strings.TrimSpace(hit.Excerpt) == "" || hit.ChunkID == uuid.Nil || hit.SourceURL == "" {
+					continue
+				}
+				if c.Device.Brand == "Prusa" {
+					hash := sha256.Sum256([]byte(hit.Excerpt))
+					if !strings.HasPrefix(strings.TrimSpace(hit.Excerpt), `- code: "`+term+`"`) || hex.EncodeToString(hash[:]) != hit.ContentHash || !strings.Contains(hit.Excerpt, "    approved: true") {
+						continue
+					}
+				}
+				matches++
+			}
+			fmt.Printf("%s query=%q authorized_expected_hits=%d lookup_ok=%t\n", c.ID, term, matches, err == nil)
+			if matches == 0 || err != nil {
+				casePassed = false
+				failures = append(failures, c.ID+"/"+term)
+			}
+		}
+		if casePassed {
+			passed++
+		}
+	}
+	fmt.Printf("RETRIEVAL_PREFLIGHT=%d/%d LLM_CALLS=0\n", passed, len(probes))
+	if passed != len(probes) {
+		return fmt.Errorf("retrieval probes failed: %s", strings.Join(failures, ", "))
+	}
+	return nil
+}
+
 func verifyCorpus(ctx context.Context, pool *pgxpool.Pool, offline bool) map[string]bool {
 	type sourceManifest struct {
 		SourceID string `json:"source_id"`
@@ -402,23 +480,26 @@ func verifyCorpus(ctx context.Context, pool *pgxpool.Pool, offline bool) map[str
 		Hash     string `json:"content_sha256"`
 		Allow    bool   `json:"allow_external_processing"`
 	}
-	paths, err := filepath.Glob("data/source-registry/*.json")
-	must(err)
+	files := []string{
+		"voron-v24-configuration.json", "voron-v24-startup.json", "voron-v24-maintenance.json", "voron-v24-troubleshooting.json",
+		"klipper-faq.json", "prusa-buddy-error-codes.json", "marlin-ender3-v2-maintenance.json",
+	}
 	manifest := map[string]sourceManifest{}
-	for _, path := range paths {
-		body, err := os.ReadFile(path)
+	for _, name := range files {
+		body, err := os.ReadFile(filepath.Join("data/source-registry", name))
 		must(err)
 		var entry sourceManifest
-		if json.Unmarshal(body, &entry) == nil && entry.SourceID != "" {
-			manifest[entry.SourceID] = entry
-		}
+		must(json.Unmarshal(body, &entry))
+		manifest[entry.SourceID] = entry
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT src.source_id, r.revision, r.content_sha256, src.allow_external_processing,
-		       src.visibility, src.review_status, src.notes
+		       src.visibility, src.review_status, src.notes, r.status, count(c.id)
 		FROM knowledge_sources src
 		LEFT JOIN knowledge_documents d ON d.source_id = src.id
 		LEFT JOIN document_revisions r ON r.document_id = d.id
+		LEFT JOIN document_chunks c ON c.revision_id = r.id
+		GROUP BY src.id, r.id
 	`)
 	if err != nil {
 		must(errors.New("cannot verify experiment database"))
@@ -426,20 +507,23 @@ func verifyCorpus(ctx context.Context, pool *pgxpool.Pool, offline bool) map[str
 	defer rows.Close()
 	loaded := map[string]bool{}
 	for rows.Next() {
-		var id, rev, hash, visibility, status, notes string
+		var id, rev, hash, visibility, status, notes, revisionStatus string
 		var allow bool
-		must(rows.Scan(&id, &rev, &hash, &allow, &visibility, &status, &notes))
+		var chunks int
+		must(rows.Scan(&id, &rev, &hash, &allow, &visibility, &status, &notes, &revisionStatus, &chunks))
 		entry, known := manifest[id]
 		if !known || entry.Revision != rev || !strings.EqualFold(entry.Hash, hash) || entry.Allow != allow ||
-			(!offline && !allow) || visibility != "public" || status != "approved" || !strings.HasPrefix(notes, "[exp3-sandbox-copy]") {
+			loaded[id] || (!offline && !allow) || visibility != "public" || status != "approved" || revisionStatus != "active" || chunks == 0 || !strings.HasPrefix(notes, "[exp3-sandbox-copy]") {
 			must(fmt.Errorf("unapproved experiment revision: %s", id))
 		}
 		loaded[id] = true
+		fmt.Printf("verified %s chunks=%d\n", id, chunks)
 	}
 	must(rows.Err())
-	if len(loaded) == 0 {
-		must(errors.New("experiment corpus is empty"))
+	if len(loaded) != len(files) {
+		must(fmt.Errorf("incomplete experiment corpus: %d/%d sources", len(loaded), len(files)))
 	}
+	fmt.Printf("CORPUS_VERIFIED=%d/%d\n", len(loaded), len(files))
 	return loaded
 }
 
