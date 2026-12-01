@@ -904,27 +904,33 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		rankedParts = append(rankedParts, "SELECT chunk_id, 1.0 / (60 + rank) AS score FROM keyword_ranked")
 	}
 	if hasVector {
-		vectorCandidateLimit := candidateLimit * 2
-		if vectorCandidateLimit < 40 {
-			vectorCandidateLimit = 40
-		}
-		if vectorCandidateLimit > 64 {
-			vectorCandidateLimit = 64
-		}
-		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS (
-			SELECT e.chunk_id, e.embedding <=> $%d AS dist, e.model, e.model_version
+		const vectorCandidateLimit = 40
+		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS MATERIALIZED (
+			SELECT e.chunk_id, e.embedding <=> $%d AS dist
 			FROM document_embeddings e
-			WHERE e.is_active
+			WHERE e.is_active AND e.model = $%d AND e.model_version = $%d
+			  AND CASE WHEN e.chunk_id IN (SELECT chunk_id FROM filtered) THEN true ELSE false END
 			ORDER BY e.embedding <=> $%d
 			LIMIT %d
-		)`, vectorPlaceholder, vectorPlaceholder, vectorCandidateLimit))
-		ctes = append(ctes, fmt.Sprintf(`vector_dedup AS (
+		)`, vectorPlaceholder, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, vectorPlaceholder, vectorCandidateLimit))
+		// Keeping the membership check inside the index scan lets iterative
+		// HNSW continue past ineligible nearest neighbors before LIMIT applies.
+		// Exact search is only needed if the bounded scan cannot fill the final
+		// result window. It never examines embeddings outside the scoped set.
+		ctes = append(ctes, fmt.Sprintf(`vector_indexed AS MATERIALIZED (
 			SELECT f.chunk_id, f.chunk_index, MIN(vc.dist) AS dist
-			FROM vector_candidates vc
-			JOIN filtered f ON f.chunk_id = vc.chunk_id
-			WHERE vc.model = $%d AND vc.model_version = $%d
+			FROM vector_candidates vc JOIN filtered f USING (chunk_id)
 			GROUP BY f.chunk_id, f.chunk_index
-		)`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder))
+		), vector_dedup AS (
+			SELECT chunk_id, chunk_index, dist
+			FROM vector_indexed WHERE (SELECT count(*) FROM vector_indexed) >= %d
+			UNION ALL
+			SELECT f.chunk_id, f.chunk_index, MIN(e.embedding <=> $%d) AS dist
+			FROM filtered f JOIN document_embeddings e USING (chunk_id)
+			WHERE (SELECT count(*) FROM vector_indexed) < %d
+			  AND e.is_active AND e.model = $%d AND e.model_version = $%d
+			GROUP BY f.chunk_id, f.chunk_index
+		)`, limit, vectorPlaceholder, limit, embeddingModelPlaceholder, embeddingModelVersionPlaceholder))
 		ctes = append(ctes, `vector_ranked AS (
 			SELECT chunk_id,
 			       row_number() OVER (ORDER BY dist, chunk_index, chunk_id) AS rank
