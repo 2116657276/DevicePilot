@@ -179,3 +179,14 @@ func testCapabilityManifest() capability.Manifest {
 		},
 	}
 }
+
+func BenchmarkCompactIdentity(b *testing.B) {
+	for _, value := range []string{" Voron V2.4 ", "Ender-3_S1"} {
+		b.Run(value, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				compactIdentity(value)
+			}
+		})
+	}
+}

@@ -145,10 +145,10 @@ func sameIdentity(left, right string) bool {
 	return compactIdentity(left) == compactIdentity(right)
 }
 
+var identityReplacer = strings.NewReplacer(" ", "", "-", "", "_", "", ".", "")
+
 func compactIdentity(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	value = strings.NewReplacer(" ", "", "-", "", "_", "", ".", "").Replace(value)
-	return value
+	return identityReplacer.Replace(strings.ToLower(strings.TrimSpace(value)))
 }
 
 func modelMatchesScope(scope capability.Scope, model string) bool {
