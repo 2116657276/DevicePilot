@@ -55,20 +55,20 @@ const (
 )
 
 type killTrial struct {
-	Index           int    `json:"index"`
-	Kind            string `json:"kind"`
-	EntityID        string `json:"entityId"`
-	JobID           int64  `json:"jobId"`
-	FinalStatus     string `json:"finalStatus"`
-	FinalJobState   string `json:"finalJobState"`
-	Attempts        int    `json:"attempts"`
-	RecoveryMs      int64  `json:"recoveryMs"`
-	RecordCount     int    `json:"recordCount"`
-	ChunkCount      int    `json:"chunkCount,omitempty"`
-	EmbeddingCount  int    `json:"embeddingCount,omitempty"`
-	ZeroDuplicates  bool   `json:"zeroDuplicates"`
-	Passed          bool   `json:"passed"`
-	Error           string `json:"error,omitempty"`
+	Index          int    `json:"index"`
+	Kind           string `json:"kind"`
+	EntityID       string `json:"entityId"`
+	JobID          int64  `json:"jobId"`
+	FinalStatus    string `json:"finalStatus"`
+	FinalJobState  string `json:"finalJobState"`
+	Attempts       int    `json:"attempts"`
+	RecoveryMs     int64  `json:"recoveryMs"`
+	RecordCount    int    `json:"recordCount"`
+	ChunkCount     int    `json:"chunkCount,omitempty"`
+	EmbeddingCount int    `json:"embeddingCount,omitempty"`
+	ZeroDuplicates bool   `json:"zeroDuplicates"`
+	Passed         bool   `json:"passed"`
+	Error          string `json:"error,omitempty"`
 }
 
 type latencySummary struct {
@@ -97,30 +97,30 @@ type dbFailRollbackResult struct {
 }
 
 type reconcileResult struct {
-	PlantedOrphans       int            `json:"plantedOrphans"`
-	DryRunOrphanCount    int            `json:"dryRunOrphanCount"`
-	DryRunDeletedCount   int            `json:"dryRunDeletedCount"`
-	ApplyDeletedCount    int            `json:"applyDeletedCount"`
-	PlantedOrphansGone   int            `json:"plantedOrphansGone"`
-	LegitObjectsChecked  int            `json:"legitObjectsChecked"`
-	LegitObjectsIntact   int            `json:"legitObjectsIntact"`
-	DryRunRaw            map[string]any `json:"dryRunRaw"`
-	ApplyRaw             map[string]any `json:"applyRaw"`
-	Passed               bool           `json:"passed"`
+	PlantedOrphans      int            `json:"plantedOrphans"`
+	DryRunOrphanCount   int            `json:"dryRunOrphanCount"`
+	DryRunDeletedCount  int            `json:"dryRunDeletedCount"`
+	ApplyDeletedCount   int            `json:"applyDeletedCount"`
+	PlantedOrphansGone  int            `json:"plantedOrphansGone"`
+	LegitObjectsChecked int            `json:"legitObjectsChecked"`
+	LegitObjectsIntact  int            `json:"legitObjectsIntact"`
+	DryRunRaw           map[string]any `json:"dryRunRaw"`
+	ApplyRaw            map[string]any `json:"applyRaw"`
+	Passed              bool           `json:"passed"`
 }
 
 type idempotencyStormResult struct {
-	Concurrency         int            `json:"concurrency"`
-	IdempotencyKey      string         `json:"idempotencyKey"`
-	StatusCodeCounts    map[int]int    `json:"statusCodeCounts"`
-	False409Count       int            `json:"false409Count"`
-	UniqueAttachmentIDs int            `json:"uniqueAttachmentIds"`
-	AttachmentID        string         `json:"attachmentId"`
-	DBAttachmentRows    int            `json:"dbAttachmentRows"`
-	RiverJobRows        int            `json:"riverJobRows"`
-	FinalStatus         string         `json:"finalStatus"`
-	MinIODeltaObjects   int            `json:"minioDeltaObjects"`
-	Passed              bool           `json:"passed"`
+	Concurrency         int         `json:"concurrency"`
+	IdempotencyKey      string      `json:"idempotencyKey"`
+	StatusCodeCounts    map[int]int `json:"statusCodeCounts"`
+	False409Count       int         `json:"false409Count"`
+	UniqueAttachmentIDs int         `json:"uniqueAttachmentIds"`
+	AttachmentID        string      `json:"attachmentId"`
+	DBAttachmentRows    int         `json:"dbAttachmentRows"`
+	RiverJobRows        int         `json:"riverJobRows"`
+	FinalStatus         string      `json:"finalStatus"`
+	MinIODeltaObjects   int         `json:"minioDeltaObjects"`
+	Passed              bool        `json:"passed"`
 }
 
 type chaosReport struct {
@@ -140,11 +140,11 @@ type chaosReport struct {
 }
 
 type mockParserServer struct {
-	secret     string
-	mu         sync.Mutex
-	attempts   map[string]int
-	enteredCh  chan string
-	server     *http.Server
+	secret    string
+	mu        sync.Mutex
+	attempts  map[string]int
+	enteredCh chan string
+	server    *http.Server
 }
 
 func startMockParser(secret string) (*mockParserServer, error) {
@@ -419,14 +419,14 @@ func main() {
 
 	allLatencies := append(append([]int64(nil), attLatencies...), ksLatencies...)
 	report.Scenario2ASummary = map[string]any{
-		"totalTrials":      sigkillCountEach * 2,
-		"totalPassed":      attPassed + ksPassed,
-		"attachmentPassed": attPassed,
-		"knowledgePassed":  ksPassed,
+		"totalTrials":       sigkillCountEach * 2,
+		"totalPassed":       attPassed + ksPassed,
+		"attachmentPassed":  attPassed,
+		"knowledgePassed":   ksPassed,
 		"attachmentLatency": summarizeLatencies(attLatencies),
 		"knowledgeLatency":  summarizeLatencies(ksLatencies),
 		"combinedLatency":   summarizeLatencies(allLatencies),
-		"passed":           attPassed == sigkillCountEach && ksPassed == sigkillCountEach,
+		"passed":            attPassed == sigkillCountEach && ksPassed == sigkillCountEach,
 	}
 
 	// =========================================================================
