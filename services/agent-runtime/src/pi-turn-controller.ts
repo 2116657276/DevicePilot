@@ -19,7 +19,7 @@ const FINAL_SYNTHESIS_PROMPT = [
 export function shouldStartFinalSynthesis(budget: RunBudget): boolean {
   return budget.toolTurns >= MAX_TOOL_TURNS
     || budget.toolCalls >= MAX_REAL_MCP_CALLS
-    || (budget.canStartFinalSynthesis() && budget.toolRequestTimeoutMs() < 1);
+    || (budget.modelRequestTimeoutMs() > 0 && budget.toolRequestTimeoutMs() < 1);
 }
 
 type PiAgent = AgentSession["agent"];
@@ -179,6 +179,7 @@ export class PiTurnController {
       if (this.#toolPhaseTimedOut && this.#finalWindowLatched) await this.finalSynthesis();
       return;
     }
+    if (this.#budget.toolRequestTimeoutMs() < 1) this.#latchFinalWindowOrTimeout();
     await this.finalSynthesis();
   }
 

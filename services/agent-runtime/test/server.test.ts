@@ -272,7 +272,7 @@ describe("runtime HTTP boundary", () => {
 
   it("preserves live runtime statistics when the HTTP hard deadline wins", async () => {
     const dependency = dependencies();
-    dependency.config.runTimeoutMs = 8_000;
+    dependency.config.runTimeoutMs = 15_000;
     let started!: () => void;
     const running = new Promise<void>((resolve) => { started = resolve; });
     dependency.modelFactory = async () => ({

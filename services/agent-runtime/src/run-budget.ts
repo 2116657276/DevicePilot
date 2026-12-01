@@ -2,7 +2,7 @@ export const MAX_RUN_BUDGET_MS = 30_000;
 export const MAX_REAL_MCP_CALLS = 8;
 export const MAX_TOOL_TURNS = 8;
 export const MAX_OBSERVATION_CHARACTERS = 12_000;
-export const FINAL_SYNTHESIS_RESERVE_MS = 7_000;
+export const FINAL_SYNTHESIS_RESERVE_MS = 11_000;
 export const CLEANUP_GRACE_MS = 250;
 
 type Clock = () => number;

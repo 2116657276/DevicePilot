@@ -40,10 +40,40 @@ const SYSTEM_PROMPT = [
   "每个 assistant turn 最多请求一个知识工具；如果收到 tool_call_deferred，必须等待下一轮再决定是否仍需调用。",
   "上游官方技术文档为英文，调用 search_knowledge 或 lookup_fault_code 时必须使用简短英文技术关键词（1–3 个词，如 printer.cfg、Mainsail、stepper_x、belt tension、XX101），避免传入长中文句子。",
   "steps 与 userSteps 至少各包含 1 条非空建议；handoffReason 只能为 null 或简短英文原因码（如 no_evidence、evidence_conflict、safety_risk，不超过 64 字符）。",
-  "search_knowledge 返回 empty_result 后，可用不同的更精简英文关键词重试一次；仍无足够证据时返回 no_evidence handoff。其他工具返回空结果时，不要重复相同调用。",
+  "search_knowledge 或 lookup_fault_code 返回足以回答核心问题的权威摘录后，立即以现有证据输出最终 JSON，不要为次要背景反复调用 get_document_section。若问题要求多个故障码，先核对各自证据。",
+  "仅在证据不足时，search_knowledge 返回 empty_result 后可用更精简的英文关键词重试一次；仍无足够证据时返回 no_evidence handoff。其他工具返回空结果时，不要重复相同调用。",
 ].join("\n");
 
 const EVIDENCE_TOOLS = new Set(["lookup_fault_code", "search_knowledge", "get_document_section", "search_approved_cases"]);
+
+interface EvidenceProgress {
+  collectedCitations: number;
+  emptyEvidenceCalls: number;
+  emptySearchCalls: number;
+}
+
+export function trackToolEvidence(
+  progress: EvidenceProgress, toolName: string, citationCount: number, cacheHit: boolean,
+): "continue" | "synthesize" | "no_evidence" {
+  progress.collectedCitations += citationCount;
+  if (citationCount > 0 || !EVIDENCE_TOOLS.has(toolName)) return "continue";
+
+  const emptySearch = toolName === "search_knowledge";
+  if (!cacheHit) {
+    progress.emptyEvidenceCalls += 1;
+    if (emptySearch) progress.emptySearchCalls += 1;
+  }
+  const reachedEmptyLimit = progress.emptySearchCalls >= 2 || progress.emptyEvidenceCalls >= 3;
+  if (progress.collectedCitations > 0) return emptySearch || reachedEmptyLimit ? "synthesize" : "continue";
+  return !cacheHit && reachedEmptyLimit ? "no_evidence" : "continue";
+}
+
+interface ToolRunState extends EvidenceProgress {
+  cachedToolCalls: number;
+  terminalReason: string;
+  synthesize: boolean;
+}
+
 
 /**
  * A run-local cache coalesces identical successful read calls without sharing
@@ -92,7 +122,9 @@ export class PiDiagnosticRuntime implements ModelRuntime {
     let modelRuntime: PiSdkModelRuntime | undefined;
     let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
     let turnController: PiTurnController | undefined;
-    const runState = { emptyEvidenceCalls: 0, emptySearchCalls: 0, cachedToolCalls: 0, terminalReason: "" };
+    const runState: ToolRunState = {
+      collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0, cachedToolCalls: 0, terminalReason: "", synthesize: false,
+    };
     try {
       await readyKnowledgeMcp(this.#mcp, context.budget, context.signal);
       const toolCache = new RunScopedMcpCallCache();
@@ -134,7 +166,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
       const created = await createAgentSession({
         modelRuntime: activeModelRuntime,
         model,
-        thinkingLevel: "low",
+        thinkingLevel: "off",
         noTools: "all",
         tools: tools.map((tool) => tool.name),
         customTools: tools,
@@ -158,7 +190,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
         try {
           await turnController.run(this.#prompt(context), () => {
             if (runState.terminalReason) throw new ControlledHandoffError(runState.terminalReason);
-            return shouldStartFinalSynthesis(context.budget);
+            return runState.synthesize || shouldStartFinalSynthesis(context.budget);
           });
         } catch (error) {
           if (runState.terminalReason) throw new ControlledHandoffError(runState.terminalReason);
@@ -198,7 +230,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
 
   #createTools(
     context: ModelRunContext,
-    runState: { emptyEvidenceCalls: number; emptySearchCalls: number; cachedToolCalls: number; terminalReason: string },
+    runState: ToolRunState,
     toolCache: RunScopedMcpCallCache,
   ): ToolDefinition[] {
     return this.#mcp.tools.map((definition) => ({
@@ -244,17 +276,14 @@ export class PiDiagnosticRuntime implements ModelRuntime {
           const serialized = JSON.stringify(compacted);
           if (!context.budget.recordObservation(serialized.length)) throw new Error("total observation budget exceeded");
           const citations = extractEvidence(compacted);
-          const emptyEvidence = EVIDENCE_TOOLS.has(definition.name) && citations.length === 0;
           if (cacheHit) runState.cachedToolCalls += 1;
-          else if (emptyEvidence) {
-            runState.emptyEvidenceCalls += 1;
-            if (definition.name === "search_knowledge") runState.emptySearchCalls += 1;
-          }
-          const terminate = !cacheHit && (runState.emptySearchCalls >= 2 || runState.emptyEvidenceCalls >= 3);
+          const next = trackToolEvidence(runState, definition.name, citations.length, cacheHit);
+          const terminate = next === "no_evidence";
           if (terminate) {
             runState.terminalReason = "no_evidence";
             extensionContext.abort();
           }
+          if (next === "synthesize") runState.synthesize = true;
           context.recordEvidence(citations);
           if (!cacheHit) {
             context.recordToolSummary({

@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { FINAL_SYNTHESIS_RESERVE_MS, RunBudget } from "../src/run-budget.js";
 
 describe("RunBudget", () => {
-  it("reserves seven seconds for final synthesis from one shared deadline", () => {
+  it("reserves eleven seconds for final synthesis from one shared deadline", () => {
     let now = 1_000;
     const budget = new RunBudget(30_000, () => now);
 
     expect(budget.remainingMs()).toBe(30_000);
-    expect(budget.toolRequestTimeoutMs()).toBe(23_000);
+    expect(budget.toolRequestTimeoutMs()).toBe(19_000);
     expect(budget.canStartFinalSynthesis()).toBe(true);
 
-    now += 23_000;
+    now += 19_000;
     expect(budget.remainingMs()).toBe(FINAL_SYNTHESIS_RESERVE_MS);
     expect(budget.toolRequestTimeoutMs()).toBe(0);
     expect(budget.canStartFinalSynthesis()).toBe(true);

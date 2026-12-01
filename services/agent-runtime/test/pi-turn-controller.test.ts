@@ -67,7 +67,7 @@ describe("PiTurnController", () => {
 
     now = 0;
     const finalWindowBudget = new RunBudget(30_000, () => now);
-    now = 23_000;
+    now = 19_000;
     expect(shouldStartFinalSynthesis(finalWindowBudget)).toBe(true);
 
     now = 0;
@@ -75,7 +75,10 @@ describe("PiTurnController", () => {
     expect(shouldStartFinalSynthesis(continueBudget)).toBe(false);
   });
 
-  it("switches to tool-free synthesis when the run reaches the actual seven-second reserve", async () => {
+  it.each([
+    { elapsedMs: 2_000, converge: true, reason: "evidence has converged" },
+    { elapsedMs: 19_005, converge: false, reason: "the tool turn crosses into the eleven-second reserve" },
+  ])("switches to tool-free synthesis when $reason", async ({ elapsedMs, converge }) => {
     let now = 0;
     const toolDraft = {
       ...assistantMessage,
@@ -91,7 +94,7 @@ describe("PiTurnController", () => {
         promptCount += 1;
         if (promptCount === 1) {
           messages.push(toolDraft);
-          now = 23_000;
+          now = elapsedMs;
           return;
         }
         messages.push(finalMessage);
@@ -101,7 +104,7 @@ describe("PiTurnController", () => {
     const controller = new PiTurnController({ session: drivenSession, budget });
     controller.install();
 
-    await controller.run("diagnose", () => shouldStartFinalSynthesis(budget));
+    await controller.run("diagnose", () => converge || shouldStartFinalSynthesis(budget));
 
     expect(continueTurn).not.toHaveBeenCalled();
     expect(activeToolSets).toEqual([[]]);
@@ -295,7 +298,7 @@ describe("PiTurnController", () => {
   it("fails closed before final synthesis when the reserved time is unavailable", async () => {
     let now = 0;
     const { session, continueTurn, activeToolSets } = fakeSession();
-    const controller = new PiTurnController({ session, budget: new RunBudget(7_000, () => now) });
+    const controller = new PiTurnController({ session, budget: new RunBudget(11_000, () => now) });
     controller.install();
     now = 1;
 
@@ -315,11 +318,11 @@ describe("PiTurnController", () => {
     now = 11_000;
     session.agent.streamFunction({} as never, { systemPrompt: "", messages: [], tools: [] });
 
-    expect(originalStream.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 19_000, maxRetries: 0, maxRetryDelayMs: 0 }));
-    expect(originalStream.mock.calls[1]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 12_000, maxRetries: 0, maxRetryDelayMs: 0 }));
+    expect(originalStream.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 15_000, maxRetries: 0, maxRetryDelayMs: 0 }));
+    expect(originalStream.mock.calls[1]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 8_000, maxRetries: 0, maxRetryDelayMs: 0 }));
   });
 
-  it("gives a tool provider only the one second left before an eight-second final reserve and propagates phase abort", () => {
+  it("gives a tool provider only the one second left before an eleven-second final reserve and propagates phase abort", () => {
     let now = 0;
     const phaseAbort = new AbortController();
     const phaseTimeouts: number[] = [];
@@ -333,7 +336,7 @@ describe("PiTurnController", () => {
       },
     });
     controller.install();
-    now = 22_000;
+    now = 18_000;
 
     session.agent.streamFunction({} as never, { systemPrompt: "", messages: [], tools: [] }, {});
     phaseAbort.abort();
@@ -346,7 +349,7 @@ describe("PiTurnController", () => {
   it("does not call the provider when less than the final reserve remains in tool phase", async () => {
     let now = 0;
     const { session, originalStream } = fakeSession();
-    const controller = new PiTurnController({ session, budget: new RunBudget(7_000, () => now) });
+    const controller = new PiTurnController({ session, budget: new RunBudget(11_000, () => now) });
     controller.install();
     now = 1;
 
@@ -362,7 +365,7 @@ describe("PiTurnController", () => {
       now = 1_001;
       session.agent.streamFunction({ id: "deepseek-chat", api: "openai-completions", provider: "deepseek" } as never, { messages: [] }, {});
     });
-    const controller = new PiTurnController({ session, budget: new RunBudget(8_000, () => now) });
+    const controller = new PiTurnController({ session, budget: new RunBudget(12_000, () => now) });
     controller.install();
 
     await expect(controller.prompt("diagnose")).rejects.toEqual(new ControlledHandoffError("runtime_timeout"));
@@ -383,7 +386,7 @@ describe("PiTurnController", () => {
         promptCount += 1;
         session.agent.streamFunction({ id: "deepseek-chat", api: "openai-completions", provider: "deepseek" } as never, { messages: [] }, {});
         if (promptCount === 1) {
-          now = 23_005;
+          now = 19_005;
           phaseControllers[0]?.abort();
           messages.push(timedOut);
           return;
@@ -401,14 +404,14 @@ describe("PiTurnController", () => {
       },
     });
     controller.install();
-    now = 22_000;
+    now = 18_000;
 
     await controller.run("diagnose", () => false);
 
     expect(drivenSession.prompt).toHaveBeenCalledTimes(2);
     expect(activeToolSets).toEqual([[]]);
     expect(originalStream).toHaveBeenCalledTimes(2);
-    expect(originalStream.mock.calls[1]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 6_995 }));
+    expect(originalStream.mock.calls[1]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 10_995 }));
     expect(messages.at(-1)).toBe(final);
   });
 
@@ -437,7 +440,7 @@ describe("PiTurnController", () => {
       },
     });
     controller.install();
-    now = 23_000;
+    now = 19_000;
 
     await expect(controller.finalSynthesis()).rejects.toEqual(new ControlledHandoffError("runtime_timeout"));
   });
@@ -459,7 +462,7 @@ describe("PiTurnController", () => {
           messages.push(draft);
           return;
         }
-        now = 23_001;
+        now = 19_001;
         phaseControllers[0]?.abort();
         messages.push(final);
       }),
@@ -474,7 +477,7 @@ describe("PiTurnController", () => {
       },
     });
     controller.install();
-    now = 22_000;
+    now = 18_000;
 
     await controller.run("diagnose", () => false);
 
@@ -492,11 +495,11 @@ describe("PiTurnController", () => {
     });
     const controller = new PiTurnController({ session, budget: new RunBudget(30_000, () => now) });
     controller.install();
-    now = 23_000;
+    now = 19_000;
 
     await controller.finalSynthesis();
 
-    expect(originalStream.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 7_000, maxRetries: 0 }));
+    expect(originalStream.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ timeoutMs: 11_000, maxRetries: 0 }));
   });
 
   it("continues investigative turns after citations until the model emits a text draft", async () => {

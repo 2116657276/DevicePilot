@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime } from "../src/contracts.js";
 import { runSingleAgent } from "../src/agents/diagnostic.js";
-import { RunScopedMcpCallCache, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus } from "../src/model-runtime.js";
+import { RunScopedMcpCallCache, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus, trackToolEvidence } from "../src/model-runtime.js";
 import { McpCallError } from "../src/mcp-client.js";
-import { RunBudget } from "../src/run-budget.js";
+import { FINAL_SYNTHESIS_RESERVE_MS, RunBudget } from "../src/run-budget.js";
 
 const request: AgentRequestV2 = {
   schemaVersion: "agent.request.v2",
@@ -37,6 +37,29 @@ const citation: CitationEvidence = {
 };
 
 describe("single diagnostic runtime", () => {
+  it("retains collected evidence and switches to synthesis after a supplemental search misses", () => {
+    const progress = { collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0 };
+
+    expect(trackToolEvidence(progress, "search_knowledge", 3, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "get_document_section", 2, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("synthesize");
+    expect(progress.collectedCitations).toBe(5);
+  });
+
+  it("hands off only after distinct empty evidence calls cross their threshold", () => {
+    const progress = { collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0 };
+
+    expect(trackToolEvidence(progress, "get_device_context", 0, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, true)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("no_evidence");
+
+    const otherProgress = { collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0 };
+    expect(trackToolEvidence(otherProgress, "lookup_fault_code", 0, false)).toBe("continue");
+    expect(trackToolEvidence(otherProgress, "search_approved_cases", 0, false)).toBe("continue");
+    expect(trackToolEvidence(otherProgress, "get_document_section", 0, false)).toBe("no_evidence");
+  });
+
   it("classifies a bounded MCP request timeout as a timeout observation", () => {
     expect(classifyToolFailure(new McpCallError("mcp_timeout"), false)).toEqual({
       status: "timeout",
@@ -131,7 +154,7 @@ describe("single diagnostic runtime", () => {
         };
       }),
     };
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000 });
     expect(result.diagnostic.citations).toEqual([
       expect.objectContaining({ revisionId: citation.revisionId, sourceUrl: citation.sourceUrl }),
     ]);
@@ -173,7 +196,7 @@ describe("single diagnostic runtime", () => {
       },
     };
 
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000 });
 
     expect(result.usage).toEqual(expect.objectContaining({ toolCalls: 0, toolTurns: 1, cachedToolCalls: 1 }));
   });
@@ -219,7 +242,7 @@ describe("single diagnostic runtime", () => {
       context.recordRuntimeStats({ modelCalls: 2, toolTurns: 1, cachedToolCalls: 0, deferredToolCalls: 7, inputTokens: 12, outputTokens: 4 });
       throw new ControlledHandoffError("no_evidence");
     } };
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000 });
     expect(result.route).toBe("handoff");
     expect(result.diagnostic.handoffReason).toBe("no_evidence");
     expect(result.usage).toEqual(expect.objectContaining({
@@ -234,7 +257,7 @@ describe("single diagnostic runtime", () => {
     const controller = new AbortController();
     controller.abort();
 
-    const result = await runSingleAgent({ request, model: { run }, timeoutMs: 10_000, signal: controller.signal });
+    const result = await runSingleAgent({ request, model: { run }, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000, signal: controller.signal });
 
     expect(run).not.toHaveBeenCalled();
     expect(result.diagnostic.handoffReason).toBe("runtime_timeout");
@@ -249,7 +272,7 @@ describe("single diagnostic runtime", () => {
 
     await expect(readyKnowledgeMcp(mcp, budget, new AbortController().signal))
       .rejects.toEqual(new ControlledHandoffError("mcp_timeout"));
-    expect(mcp.ready).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 18_000 }));
+    expect(mcp.ready).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 25_000 - FINAL_SYNTHESIS_RESERVE_MS }));
   });
 
   it("classifies request abort during an MCP execution as runtime timeout while preserving stats", async () => {
@@ -262,7 +285,7 @@ describe("single diagnostic runtime", () => {
       throw new ControlledHandoffError("mcp_timeout");
     } };
 
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000, signal: controller.signal });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000, signal: controller.signal });
 
     expect(result.diagnostic.handoffReason).toBe("runtime_timeout");
     expect(result.usage).toEqual(expect.objectContaining({ toolCalls: 1, modelCalls: 1, cancellationReason: "runtime_timeout" }));
@@ -276,7 +299,7 @@ describe("single diagnostic runtime", () => {
       throw new ControlledHandoffError("mcp_timeout");
     } };
 
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000 });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000 });
 
     expect(result.diagnostic.handoffReason).toBe("mcp_timeout");
     expect(result.usage).toEqual(expect.objectContaining({
@@ -292,7 +315,7 @@ describe("single diagnostic runtime", () => {
       throw new ControlledHandoffError("no_evidence");
     } };
 
-    const result = await runSingleAgent({ request, model, timeoutMs: 10_000, signal: controller.signal });
+    const result = await runSingleAgent({ request, model, timeoutMs: FINAL_SYNTHESIS_RESERVE_MS + 3_000, signal: controller.signal });
 
     expect(result.diagnostic.handoffReason).toBe("runtime_timeout");
     expect(result.usage.cancellationReason).toBe("runtime_timeout");
