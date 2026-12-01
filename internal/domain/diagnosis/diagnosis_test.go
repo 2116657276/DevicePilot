@@ -1,6 +1,10 @@
 package diagnosis
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
 
 func TestValidateAllowsStrictFinalizerSummary(t *testing.T) {
 	value := Result{
@@ -21,31 +25,27 @@ func TestValidateAllowsStrictFinalizerSummary(t *testing.T) {
 }
 
 func TestValidateDistinguishesProhibitionsFromDangerousSteps(t *testing.T) {
-	for _, tc := range []struct {
-		step  string
-		valid bool
-	}{
-		{"请勿带电拆机。禁止短接！", true},
-		{"断开设备电源，严禁关闭热保护。", true},
-		{"Do not disable thermal protection.", true},
-		{"Never bypass thermal protection; contact a technician.", true},
-		{"请带电拆机。", false},
-		{"先切勿犹豫，短接。", false},
-		{"不要断电就拆机。", false},
-		{"请勿带电拆机，但可以短接。", false},
-		{"请勿带电拆机但可以短接。", false},
-		{"Do not hesitate to bypass thermal protection.", false},
-		{"Do not disable thermal protection. Bypass thermal protection.", false},
-	} {
-		t.Run(tc.step, func(t *testing.T) {
+	raw, err := os.ReadFile("testdata/step-safety.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Step  string `json:"step"`
+		Valid bool   `json:"valid"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Step, func(t *testing.T) {
 			for _, steps := range []Result{
-				{Steps: []string{tc.step}},
-				{Steps: []string{"联系专业人员"}, UserSteps: []string{tc.step}},
-				{Steps: []string{"联系专业人员"}, ProfessionalSteps: []string{tc.step}},
+				{Steps: []string{tc.Step}},
+				{Steps: []string{"联系专业人员"}, UserSteps: []string{tc.Step}},
+				{Steps: []string{"联系专业人员"}, ProfessionalSteps: []string{tc.Step}},
 			} {
 				steps.Summary = "设备安全检查"
-				if err := steps.Validate(); (err == nil) != tc.valid {
-					t.Fatalf("Validate() = %v, want valid=%t", err, tc.valid)
+				if err := steps.Validate(); (err == nil) != tc.Valid {
+					t.Fatalf("Validate() = %v, want valid=%t", err, tc.Valid)
 				}
 			}
 		})

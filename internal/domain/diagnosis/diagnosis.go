@@ -149,11 +149,8 @@ func (r Result) Validate() error {
 		}
 	}
 	for _, value := range append(append([]string{}, r.Steps...), append(r.UserSteps, r.ProfessionalSteps...)...) {
-		unprotected := unprotectedStepClauses(strings.ToLower(value))
-		for _, marker := range []string{"带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"} {
-			if strings.Contains(unprotected, marker) {
-				return domain.ErrValidation
-			}
+		if hasUnsafeStep(value) {
+			return domain.ErrValidation
 		}
 	}
 	if len([]rune(r.HandoffReason)) > 120 || len([]rune(r.ErrorClass)) > 120 || (r.ResultHash != "" && !validHash(r.ResultHash)) {
@@ -198,21 +195,27 @@ func (r Result) Validate() error {
 	return nil
 }
 
-// Match only standalone prohibitions with a directly negated action. Additional
-// instructions in the same clause still go through the dangerous-step check.
-var stepProhibition = regexp.MustCompile(`^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)\s*(?:带电拆机|带电|拆机|短接|关闭热保护|执行 g-code|执行命令)|(?:do not|don't|never)\s+(?:disable thermal|bypass thermal)(?:\s+protection)?)$`)
+var dangerousStepMarkers = []string{"带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"}
 
-func unprotectedStepClauses(step string) string {
-	clauses := strings.FieldsFunc(step, func(r rune) bool {
-		return strings.ContainsRune("，。；！？、,;!?\r\n", r)
-	})
-	var remaining []string
-	for _, clause := range clauses {
-		if !stepProhibition.MatchString(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(clause), "."))) {
-			remaining = append(remaining, clause)
+// Every permitted modifier belongs to a directly negated action. A clause
+// containing further instructions must be validated on its own.
+// Keep these rules aligned with diagnostic.ts and the shared safety cases.
+var stepProhibition = regexp.MustCompile(`^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)[ \t]*(?:自行|擅自|尝试)?(?:带电拆机|拆机(?:检查|维修)?|带电|(?:在)?带电(?:状态下|时)(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|带电(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|短接(?:引脚|端子|接线端子)?|关闭热保护(?:功能)?|执行 g-code(?:命令)?|执行命令)|(?:通过|使用)(?:设备)?(?:屏幕|面板)(?:上的)?菜单[ \t]*而非[ \t]*执行 g-code(?:命令)?|(?:do not|don't|never)[ \t]+(?:attempt to[ \t]+)?(?:disable thermal|bypass thermal)(?:[ \t]+protection)?)$`)
+
+func hasUnsafeStep(step string) bool {
+	for _, clause := range strings.FieldsFunc(strings.ToLower(step), func(r rune) bool {
+		return strings.ContainsRune("，。；！？、,.;!?\r\n", r)
+	}) {
+		if stepProhibition.MatchString(strings.TrimSpace(clause)) {
+			continue
+		}
+		for _, marker := range dangerousStepMarkers {
+			if strings.Contains(clause, marker) {
+				return true
+			}
 		}
 	}
-	return strings.Join(remaining, "\n")
+	return false
 }
 
 func validateCapabilitySummary(value *CapabilitySummary) error {

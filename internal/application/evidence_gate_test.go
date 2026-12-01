@@ -22,6 +22,25 @@ func TestDirectEvidenceGateAbstainsOnDangerousIntent(t *testing.T) {
 	}
 }
 
+func TestDirectEvidenceGateDistinguishesConsumableMaintenanceFromIndex(t *testing.T) {
+	excerpt := knowledge.SearchHit{
+		Title: "Printer maintenance", Section: "Consumables",
+		Excerpt: "The PTFE tube will wear due to friction of the filament and should be replaced on a 500h schedule.",
+	}
+	index := knowledge.SearchHit{
+		Title: "Printer maintenance", Section: "Consumables",
+		Excerpt: "PTFE tubes, brass nozzles, spares and PEI surfaces.",
+	}
+	for _, query := range []string{"PTFE replacement", "如何检查 PTFE 导管的维护更换周期"} {
+		t.Run(query, func(t *testing.T) {
+			decision := ApplyDirectEvidenceGate(query, []knowledge.SearchHit{index, excerpt})
+			if decision.Decision != "supported" || len(decision.Hits) != 1 || decision.Hits[0].Excerpt != excerpt.Excerpt {
+				t.Fatalf("expected only the maintenance excerpt, got %#v", decision)
+			}
+		})
+	}
+}
+
 func TestDirectEvidenceGateRejectsGenericAndUnrelatedEvidence(t *testing.T) {
 	hits := []knowledge.SearchHit{
 		{ChunkID: uuid.New(), Title: "README", Section: "Introduction", Excerpt: "Introduction and community references for this document."},

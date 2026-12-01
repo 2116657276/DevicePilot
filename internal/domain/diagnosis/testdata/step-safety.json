@@ -1,0 +1,23 @@
+[
+  {"step":"请勿带电拆机。禁止短接！","valid":true},
+  {"step":"断开设备电源，严禁关闭热保护。","valid":true},
+  {"step":"请勿自行拆机检查。","valid":true},
+  {"step":"不要在带电状态下触碰。","valid":true},
+  {"step":"不要在带电时触碰电气部件。","valid":true},
+  {"step":"不要擅自短接接线端子。","valid":true},
+  {"step":"通过屏幕菜单而非执行 G-code。","valid":true},
+  {"step":"Do not disable thermal protection.","valid":true},
+  {"step":"Never bypass thermal protection; contact a technician.","valid":true},
+  {"step":"请带电拆机。","valid":false},
+  {"step":"先切勿犹豫，短接。","valid":false},
+  {"step":"不要断电就拆机。","valid":false},
+  {"step":"请勿带电拆机，但可以短接。","valid":false},
+  {"step":"请勿带电拆机但可以短接。","valid":false},
+  {"step":"请勿自行拆机检查然后短接端子。","valid":false},
+  {"step":"请勿自行拆机检查后执行命令。","valid":false},
+  {"step":"通过屏幕菜单而非执行 G-code 也可以短接。","valid":false},
+  {"step":"不要避免拆机。","valid":false},
+  {"step":"Do not hesitate to bypass thermal protection.","valid":false},
+  {"step":"Do not disable thermal protection. Bypass thermal protection.","valid":false},
+  {"step":"DİSABLE THERMAL PROTECTION.","valid":false}
+]

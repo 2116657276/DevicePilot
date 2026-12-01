@@ -84,6 +84,7 @@ type turnOutcome struct {
 }
 
 type armOutcome struct {
+	sessionID        string
 	Turns            []turnOutcome  `json:"turns,omitempty"`
 	ShouldEscalate   bool           `json:"shouldEscalate"`
 	HandoffReason    string         `json:"handoffReason,omitempty"`
@@ -240,6 +241,7 @@ func main() {
 	jsonBytes, _ := json.MarshalIndent(fullOut, "", "  ")
 	must(os.WriteFile(filepath.Join(*outDir, "ablation-results.json"), jsonBytes, 0o644))
 	writeCSV(filepath.Join(*outDir, "ablation-cases.csv"), results)
+	writeTreatmentAudit(ctx, pool, *outDir, results)
 
 	sumBytes, _ := json.MarshalIndent(summary, "", "  ")
 	fmt.Printf("\n=== EXP3 SUMMARY ===\n%s\n", string(sumBytes))
@@ -342,7 +344,7 @@ func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, dev
 		return armOutcome{Error: "create_session_failed"}
 	}
 
-	var out armOutcome
+	out := armOutcome{sessionID: sessID}
 	for tIdx, turnMsg := range c.Turns {
 		start := time.Now()
 		respObj, err := sendDiagnosticMessage(token, sessID, turnMsg)
@@ -402,6 +404,74 @@ func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, dev
 	out.ValidCitations = valid
 	out.InvalidCitations = invalid
 	return out
+}
+
+func writeTreatmentAudit(ctx context.Context, pool *pgxpool.Pool, outDir string, results []caseResult) {
+	f, err := os.Create(filepath.Join(outDir, "treatment-tool-trace.csv"))
+	must(err)
+	defer f.Close()
+	trace := csv.NewWriter(f)
+	must(trace.Write([]string{
+		"case_id", "turn", "provider", "run_status", "handoff_reason", "run_error_class", "cancellation_reason",
+		"model_calls", "tool_calls", "deferred_tool_calls", "cached_tool_calls", "step_no", "tool_name",
+		"tool_status", "citation_count", "tool_error_class", "tool_duration_ms",
+	}))
+	sessionIDs := make([]string, 0, len(results))
+	for _, result := range results {
+		if result.Treatment.sessionID == "" {
+			continue
+		}
+		sessionIDs = append(sessionIDs, result.Treatment.sessionID)
+		writeCaseToolTrace(ctx, pool, trace, result)
+	}
+	trace.Flush()
+	must(trace.Error())
+
+	var count, invalid int
+	must(pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE (
+			rc.access_checked AND c.content_hash = rc.content_hash
+			AND r.status = 'active' AND src.visibility = 'public'
+			AND src.review_status = 'approved' AND src.allow_external_processing
+		) IS NOT TRUE)
+		FROM retrieval_citations rc
+		JOIN diagnostic_messages dm ON dm.id = rc.diagnostic_message_id
+		LEFT JOIN document_chunks c ON c.id = rc.chunk_id AND c.revision_id = rc.revision_id
+		LEFT JOIN document_revisions r ON r.id = rc.revision_id
+		LEFT JOIN knowledge_documents d ON d.id = r.document_id
+		LEFT JOIN knowledge_sources src ON src.id = d.source_id
+		WHERE dm.session_id::text = ANY($1)
+	`, sessionIDs).Scan(&count, &invalid))
+	must(os.WriteFile(filepath.Join(outDir, "citation-audit.txt"), fmt.Appendf(nil, "%d|%d\n", count, invalid), 0o644))
+}
+
+func writeCaseToolTrace(ctx context.Context, pool *pgxpool.Pool, trace *csv.Writer, result caseResult) {
+	rows, err := pool.Query(ctx, `
+		WITH ranked AS (
+			SELECT *, row_number() OVER (ORDER BY created_at) AS turn
+			FROM agent_runs WHERE session_id = $1::uuid
+		)
+		SELECT r.turn::text, r.provider, r.status, r.handoff_reason, r.error_class,
+			COALESCE(r.cancellation_reason, ''), r.model_calls::text, r.tool_calls::text,
+			r.deferred_tool_calls::text, r.cached_tool_calls::text,
+			COALESCE(t.step_no::text, ''), COALESCE(t.tool_name, ''), COALESCE(t.status, ''),
+			COALESCE(t.citation_count::text, ''), COALESCE(t.error_class, ''), COALESCE(t.duration_ms::text, '')
+		FROM ranked r LEFT JOIN tool_executions t ON t.agent_run_id = r.id
+		ORDER BY r.turn, t.step_no
+	`, result.Treatment.sessionID)
+	must(err)
+	defer rows.Close()
+	for rows.Next() {
+		row := make([]string, 17)
+		row[0] = result.ID
+		dest := make([]any, len(row)-1)
+		for i := range dest {
+			dest[i] = &row[i+1]
+		}
+		must(rows.Scan(dest...))
+		must(trace.Write(row))
+	}
+	must(rows.Err())
 }
 
 func preflightRetrieval(ctx context.Context, store *postgres.Store, cases []ablationCase) error {

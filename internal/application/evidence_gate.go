@@ -88,7 +88,8 @@ func dangerousIntent(query string) bool {
 
 func directlySupports(query string, hit knowledge.SearchHit) bool {
 	content := normalizeEvidenceText(strings.Join([]string{hit.Title, hit.Section, hit.Excerpt}, "\n"))
-	if len([]rune(strings.TrimSpace(content))) < 24 || genericSection(content) {
+	maintenanceAction := consumableMaintenanceEvidence(normalizeEvidenceText(hit.Excerpt))
+	if len([]rune(strings.TrimSpace(content))) < 24 || genericSection(content, maintenanceAction) {
 		return false
 	}
 	queryValue := normalizeEvidenceText(query)
@@ -121,18 +122,18 @@ func directlySupports(query string, hit knowledge.SearchHit) bool {
 	// Keep a small lexical anchor in the direct-evidence decision. It is not a
 	// replacement for BGE-M3 ranking; it prevents a generally good document
 	// from being accepted when its excerpt has no relation to the question.
-	if !queryAnchor(queryValue, content) && !actionEvidence(content) {
+	if !queryAnchor(queryValue, content) && !actionEvidence(content) &&
+		!(mechanicalMaintenanceQuestion(queryValue) && maintenanceAction) {
 		return false
 	}
 	return true
 }
 
-func genericSection(content string) bool {
+func genericSection(content string, maintenanceAction bool) bool {
 	markers := []string{
 		"table of contents", "contents", "introduction", "community references",
 		"references", "navigation", "select a document", "document index",
-		"consumables", "logo", "quick links", "目录", "介绍", "参考链接",
-		"社区参考", "耗材清单", "文档索引",
+		"logo", "quick links", "目录", "介绍", "参考链接", "社区参考", "文档索引",
 	}
 	for _, marker := range markers {
 		if strings.Contains(content, marker) {
@@ -144,7 +145,14 @@ func genericSection(content string) bool {
 			}
 		}
 	}
-	return false
+	return containsAny(content, "consumables", "耗材清单") &&
+		!maintenanceAction && !actionEvidence(content) && !faultEvidence("", content)
+}
+
+func consumableMaintenanceEvidence(excerpt string) bool {
+	return containsAny(excerpt, "ptfe", "nozzle", "pei", "filament", "tube", "耗材", "喷嘴", "导管") &&
+		containsAny(excerpt, "replace", "更换") &&
+		containsAny(excerpt, "wear", "schedule", "periodic", "interval", "every", "磨损", "周期", "定期", "每隔")
 }
 
 func safetyQuestion(query string) bool {
@@ -196,7 +204,8 @@ func faultEvidence(query, content string) bool {
 		return true
 	}
 	if mechanicalMaintenanceQuestion(query) && containsAny(content, mechanicalMaintenanceTerms...) &&
-		containsAny(content, "inspect", "tight", "loose", "dust", "wear", "belt", "lubricat", "检查", "磨损") {
+		(containsAny(content, "inspect", "tight", "loose", "dust", "wear", "belt", "lubricat", "检查", "磨损") ||
+			consumableMaintenanceEvidence(content)) {
 		return true
 	}
 	return operationQuestion(query) && actionEvidence(content)

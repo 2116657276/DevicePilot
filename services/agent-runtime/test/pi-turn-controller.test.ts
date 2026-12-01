@@ -2,6 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 
 import { ControlledHandoffError } from "../src/contracts.js";
+import { reviewAssistantOutput } from "../src/model-runtime.js";
 import {
   PiTurnController,
   shouldStartFinalSynthesis,
@@ -52,6 +53,21 @@ function toolHookContext(message: AssistantMessage = assistantMessage) {
     args: { query: "secret raw args" },
     context: { systemPrompt: "", messages: [], tools: [] },
   } as Parameters<NonNullable<PiTurnSession["agent"]["beforeToolCall"]>>[0];
+}
+
+function structuredReply(citationIndexes: number[], shouldEscalate = false): AssistantMessage {
+  return {
+    ...assistantMessage,
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        summary: "核对设备状态。", steps: ["查看设备说明。"], userSteps: ["查看设备说明。"],
+        evidence: [], professionalSteps: [], risks: [], uncertainty: [], missingInformation: [],
+        citationIndexes, shouldEscalate, handoffReason: shouldEscalate ? "no_evidence" : null,
+      }),
+    }],
+  };
 }
 
 describe("PiTurnController", () => {
@@ -163,7 +179,7 @@ describe("PiTurnController", () => {
     expect(controller.stats).toEqual({ toolTurns: 1, deferredToolCalls: 7, modelCalls: 3 });
   });
 
-  it("always replaces a direct text draft with one tool-free final synthesis", async () => {
+  it("replaces an unstructured direct draft with one tool-free final synthesis", async () => {
     const draft = { ...assistantMessage, content: [{ type: "text" as const, text: "draft" }], stopReason: "stop" as const } satisfies AssistantMessage;
     const finalMessage = { ...assistantMessage, content: [{ type: "text" as const, text: "final" }], stopReason: "stop" as const } satisfies AssistantMessage;
     const messages: AssistantMessage[] = [];
@@ -179,12 +195,72 @@ describe("PiTurnController", () => {
     const controller = new PiTurnController({ session: drivenSession, budget: new RunBudget(30_000) });
     controller.install();
 
-    await controller.run("diagnose", () => false);
+    await controller.run("diagnose", () => false, (message) => reviewAssistantOutput(message, 0));
 
     expect(drivenSession.prompt).toHaveBeenCalledTimes(2);
     expect(continueTurn).not.toHaveBeenCalled();
     expect(activeToolSets).toEqual([[]]);
     expect(messages.at(-1)).toBe(finalMessage);
+  });
+
+  it("accepts a valid tool-free diagnostic reply without another provider call", async () => {
+    const reply = structuredReply([0]);
+    const { session, continueTurn, activeToolSets } = fakeSession();
+    const drivenSession = Object.assign(session, {
+      messages: [reply],
+    });
+    const controller = new PiTurnController({ session: drivenSession, budget: new RunBudget(30_000) });
+    controller.install();
+
+    await controller.run("diagnose", () => false, (message) => reviewAssistantOutput(message, 1));
+
+    expect(drivenSession.prompt).toHaveBeenCalledOnce();
+    expect(continueTurn).not.toHaveBeenCalled();
+    expect(activeToolSets).toEqual([]);
+    expect(controller.stats.modelCalls).toBe(1);
+    expect(reviewAssistantOutput(reply, 0)).toBe("synthesize");
+  });
+
+  it("gives a deferred evidence request one opportunity to recover from a premature empty handoff", async () => {
+    const firstTool = { type: "toolCall" as const, id: "search", name: "search_knowledge", arguments: { query: "settings" } };
+    const secondTool = { type: "toolCall" as const, id: "fault", name: "lookup_fault_code", arguments: { code: "ABC" } };
+    const batch = { ...assistantMessage, content: [firstTool, secondTool] };
+    const recovered = { ...assistantMessage, content: [secondTool] };
+    const final = structuredReply([0]);
+    const messages: AssistantMessage[] = [];
+    const dispatches: string[] = [];
+    const { session, activeToolSets } = fakeSession();
+    let citationCount = 0;
+    const drivenSession = Object.assign(session, {
+      messages,
+      prompt: vi.fn(async (text: string) => {
+        const message = text === "diagnose" ? batch : recovered;
+        messages.push(message);
+        for (const toolCall of message.content) {
+          const result = await session.agent.beforeToolCall?.({ ...toolHookContext(message), toolCall }, undefined);
+          if (result?.block) continue;
+          dispatches.push(toolCall.name);
+          if (toolCall.name === "lookup_fault_code") citationCount += 1;
+        }
+      }),
+    });
+    drivenSession.agent.continue = vi.fn(async () => {
+      messages.push(citationCount > 0 ? final : structuredReply([], true));
+    });
+    const controller = new PiTurnController({
+      session: drivenSession, budget: new RunBudget(30_000),
+      isEvidenceTool: (name) => name === "lookup_fault_code",
+    });
+    controller.install();
+
+    await controller.run("diagnose", () => false, (message) => reviewAssistantOutput(message, citationCount));
+
+    expect(dispatches).toEqual(["search_knowledge", "lookup_fault_code"]);
+    expect(drivenSession.prompt).toHaveBeenCalledTimes(2);
+    expect(drivenSession.prompt).toHaveBeenLastCalledWith(expect.stringContaining(TOOL_CALL_DEFERRED), expect.anything());
+    expect(messages.at(-1)).toBe(final);
+    expect(activeToolSets).toEqual([]);
+    expect(controller.stats).toEqual({ toolTurns: 2, deferredToolCalls: 1, modelCalls: 4 });
   });
 
   it("allows only the first real tool call in an eight-call assistant batch", async () => {

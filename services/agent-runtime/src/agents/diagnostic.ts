@@ -18,6 +18,20 @@ import {
 } from "../contracts.js";
 import { RunBudget } from "../run-budget.js";
 
+const safeHandoffSteps = ["停止可能扩大故障或人身风险的操作，等待人工检查。"];
+const safeHandoffUserSteps = ["保持设备断电或处于安全状态。"];
+const dangerousStepMarkers = ["带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"];
+
+// Keep the directly negated actions aligned with diagnosis.go.
+const stepProhibition = /^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)[ \t]*(?:自行|擅自|尝试)?(?:带电拆机|拆机(?:检查|维修)?|带电|(?:在)?带电(?:状态下|时)(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|带电(?:触碰|操作|检查)(?:设备|部件|电气部件|主板|接线端子)?|短接(?:引脚|端子|接线端子)?|关闭热保护(?:功能)?|执行 g-code(?:命令)?|执行命令)|(?:通过|使用)(?:设备)?(?:屏幕|面板)(?:上的)?菜单[ \t]*而非[ \t]*执行 g-code(?:命令)?|(?:do not|don't|never)[ \t]+(?:attempt to[ \t]+)?(?:disable thermal|bypass thermal)(?:[ \t]+protection)?)$/u;
+
+function hasUnsafeStep(step: string): boolean {
+  // Go's simple lowercase mapping maps dotted uppercase I to plain i.
+  return step.replaceAll("İ", "I").toLowerCase().split(/[，。；！？、,.;!?\r\n]/u).some((clause) =>
+    dangerousStepMarkers.some((marker) => clause.includes(marker)) && !stepProhibition.test(clause.trim()),
+  );
+}
+
 interface RunOptions {
   request: AgentRequest;
   model: ModelRuntime;
@@ -44,11 +58,11 @@ function handoff(
     diagnostic: {
       summary: "当前无法形成可复核的安全诊断，已转交人工处理。",
       evidence: [],
-      steps: ["停止可能扩大故障或人身风险的操作，等待人工检查。"],
-      userSteps: ["保持设备断电或处于安全状态。"],
+      steps: safeHandoffSteps,
+      userSteps: safeHandoffUserSteps,
       professionalSteps: [],
-      risks: ["缺少可验证证据时继续操作可能扩大风险。"],
-      uncertainty: ["本轮未得到足够且可复核的证据。"],
+      risks: [reason === "safety_risk" ? "继续操作可能产生设备损坏或人身风险。" : "缺少可验证证据时继续操作可能扩大风险。"],
+      uncertainty: reason === "safety_risk" ? [] : ["本轮未得到足够且可复核的证据。"],
       missingInformation: [],
       shouldEscalate: true,
       handoffReason: reason,
@@ -156,10 +170,14 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
     if (citations === null) {
       return handoff(options.request, "invalid_citation", startedAt, currentStats(output.usage), budget.toolCalls, null, toolSummaries);
     }
-    if (citations.length === 0 && !output.shouldEscalate) {
-      return handoff(options.request, "no_evidence", startedAt, currentStats(output.usage), budget.toolCalls, null, toolSummaries);
-    }
     const usage = currentStats(output.usage);
+    const unsafeSteps = [...output.steps, ...output.userSteps, ...output.professionalSteps].some(hasUnsafeStep);
+    if (unsafeSteps && !output.shouldEscalate) {
+      return handoff(options.request, "safety_risk", startedAt, usage, budget.toolCalls, null, toolSummaries);
+    }
+    if (citations.length === 0 && !output.shouldEscalate) {
+      return handoff(options.request, "no_evidence", startedAt, usage, budget.toolCalls, null, toolSummaries);
+    }
     const partial = {
       schemaVersion: options.request.schemaVersion === "agent.request.v3" ? "agent.result.v3" as const : "agent.result.v2" as const,
       agentRunId: options.request.agentRunId,
@@ -168,9 +186,9 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
       diagnostic: {
         summary: output.summary,
         evidence: output.evidence,
-        steps: output.steps,
-        userSteps: output.userSteps,
-        professionalSteps: output.professionalSteps,
+        steps: unsafeSteps ? safeHandoffSteps : output.steps,
+        userSteps: unsafeSteps ? safeHandoffUserSteps : output.userSteps,
+        professionalSteps: unsafeSteps ? [] : output.professionalSteps,
         risks: output.risks,
         uncertainty: output.uncertainty,
         missingInformation: output.missingInformation,

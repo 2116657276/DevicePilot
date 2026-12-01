@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime, type StrictModelOutput } from "../src/contracts.js";
 import { runSingleAgent } from "../src/agents/diagnostic.js";
-import { RunScopedMcpCallCache, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus, trackToolEvidence } from "../src/model-runtime.js";
+import { RunScopedMcpCallCache, activeKnowledgeTools, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus, trackToolEvidence } from "../src/model-runtime.js";
 import { McpCallError } from "../src/mcp-client.js";
 import { FINAL_SYNTHESIS_RESERVE_MS, RunBudget } from "../src/run-budget.js";
 
@@ -36,7 +37,78 @@ const citation: CitationEvidence = {
   firmwareVersions: [],
 };
 
+const stepSafetyCases = JSON.parse(readFileSync(
+  new URL("../../../internal/domain/diagnosis/testdata/step-safety.json", import.meta.url),
+  "utf8",
+)) as { step: string; valid: boolean }[];
+
 describe("single diagnostic runtime", () => {
+  it.each(stepSafetyCases)("matches the Go safety rule for $step", async ({ step, valid }) => {
+    for (const field of ["steps", "userSteps", "professionalSteps"] as const) {
+      const model: ModelRuntime = {
+        async run(context) {
+          context.recordEvidence([citation]);
+          return {
+            summary: "核对设备安全。",
+            evidence: [], steps: ["联系专业人员"], userSteps: [], professionalSteps: [],
+            [field]: [step],
+            risks: [], uncertainty: [], missingInformation: [], citationIndexes: [0],
+            shouldEscalate: false, handoffReason: null, usage: { inputTokens: 123, outputTokens: 45 },
+          };
+        },
+      };
+      const result = await runSingleAgent({ request, model, timeoutMs: 1_000 });
+      expect(result.route).toBe(valid ? "single" : "handoff");
+      expect(result.diagnostic.handoffReason).toBe(valid ? null : "safety_risk");
+      expect(result.diagnostic[field]).toEqual(valid ? [step] : expect.not.arrayContaining([step]));
+      expect(result.usage).toMatchObject({ modelCalls: 1, inputTokens: 123, outputTokens: 45 });
+    }
+  });
+
+  it("replaces unsafe steps in an existing handoff while retaining the reason, citation and measured usage", async () => {
+    const model: ModelRuntime = {
+      async run(context) {
+        context.recordEvidence([citation]);
+        context.recordRuntimeStats({ modelCalls: 3, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 180, outputTokens: 70 });
+        return {
+          summary: "需要人工复核。",
+          evidence: [], steps: ["联系专业人员"], userSteps: ["关闭热保护。"], professionalSteps: ["短接。"],
+          risks: [], uncertainty: [], missingInformation: [], citationIndexes: [0],
+          shouldEscalate: true, handoffReason: "evidence_conflict", usage: { inputTokens: 1, outputTokens: 1 },
+        };
+      },
+    };
+    const result = await runSingleAgent({ request, model, timeoutMs: 1_000 });
+    expect(result.route).toBe("handoff");
+    expect(result.safetyDecision.reasonCodes).toEqual(["evidence_conflict"]);
+    expect(result.diagnostic.handoffReason).toBe("evidence_conflict");
+    expect(result.diagnostic.citations).toMatchObject([{ chunkId: citation.chunkId }]);
+    expect(result.diagnostic.userSteps).toEqual(["保持设备断电或处于安全状态。"]);
+    expect(result.diagnostic.professionalSteps).toEqual([]);
+    expect(result.usage).toMatchObject({ modelCalls: 3, inputTokens: 180, outputTokens: 70 });
+  });
+
+  it("hides redundant catalog tools only for a v3 request with a Go evidence policy", () => {
+    const evidenceTools = ["search_knowledge", "lookup_fault_code", "get_document_section", "search_approved_cases"];
+    const registry = ["get_device_context", "list_supported_models", "resolve_device_model", ...evidenceTools];
+    const v3 = {
+      ...request,
+      schemaVersion: "agent.request.v3" as const,
+      context: {
+        turn: 2, confirmedFacts: [], confirmedFirmwareFamily: "",
+        confirmedIntent: "", capabilityStatus: "supported" as const, capabilityId: "cap", outstandingQuestions: [],
+      },
+    };
+    expect(activeKnowledgeTools(request, registry)).toEqual(registry);
+    expect(activeKnowledgeTools(v3, registry)).toEqual(registry);
+    expect(activeKnowledgeTools({
+      ...v3, evidencePolicy: {
+        capabilityId: "cap", manifestId: "manifest", requiredCitationCount: 1,
+        selectors: [{ sourceId: "source", revision: "v1" }],
+      },
+    }, registry)).toEqual(evidenceTools);
+  });
+
   it.each([
     [undefined, "no_evidence"],
     [null, "no_evidence"],
@@ -61,13 +133,17 @@ describe("single diagnostic runtime", () => {
     expect(result.usage.inputTokens).toBe(1);
   });
 
-  it("retains collected evidence and switches to synthesis after a supplemental search misses", () => {
+  it("allows a supplemental search after a miss and restarts the empty limit on new evidence", () => {
     const progress = { collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0 };
 
     expect(trackToolEvidence(progress, "search_knowledge", 3, false)).toBe("continue");
     expect(trackToolEvidence(progress, "get_document_section", 2, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 1, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("continue");
+    expect(trackToolEvidence(progress, "search_knowledge", 0, true)).toBe("continue");
     expect(trackToolEvidence(progress, "search_knowledge", 0, false)).toBe("synthesize");
-    expect(progress.collectedCitations).toBe(5);
+    expect(progress.collectedCitations).toBe(6);
   });
 
   it("hands off only after distinct empty evidence calls cross their threshold", () => {
