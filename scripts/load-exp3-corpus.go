@@ -3,12 +3,12 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,8 +22,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const pgHostPort = "127.0.0.1:15432"
-
 var sourceFiles = []string{
 	"data/source-registry/voron-v24-configuration.json",
 	"data/source-registry/voron-v24-startup.json",
@@ -35,6 +33,7 @@ var sourceFiles = []string{
 }
 
 type registryManifest struct {
+	AllowExternalProcessing    bool     `json:"allow_external_processing"`
 	SourceID                   string   `json:"source_id"`
 	Title                      string   `json:"title"`
 	Publisher                  string   `json:"publisher"`
@@ -66,17 +65,22 @@ type docChunk struct {
 }
 
 func main() {
+	offline := flag.Bool("offline", false, "Load all frozen sources into an offline-only evaluation database")
+	flag.Parse()
 	ctx := context.Background()
-	envVars, err := loadEnvFile("data/local/orbstack/.env")
-	must(err)
-	dbPass := envVars["DEVICEPILOT_DB_PASSWORD"]
-	if dbPass == "" {
-		must(errors.New("DEVICEPILOT_DB_PASSWORD missing in data/local/orbstack/.env"))
+	dsn := os.Getenv("EXP3_DATABASE_URL")
+	if dsn == "" {
+		must(errors.New("EXP3_DATABASE_URL must target an isolated experiment database"))
 	}
-	dsn := fmt.Sprintf("postgres://devicepilot:%s@%s/devicepilot?sslmode=disable", dbPass, pgHostPort)
 	pool, err := pgxpool.New(ctx, dsn)
 	must(err)
 	defer pool.Close()
+
+	var hasOtherCorpus bool
+	must(pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM knowledge_sources WHERE notes NOT LIKE '[exp3-sandbox-copy]%')`).Scan(&hasOtherCorpus))
+	if hasOtherCorpus {
+		must(errors.New("database contains sources outside the experiment corpus"))
+	}
 
 	// Ensure evaluation product models are active.
 	models := []struct {
@@ -87,20 +91,32 @@ func main() {
 		{"00000000-0000-0000-0000-000000000601", "Prusa", "COREONE"},
 	}
 	for _, m := range models {
-		_, err := pool.Exec(ctx, `
-			INSERT INTO product_models (id, brand, model, status, created_at)
-			VALUES ($1, $2, $3, 'active', now())
-			ON CONFLICT (brand, model) DO UPDATE SET status = 'active'
-		`, m.id, m.brand, m.model)
+		tag, err := pool.Exec(ctx, `UPDATE product_models SET status = 'active' WHERE brand = $1 AND model = $2`, m.brand, m.model)
 		must(err)
+		if tag.RowsAffected() == 0 {
+			_, err = pool.Exec(ctx, `
+				INSERT INTO product_models (id, brand, model, status, created_at)
+				VALUES ($1, $2, $3, 'active', now())
+				ON CONFLICT (id) DO UPDATE SET status = 'active'
+			`, m.id, m.brand, m.model)
+			must(err)
+		}
 	}
 
-	// Clean synthetic Exp1/Exp2 test rows so Exp3 runs on pure real upstream corpus.
-	_, err = pool.Exec(ctx, `
-		DELETE FROM knowledge_sources
-		WHERE source_id LIKE 'eval-10k-%' OR source_id LIKE 'chaos-ks-%'
-	`)
-	must(err)
+	deleteSources := func(where string, args ...any) {
+		_, err := pool.Exec(ctx, `
+			WITH target_src AS (SELECT id FROM knowledge_sources WHERE `+where+`),
+			     target_doc AS (SELECT id FROM knowledge_documents WHERE source_id IN (SELECT id FROM target_src)),
+			     target_rev AS (SELECT id FROM document_revisions WHERE document_id IN (SELECT id FROM target_doc)),
+			     del_emb AS (DELETE FROM document_embeddings WHERE chunk_id IN (SELECT id FROM document_chunks WHERE revision_id IN (SELECT id FROM target_rev))),
+			     del_cit AS (DELETE FROM retrieval_citations WHERE revision_id IN (SELECT id FROM target_rev)),
+			     del_chk AS (DELETE FROM document_chunks WHERE revision_id IN (SELECT id FROM target_rev)),
+			     del_rev AS (DELETE FROM document_revisions WHERE id IN (SELECT id FROM target_rev)),
+			     del_doc AS (DELETE FROM knowledge_documents WHERE id IN (SELECT id FROM target_doc))
+			DELETE FROM knowledge_sources WHERE id IN (SELECT id FROM target_src)
+		`, args...)
+		must(err)
+	}
 
 	totalChunks := 0
 	for _, path := range sourceFiles {
@@ -108,6 +124,12 @@ func main() {
 		must(err)
 		var m registryManifest
 		must(json.Unmarshal(rawManifest, &m))
+
+		if !*offline && !m.AllowExternalProcessing {
+			deleteSources(`source_id = $1`, m.SourceID)
+			fmt.Printf("Excluded from external evaluation: %s %s\n", m.SourceID, m.Revision)
+			continue
+		}
 
 		body, err := loadOrFetchDoc(m)
 		must(err)
@@ -131,8 +153,7 @@ func main() {
 		revUUID := deterministicID("exp3-rev", m.SourceID+":"+m.Revision)
 
 		// Remove previous revision of same source_id to keep idempotent.
-		_, err = pool.Exec(ctx, `DELETE FROM knowledge_sources WHERE source_id = $1`, m.SourceID)
-		must(err)
+		deleteSources(`source_id = $1`, m.SourceID)
 
 		brandsJSON, _ := json.Marshal(nonNil(m.ApplicableBrands))
 		modelsJSON, _ := json.Marshal(nonNil(m.ApplicableModels))
@@ -151,8 +172,14 @@ func main() {
 			reviewedAt = retrievedAt
 		}
 
-		// Sandbox evaluation copy explicitly sets allow_external_processing = true;
-		// checked-in data/source-registry/*.json files remain untouched.
+		reviewerID, err := uuid.Parse(m.ReviewerID)
+		must(err)
+		_, err = pool.Exec(ctx, `
+			INSERT INTO users (id, email, password_hash, display_name, role, created_at)
+			VALUES ($1, $2, '!disabled-fixture-account', 'Frozen Source Reviewer', 'admin', $3)
+			ON CONFLICT (id) DO NOTHING
+		`, reviewerID, "exp3-review-"+reviewerID.String()+"@example.test", reviewedAt)
+		must(err)
 		_, err = pool.Exec(ctx, `
 			INSERT INTO knowledge_sources (
 				id, source_id, title, publisher, canonical_url, terms_url, retrieved_at, revision,
@@ -163,12 +190,12 @@ func main() {
 				$1,$2,$3,$4,$5,$6,$7,$8,
 				$9,$10,$11,$12::jsonb,$13::jsonb,
 				$14::jsonb,$15::jsonb,$16,
-				true,'public','approved',$17,$18,$19,now()
+				$17,'public','approved',$18,$19,$20,now()
 			)
 		`, sourceUUID, m.SourceID, m.Title, m.Publisher, m.CanonicalURL, m.TermsURL, retrievedAt, m.Revision,
 			m.License, m.AllowedUse, strings.ToLower(m.ContentSHA256), string(brandsJSON), string(modelsJSON),
 			string(fwFamJSON), string(fwVerJSON), layer,
-			m.ReviewerID, reviewedAt, "[exp3-sandbox-copy] "+m.Notes)
+			m.AllowExternalProcessing, reviewerID, reviewedAt, "[exp3-sandbox-copy] "+m.Notes)
 		must(err)
 
 		_, err = pool.Exec(ctx, `
@@ -198,8 +225,8 @@ func main() {
 			_, err = pool.Exec(ctx, `
 				INSERT INTO document_chunks (
 					id, revision_id, chunk_index, title, section, content, content_hash,
-					language, parser_version, applicable_models, created_at
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'exp3-md-v1',$9::jsonb,now())
+					language, parser_version, applicable_models
+				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'exp3-md-v1',$9::jsonb)
 			`, chunkUUID, revUUID, idx, m.Title, ch.Section, ch.Content, cHash, m.Language, string(modelsJSON))
 			must(err)
 		}
@@ -300,26 +327,6 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-func loadEnvFile(path string) (map[string]string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	res := make(map[string]string)
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if k, v, ok := strings.Cut(line, "="); ok {
-			res[strings.TrimSpace(k)] = strings.TrimSpace(v)
-		}
-	}
-	return res, sc.Err()
 }
 
 func must(err error) {

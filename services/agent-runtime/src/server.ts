@@ -25,6 +25,13 @@ export interface RuntimeDependencies {
 }
 
 const RESPONSE_RESERVE_MS = 250;
+const AGENT_REQUEST_FIELDS = new Set([
+  "schemaVersion", "agentRunId", "sessionId", "actorId", "device", "id", "brand", "model",
+  "question", "context", "turn", "confirmedFacts", "confirmedIntent", "confirmedFirmwareFamily",
+  "capabilityId", "capabilityStatus", "outstandingQuestions", "evidencePolicy", "manifestId",
+  "firmwareFamily", "knowledgeLayer", "scopeMode", "requiredCitationCount", "selectors",
+  "sourceId", "revision", "chunkId", "chunkSha256", "toolRegistryVersion", "deadline",
+]);
 
 // Keep serialization, socket flush and Go-side decoding inside the same
 // externally observed 30 second run budget. Tiny characterization budgets are
@@ -70,7 +77,16 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { return json(400, { error: "invalid_json" }); }
     const validated = (isV3 ? AgentRequestV3Schema : AgentRequestV2Schema).safeParse(parsed);
-    if (!validated.success) return json(422, { error: "invalid_agent_request" });
+    if (!validated.success) {
+      console.warn("invalid_agent_request", validated.error.issues.slice(0, 8).map(({ code, path }) => ({
+        code,
+        path: path.map((field) =>
+          typeof field === "number" ? "[]" :
+            typeof field === "string" && AGENT_REQUEST_FIELDS.has(field) ? field : "?",
+        ).join("."),
+      })));
+      return json(422, { error: "invalid_agent_request" });
+    }
     const deadlineMs = Date.parse(validated.data.deadline);
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 0) return json(422, { error: "deadline_expired" });

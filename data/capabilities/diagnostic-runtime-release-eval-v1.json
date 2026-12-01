@@ -1,0 +1,18 @@
+{
+  "schema_version": "capability-runtime-release.v1",
+  "release_id": "exp3-scope-revision-v1-2026-11-30",
+  "status": "published",
+  "manifest_id": "exp3-scope-revision-v1",
+  "dataset_version": "r10-open-firmware-v4-coverage-ops",
+  "manifest_content_hash": "ef747ee7cd54fdb671da17412a2232463b66d003edb7cec5c2b00c1c67115bd5",
+  "case_set_hash": "fff8e1fe06bafbb0c00426a8eca3f976f8f72f8e34d65902fe8f30475925f548",
+  "source_snapshot": "7b4a8354bd42d194147a6fee8781229e0950292873ff1c704186eddf7ee257b7",
+  "review_snapshot": "110c4e9b260db3000e45e4bc6899bf1c4bf3729aa6d90ffc35b009c524bd8e81",
+  "embedding_snapshot": "5617a9f61b028005a4858fdac845db406aefb181",
+  "runtime_version": "go-capability-resolver.v3",
+  "model_version": "not_used_deterministic_release",
+  "prompt_version": "not_used_deterministic_release",
+  "tool_registry_version": "knowledge.read.v1",
+  "approved_by": "exp3-sandbox-evaluator",
+  "approved_at": "2026-11-30T00:00:00Z"
+}

@@ -1,14 +1,27 @@
 services:
+  migrate:
+    image: ${EXP3_GO_IMAGE:-devicepilot-exp3-go:local}
+  worker:
+    image: ${EXP3_GO_IMAGE:-devicepilot-exp3-go:local}
+  init-bucket:
+    image: ${EXP3_GO_IMAGE:-devicepilot-exp3-go:local}
   postgres:
     ports:
       - "127.0.0.1:15432:5432"
 
   api:
+    image: ${EXP3_GO_IMAGE:-devicepilot-exp3-go:local}
     environment:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
       CAPABILITY_MANIFEST_PATH: data/capabilities/diagnostic-capabilities-eval-v1.json
+      CAPABILITY_RELEASE_DATASET_PATH: eval/capability/capability-release-eval-v1.json
+      CAPABILITY_RUNTIME_RELEASE_PATH: data/capabilities/diagnostic-runtime-release-eval-v1.json
       DIAGNOSTIC_RATE_LIMIT_PER_MINUTE: "1000"
       DIAGNOSTIC_CONCURRENCY_PER_ACTOR: "50"
+    volumes:
+      - ../../data/capabilities/diagnostic-capabilities-eval-v1.json:/app/data/capabilities/diagnostic-capabilities-eval-v1.json:ro
+      - ../../data/capabilities/diagnostic-runtime-release-eval-v1.json:/app/data/capabilities/diagnostic-runtime-release-eval-v1.json:ro
+      - ../../eval/capability/capability-release-eval-v1.json:/app/eval/capability/capability-release-eval-v1.json:ro
 
   pi:
     command: ["node", "dist/server.js"]

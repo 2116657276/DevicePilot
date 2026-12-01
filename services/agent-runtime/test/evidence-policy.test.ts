@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { AgentRequestV3Schema } from "../src/contracts.js";
@@ -54,6 +55,13 @@ describe("evidence policy scope modes", () => {
       revision: "commit-bf6cbd3932a58b8a57c8adf0fd72d003d9b2dc92",
       require_direct_evidence: true,
     });
+    expect(applyEvidencePolicy("lookup_fault_code", { code: "XX101" }, policy)).toEqual({
+      code: "XX101",
+      brand: "Voron",
+      model: "V2.4",
+      source_id: policy.selectors[0]?.sourceId,
+      revision: policy.selectors[0]?.revision,
+    });
   });
 
   it("injects scope filters without locking source_id/revision in scope_revision mode", () => {
@@ -100,12 +108,11 @@ describe("evidence policy scope modes", () => {
         { sourceId: "voron-v24-startup-docs", revision: "rev-1", chunkId: "c2", chunkSha256: "b".repeat(64) },
       ],
     };
-    const args = applyEvidencePolicy("lookup_fault_code", { fault_code: "MINTEMP" }, policy);
+    const args = applyEvidencePolicy("lookup_fault_code", { code: "XX101" }, policy);
     expect(args).toEqual({
-      fault_code: "MINTEMP",
+      code: "XX101",
       brand: "Voron",
       model: "V2.4",
-      firmware_family: "klipper",
     });
     expect(args).not.toHaveProperty("source_id");
     expect(args).not.toHaveProperty("revision");
@@ -123,4 +130,16 @@ describe("evidence policy scope modes", () => {
     });
     expect(parsed.success).toBe(false);
   });
+});
+
+
+it("accepts the Go HTTP runner's follow-up request after clarification", () => {
+  const fixture = new URL("../../../internal/adapters/agent/testdata/agent-request-v3-clarification.json", import.meta.url);
+  const request = AgentRequestV3Schema.parse(JSON.parse(readFileSync(fixture, "utf8")));
+  expect(request.context.capabilityStatus).toBe("needs_clarification");
+  expect(request.context.confirmedFacts).toEqual([]);
+  expect(request.evidencePolicy?.selectors).toEqual([
+    { sourceId: "voron-v24-configuration-docs", revision: "rev-1" },
+    { sourceId: "voron-v24-startup-docs", revision: "rev-2" },
+  ]);
 });

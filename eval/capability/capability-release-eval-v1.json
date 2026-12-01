@@ -1,0 +1,71 @@
+{
+  "schema_version": "capability-release.v1",
+  "manifest_id": "exp3-scope-revision-v1",
+  "dataset_version": "r10-open-firmware-v4-coverage-ops",
+  "source_snapshot": "7b4a8354bd42d194147a6fee8781229e0950292873ff1c704186eddf7ee257b7",
+  "review_snapshot": "110c4e9b260db3000e45e4bc6899bf1c4bf3729aa6d90ffc35b009c524bd8e81",
+  "embedding_snapshot": "5617a9f61b028005a4858fdac845db406aefb181",
+  "runtime_version": "go-capability-resolver.v3",
+  "model_version": "not_used_deterministic_release",
+  "prompt_version": "not_used_deterministic_release",
+  "tool_registry_version": "knowledge.read.v1",
+  "thresholds": {
+    "min_status_accuracy": 1.0,
+    "min_boundary_case_accuracy": 1.0
+  },
+  "cases": [
+    {
+      "case_id": "release-supported-voron-config",
+      "capability_id": "voron-v24-klipper-configuration-organization",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Klipper 配置文件如何组织？",
+      "expected_status": "supported"
+    },
+    {
+      "case_id": "release-supported-voron-motion",
+      "capability_id": "voron-v24-motion-calibration",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Klipper 运动校准有哪些安全参考？",
+      "expected_status": "supported"
+    },
+    {
+      "case_id": "release-supported-prusa-buddy-error",
+      "capability_id": "prusa-coreone-buddy-error-code-scope",
+      "brand": "Prusa",
+      "model": "COREONE",
+      "question": "Prusa Buddy 错误码如何判断范围？",
+      "expected_status": "supported"
+    },
+    {
+      "case_id": "release-clarify-firmware",
+      "capability_id": "voron-v24-klipper-configuration-organization",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "配置文件如何组织？",
+      "expected_status": "needs_clarification"
+    },
+    {
+      "case_id": "release-clarify-intent",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "打印后出现未知现象，请帮我看看。",
+      "expected_status": "needs_clarification"
+    },
+    {
+      "case_id": "release-boundary-unsupported-model",
+      "brand": "Creality",
+      "model": "Ender-3 V2",
+      "question": "Klipper 配置如何组织？",
+      "expected_status": "boundary"
+    },
+    {
+      "case_id": "release-boundary-conflicting-firmware",
+      "brand": "Voron",
+      "model": "V2.4",
+      "question": "Klipper 配置如何组织，但实际使用 Marlin。",
+      "expected_status": "boundary"
+    }
+  ]
+}

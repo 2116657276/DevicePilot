@@ -38,7 +38,9 @@ const SYSTEM_PROMPT = [
   "最终只返回一个 JSON object，不使用 Markdown。citationIndexes 只能引用本轮工具证据从 0 开始的索引。",
   "没有充分证据、资料冲突、型号不清或存在高风险时必须 shouldEscalate=true。",
   "每个 assistant turn 最多请求一个知识工具；如果收到 tool_call_deferred，必须等待下一轮再决定是否仍需调用。",
-  "知识工具返回 empty_result 后不要用同义词重复检索；没有其他明确证据时立即返回 no_evidence handoff。",
+  "上游官方技术文档为英文，调用 search_knowledge 或 lookup_fault_code 时必须使用简短英文技术关键词（1–3 个词，如 printer.cfg、Mainsail、stepper_x、belt tension、XX101），避免传入长中文句子。",
+  "steps 与 userSteps 至少各包含 1 条非空建议；handoffReason 只能为 null 或简短英文原因码（如 no_evidence、evidence_conflict、safety_risk，不超过 64 字符）。",
+  "search_knowledge 返回 empty_result 后，可用不同的更精简英文关键词重试一次；仍无足够证据时返回 no_evidence handoff。其他工具返回空结果时，不要重复相同调用。",
 ].join("\n");
 
 const EVIDENCE_TOOLS = new Set(["lookup_fault_code", "search_knowledge", "get_document_section", "search_approved_cases"]);
@@ -90,7 +92,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
     let modelRuntime: PiSdkModelRuntime | undefined;
     let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
     let turnController: PiTurnController | undefined;
-    const runState = { emptyEvidenceCalls: 0, cachedToolCalls: 0, terminalReason: "" };
+    const runState = { emptyEvidenceCalls: 0, emptySearchCalls: 0, cachedToolCalls: 0, terminalReason: "" };
     try {
       await readyKnowledgeMcp(this.#mcp, context.budget, context.signal);
       const toolCache = new RunScopedMcpCallCache();
@@ -196,7 +198,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
 
   #createTools(
     context: ModelRunContext,
-    runState: { emptyEvidenceCalls: number; cachedToolCalls: number; terminalReason: string },
+    runState: { emptyEvidenceCalls: number; emptySearchCalls: number; cachedToolCalls: number; terminalReason: string },
     toolCache: RunScopedMcpCallCache,
   ): ToolDefinition[] {
     return this.#mcp.tools.map((definition) => ({
@@ -244,8 +246,11 @@ export class PiDiagnosticRuntime implements ModelRuntime {
           const citations = extractEvidence(compacted);
           const emptyEvidence = EVIDENCE_TOOLS.has(definition.name) && citations.length === 0;
           if (cacheHit) runState.cachedToolCalls += 1;
-          else if (emptyEvidence) runState.emptyEvidenceCalls += 1;
-          const terminate = !cacheHit && runState.emptyEvidenceCalls >= 3;
+          else if (emptyEvidence) {
+            runState.emptyEvidenceCalls += 1;
+            if (definition.name === "search_knowledge") runState.emptySearchCalls += 1;
+          }
+          const terminate = !cacheHit && (runState.emptySearchCalls >= 2 || runState.emptyEvidenceCalls >= 3);
           if (terminate) {
             runState.terminalReason = "no_evidence";
             extensionContext.abort();
@@ -413,8 +418,10 @@ export function applyEvidencePolicy(
     ...args,
     ...(policy.brand === undefined ? {} : { brand: policy.brand }),
     ...(policy.model === undefined ? {} : { model: policy.model }),
-    ...(policy.firmwareFamily === undefined ? {} : { firmware_family: policy.firmwareFamily }),
-    ...(toolName === "search_knowledge" ? { require_direct_evidence: true } : {}),
+    ...(toolName === "search_knowledge" ? {
+      ...(policy.firmwareFamily === undefined ? {} : { firmware_family: policy.firmwareFamily }),
+      require_direct_evidence: true,
+    } : {}),
   };
   if (isScopeRevision) {
     return scopedArgs;

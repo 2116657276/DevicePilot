@@ -14,6 +14,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 func TestBuildValidateCitationQueryUsesStrposAndOptionalChunkHash(t *testing.T) {
@@ -202,8 +203,20 @@ func TestValidateCitationsAndRecentMessagesIntegration(t *testing.T) {
 		t.Fatalf("cross-device citation err = %v, want %v", err, domain.ErrNotFound)
 	}
 
+	// Keyword widening must still obey both the revision scope and the SQL-shaped input guard.
+	query := knowledge.SearchQuery{Text: "thermistor nonexistentterm", RevisionID: revisionID, Limit: 3}
+	hits, err := store.SearchKnowledge(ctx, actor, query)
+	if err != nil || len(hits) != 1 || hits[0].ChunkID != chunkID {
+		t.Fatalf("scoped partial-keyword hits = %#v, err = %v", hits, err)
+	}
+	query.Text = "' OR 1=1 --"
+	hits, err = store.SearchKnowledge(ctx, actor, query)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("SQL-shaped query hits = %#v, err = %v", hits, err)
+	}
+
 	// Test GetRecentDiagnosticMessages with 10 messages, limit=8 -> returns sequences 3..10 ascending.
-	if _, err := store.Pool.Exec(ctx, `INSERT INTO diagnostic_sessions (id, device_id, owner_id, status, created_at, updated_at) VALUES ($1, $2, $3, 'open', $4, $4)`, sessionID, deviceID, actor.ID, now); err != nil {
+	if _, err := store.Pool.Exec(ctx, `INSERT INTO diagnostic_sessions (id, device_id, owner_id, status, created_at, updated_at) VALUES ($1, $2, $3, 'active', $4, $4)`, sessionID, deviceID, actor.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	resultBytes, err := json.Marshal(diagnosis.Result{Summary: "turn"})
@@ -211,7 +224,7 @@ func TestValidateCitationsAndRecentMessagesIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 10; i++ {
-		if _, err := store.Pool.Exec(ctx, `INSERT INTO diagnostic_messages (id, session_id, actor_id, content, result_json, created_at) VALUES ($1, $2, $3, $4, $5, $6)`, uuid.New(), sessionID, actor.ID, "turn", resultBytes, now.Add(time.Duration(i)*time.Second)); err != nil {
+		if _, err := store.Pool.Exec(ctx, `INSERT INTO diagnostic_messages (id, session_id, actor_id, content, result_json, result_hash, idempotency_key, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), sessionID, actor.ID, "turn", resultBytes, contentHash, uuid.NewString(), now.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}

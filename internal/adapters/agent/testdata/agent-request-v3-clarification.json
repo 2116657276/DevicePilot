@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "agent.request.v3",
+  "agentRunId": "10000000-0000-4000-8000-000000000001",
+  "sessionId": "10000000-0000-4000-8000-000000000002",
+  "actorId": "10000000-0000-4000-8000-000000000003",
+  "device": {
+    "id": "10000000-0000-4000-8000-000000000004",
+    "brand": "Voron",
+    "model": "V2.4"
+  },
+  "question": "确认使用 Klipper，请说明配置文件如何组织。",
+  "context": {
+    "turn": 1,
+    "confirmedFacts": [],
+    "confirmedIntent": "configuration_organization",
+    "confirmedFirmwareFamily": "",
+    "capabilityId": "voron-config",
+    "capabilityStatus": "needs_clarification",
+    "outstandingQuestions": ["请确认当前固件。"]
+  },
+  "evidencePolicy": {
+    "capabilityId": "voron-config",
+    "manifestId": "exp3-scope-revision-v1",
+    "brand": "Voron",
+    "model": "V2.4",
+    "firmwareFamily": "klipper",
+    "knowledgeLayer": "exact_model",
+    "scopeMode": "scope_revision",
+    "requiredCitationCount": 1,
+    "selectors": [
+      {"sourceId": "voron-v24-configuration-docs", "revision": "rev-1"},
+      {"sourceId": "voron-v24-startup-docs", "revision": "rev-2"}
+    ]
+  },
+  "toolRegistryVersion": "knowledge.read.v1",
+  "deadline": "2030-01-01T00:00:00.123456789Z"
+}

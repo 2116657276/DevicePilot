@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 
@@ -121,13 +122,13 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 		},
 		Question: request.Question,
 		Context: agentConversationWire{
-			Turn:                    request.Context.Turn,
-			ConfirmedFacts:          nonNilStrings(request.Context.ConfirmedFacts),
+			Turn:                    min(request.Context.Turn, 1000),
+			ConfirmedFacts:          agentContextTexts(request.Context.ConfirmedFacts, 8),
 			ConfirmedIntent:         request.Context.ConfirmedIntent,
 			ConfirmedFirmwareFamily: request.Context.ConfirmedFirmwareFamily,
 			CapabilityID:            request.Context.CapabilityID,
 			CapabilityStatus:        string(request.Context.CapabilityStatus),
-			OutstandingQuestions:    nonNilStrings(request.Context.OutstandingQuestions),
+			OutstandingQuestions:    agentContextTexts(request.Context.OutstandingQuestions, 4),
 		},
 		EvidencePolicy:      evidencePolicyWire(request.Evidence),
 		ToolRegistryVersion: AgentToolRegistryVersion,
@@ -185,8 +186,24 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 	return value, nil
 }
 
-func nonNilStrings(values []string) []string {
-	return append([]string{}, values...)
+// Older results can contain longer text than the V3 conversation window
+// accepts. Omit oversized entries so a partial fact cannot change meaning.
+func agentContextTexts(values []string, maxItems int) []string {
+	texts := make([]string, 0, min(maxItems, len(values)))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		units := 0
+		for _, r := range value {
+			units += utf16.RuneLen(r)
+		}
+		if units > 0 && units <= 240 {
+			texts = append(texts, value)
+			if len(texts) == maxItems {
+				break
+			}
+		}
+	}
+	return texts
 }
 
 func (r *HTTPRunner) RuntimeMetadata() (runtime, schemaVersion, orchestrationVersion string) {

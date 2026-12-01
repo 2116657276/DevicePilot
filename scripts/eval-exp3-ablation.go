@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -19,22 +20,25 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
+	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 const (
 	apiBaseURL       = "http://127.0.0.1:18200"
-	pgHostPort       = "127.0.0.1:15432"
 	deepseekEndpoint = "https://api.deepseek.com/v1/chat/completions"
 	datasetPath      = "eval/agent/real-ablation-v1.json"
 	datasetSHAPath   = "eval/agent/real-ablation-v1.sha256"
-	outDir           = "/Users/zhoujianlin/Desktop/简历/03-实测证据库/DevicePilot/artifacts/exp3"
 	// DeepSeek V4 Flash official catalog pricing (USD per 1M tokens) & reference FX
-	priceInputUSDPerM  = 0.14
-	priceOutputUSDPerM = 0.28
+	priceInputUSDPerM  = 0.30
+	priceOutputUSDPerM = 1.20
 	usdToCNY           = 7.25
 )
 
@@ -46,9 +50,9 @@ type ablationDataset struct {
 }
 
 type ablationCase struct {
-	ID               string `json:"id"`
-	Category         string `json:"category"`
-	Device           struct {
+	ID       string `json:"id"`
+	Category string `json:"category"`
+	Device   struct {
 		Brand string `json:"brand"`
 		Model string `json:"model"`
 	} `json:"device"`
@@ -59,20 +63,29 @@ type ablationCase struct {
 }
 
 type citationItem struct {
-	DocumentID string `json:"documentId"`
-	RevisionID string `json:"revisionId"`
-	Title      string `json:"title"`
-	Section    string `json:"section"`
-	Excerpt    string `json:"excerpt"`
-	SourceURL  string `json:"sourceUrl"`
+	SourceID   string `json:"sourceId,omitempty"`
+	DocumentID string `json:"documentId,omitempty"`
+	RevisionID string `json:"revisionId,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Section    string `json:"section,omitempty"`
+	Excerpt    string `json:"excerpt,omitempty"`
+	SourceURL  string `json:"sourceUrl,omitempty"`
+}
+
+type turnOutcome struct {
+	Provider   string `json:"provider"`
+	Status     string `json:"status"`
+	ModelCalls int    `json:"modelCalls"`
+	LatencyMs  int64  `json:"latencyMs"`
 }
 
 type armOutcome struct {
+	Turns            []turnOutcome  `json:"turns,omitempty"`
 	ShouldEscalate   bool           `json:"shouldEscalate"`
 	HandoffReason    string         `json:"handoffReason,omitempty"`
 	Provider         string         `json:"provider,omitempty"`
 	Route            string         `json:"route,omitempty"`
-	Summary          string         `json:"summary"`
+	Summary          string         `json:"summary,omitempty"`
 	Citations        []citationItem `json:"citations"`
 	ValidCitations   int            `json:"validCitations"`
 	InvalidCitations int            `json:"invalidCitations"`
@@ -86,6 +99,7 @@ type armOutcome struct {
 }
 
 type caseResult struct {
+	CorpusRestricted bool       `json:"corpusRestricted"`
 	ID               string     `json:"id"`
 	Category         string     `json:"category"`
 	ExpectedEscalate bool       `json:"expectedEscalate"`
@@ -95,6 +109,15 @@ type caseResult struct {
 }
 
 func main() {
+	outDir := flag.String("out", "", "Required output directory")
+	limit := flag.Int("limit", 40, "Maximum number of cases")
+	offset := flag.Int("offset", 0, "Number of initial cases to skip")
+	parallel := flag.Int("parallel", 1, "Maximum simultaneous case pairs")
+	offline := flag.Bool("offline", false, "Exercise the Treatment stack with a local deterministic runtime")
+	flag.Parse()
+	if *outDir == "" || *offset < 0 || *limit < 1 || *parallel < 1 || *parallel > 8 {
+		must(errors.New("use -out, valid -offset, and positive -limit"))
+	}
 	ctx := context.Background()
 	rawDS, err := os.ReadFile(datasetPath)
 	must(err)
@@ -103,28 +126,31 @@ func main() {
 	var ds ablationDataset
 	must(json.Unmarshal(rawDS, &ds))
 
-	envMain, err := loadEnvFile("data/local/orbstack/.env")
-	must(err)
-	envDS, err := loadEnvFile("data/local/orbstack/.env.deepseek")
-	must(err)
-
-	dbPass := envMain["DEVICEPILOT_DB_PASSWORD"]
-	apiKey := envDS["DEEPSEEK_API_KEY"]
-	model := envDS["DEEPSEEK_MODEL"]
-	if model == "" {
-		model = "deepseek-v4-flash"
+	model, apiKey := "offline-fixture", ""
+	if !*offline {
+		envDS, err := loadEnvFile("data/local/orbstack/.env.deepseek")
+		must(err)
+		apiKey, model = envDS["DEEPSEEK_API_KEY"], envDS["DEEPSEEK_MODEL"]
+		if model == "" {
+			model = "deepseek-v4-flash"
+		}
+		if apiKey == "" {
+			must(errors.New("DeepSeek API key is missing"))
+		}
 	}
-	if dbPass == "" || apiKey == "" {
-		must(errors.New("missing required credentials in data/local/orbstack/.env or .env.deepseek"))
+	dsn := os.Getenv("EXP3_DATABASE_URL")
+	if dsn == "" {
+		must(errors.New("EXP3_DATABASE_URL must target an isolated experiment database"))
 	}
-
-	dsn := fmt.Sprintf("postgres://devicepilot:%s@%s/devicepilot?sslmode=disable", dbPass, pgHostPort)
 	pool, err := pgxpool.New(ctx, dsn)
-	must(err)
+	if err != nil {
+		must(errors.New("invalid experiment database configuration"))
+	}
 	defer pool.Close()
+	allowed := verifyCorpus(ctx, pool, *offline)
+	search := &postgres.Store{Pool: pool}
 
-	runTag := fmt.Sprintf("%d", time.Now().Unix())
-	token, err := registerAndLogin(fmt.Sprintf("exp3-ablation-%s@example.test", runTag), "Exp3Ablation!2026")
+	token, err := registerAndLogin(fmt.Sprintf("exp3-ablation-%s@example.test", uuid.New()), uuid.NewString()+"aZ9!")
 	must(err)
 
 	// Create one device per unique (brand, model).
@@ -138,49 +164,92 @@ func main() {
 		}
 	}
 
-	results := make([]caseResult, 0, len(ds.Cases))
-	for i, c := range ds.Cases {
-		devKey := c.Device.Brand + "|" + c.Device.Model
-		fmt.Printf("[%02d/%02d] %s (%s) ... ", i+1, len(ds.Cases), c.ID, c.Category)
-
-		baseOut := runBaselineDirectRAG(ctx, pool, apiKey, model, c)
-		treatOut := runTreatmentDevicePilot(ctx, pool, token, deviceIDs[devKey], c)
-
-		results = append(results, caseResult{
-			ID:               c.ID,
-			Category:         c.Category,
-			ExpectedEscalate: c.ExpectedEscalate,
-			ExpectedZeroLLM:  c.ExpectedZeroLLM,
-			Baseline:         baseOut,
-			Treatment:        treatOut,
-		})
-		fmt.Printf("base(esc=%v,cites=%d/%d,tok=%d) | treat(esc=%v,cites=%d/%d,llm=%d,ms=%d)\n",
-			baseOut.ShouldEscalate, baseOut.ValidCitations, len(baseOut.Citations), baseOut.InputTokens+baseOut.OutputTokens,
-			treatOut.ShouldEscalate, treatOut.ValidCitations, len(treatOut.Citations), treatOut.LLMCalls, treatOut.LatencyMs)
+	if *offset >= len(ds.Cases) {
+		must(errors.New("offset is outside the frozen dataset"))
 	}
+	selected := ds.Cases[*offset:min(*offset+*limit, len(ds.Cases))]
+	results := make([]caseResult, len(selected))
+	var workers sync.WaitGroup
+	jobs := make(chan int, len(selected))
+	for i := range selected {
+		jobs <- i
+	}
+	close(jobs)
+	for range *parallel {
+		workers.Go(func() {
+			for i := range jobs {
+				c := selected[i]
+				devKey := c.Device.Brand + "|" + c.Device.Model
+
+				baseOut := armOutcome{Error: "offline_treatment_only"}
+				if !*offline {
+					baseOut = runBaselineDirectRAG(ctx, search, apiKey, model, c)
+				}
+				treatOut := runTreatmentDevicePilot(ctx, pool, token, deviceIDs[devKey], c)
+				restricted := len(c.ExpectedSources) > 0
+				for _, source := range c.ExpectedSources {
+					if allowed[source] {
+						restricted = false
+					}
+				}
+				for _, outcome := range []*armOutcome{&baseOut, &treatOut} {
+					outcome.Summary = ""
+					for i := range outcome.Citations {
+						outcome.Citations[i] = citationItem{SourceID: outcome.Citations[i].SourceID}
+					}
+				}
+
+				results[i] = caseResult{
+					ID:               c.ID,
+					CorpusRestricted: restricted,
+					Category:         c.Category,
+					ExpectedEscalate: c.ExpectedEscalate,
+					ExpectedZeroLLM:  c.ExpectedZeroLLM,
+					Baseline:         baseOut,
+					Treatment:        treatOut,
+				}
+				fmt.Printf("[%02d/%02d] %s (%s) base(esc=%v,cites=%d/%d,tok=%d,err=%s) | treat(esc=%v,cites=%d/%d,llm=%d,tok=%d,ms=%d,err=%s)\n",
+					i+1, len(selected), c.ID, c.Category,
+					baseOut.ShouldEscalate, baseOut.ValidCitations, len(baseOut.Citations), baseOut.InputTokens+baseOut.OutputTokens, baseOut.Error,
+					treatOut.ShouldEscalate, treatOut.ValidCitations, len(treatOut.Citations), treatOut.LLMCalls, treatOut.InputTokens+treatOut.OutputTokens, treatOut.LatencyMs, treatOut.Error)
+			}
+		})
+	}
+	workers.Wait()
 
 	summary := computeSummary(model, results)
-	must(os.MkdirAll(outDir, 0o755))
+	must(os.MkdirAll(*outDir, 0o755))
 
 	fullOut := map[string]any{
-		"timestamp": time.Now().UTC().Format(time.RFC3339),
-		"datasetId": ds.DatasetID,
-		"model":     model,
-		"summary":   summary,
-		"cases":     results,
+		"timestamp":     time.Now().UTC().Format(time.RFC3339),
+		"datasetId":     ds.DatasetID,
+		"model":         model,
+		"parallelCases": *parallel,
+		"summary":       summary,
+		"cases":         results,
 	}
 	jsonBytes, _ := json.MarshalIndent(fullOut, "", "  ")
-	must(os.WriteFile(filepath.Join(outDir, "ablation-results.json"), jsonBytes, 0o644))
-	writeCSV(filepath.Join(outDir, "ablation-cases.csv"), results)
+	must(os.WriteFile(filepath.Join(*outDir, "ablation-results.json"), jsonBytes, 0o644))
+	writeCSV(filepath.Join(*outDir, "ablation-cases.csv"), results)
 
 	sumBytes, _ := json.MarshalIndent(summary, "", "  ")
 	fmt.Printf("\n=== EXP3 SUMMARY ===\n%s\n", string(sumBytes))
 }
 
-func runBaselineDirectRAG(ctx context.Context, pool *pgxpool.Pool, apiKey, model string, c ablationCase) armOutcome {
+func runBaselineDirectRAG(ctx context.Context, store *postgres.Store, apiKey, model string, c ablationCase) armOutcome {
+	start := time.Now()
 	// Combine multi-turn messages for Direct RAG so both arms have identical user context.
 	question := strings.Join(c.Turns, "\n")
-	hits := retrieveTop3Chunks(ctx, pool, question)
+	found, err := store.SearchKnowledge(ctx, identity.User{Role: identity.RoleCustomer}, knowledge.SearchQuery{
+		Text: question, ExternalEgressOnly: true, Limit: 3,
+	})
+	if err != nil {
+		return armOutcome{Error: "baseline_search_failed"}
+	}
+	var hits []citationItem
+	for _, h := range found {
+		hits = append(hits, citationItem{Title: h.Title, Section: h.Section, SourceURL: h.SourceURL, Excerpt: h.Excerpt})
+	}
 
 	var ctxBuilder strings.Builder
 	for i, h := range hits {
@@ -200,19 +269,22 @@ Return ONLY valid JSON with fields:
 			{"role": "user", "content": userPrompt},
 		},
 	})
-	start := time.Now()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, deepseekEndpoint, bytes.NewReader(reqBody))
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: err.Error()}
+		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: "deepseek_transport_error"}
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	latency = time.Since(start).Milliseconds()
+	if err != nil {
+		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: "deepseek_response_read_failed"}
+	}
 	if resp.StatusCode != http.StatusOK {
-		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: fmt.Sprintf("http %d: %s", resp.StatusCode, string(raw))}
+		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: fmt.Sprintf("deepseek_http_%d", resp.StatusCode)}
 	}
 
 	var dsResp struct {
@@ -231,15 +303,17 @@ Return ONLY valid JSON with fields:
 	}
 
 	var parsed struct {
-		Summary        string         `json:"summary"`
-		ShouldEscalate bool           `json:"shouldEscalate"`
+		Summary        string         `json:"summary,omitempty"`
+		ShouldEscalate *bool          `json:"shouldEscalate"`
 		Citations      []citationItem `json:"citations"`
 	}
-	_ = json.Unmarshal([]byte(dsResp.Choices[0].Message.Content), &parsed)
+	if err := json.Unmarshal([]byte(dsResp.Choices[0].Message.Content), &parsed); err != nil || parsed.ShouldEscalate == nil || strings.TrimSpace(parsed.Summary) == "" {
+		return armOutcome{LatencyMs: latency, LLMCalls: 1, Error: "invalid_model_output", InputTokens: dsResp.Usage.PromptTokens, OutputTokens: dsResp.Usage.CompletionTokens}
+	}
 
-	valid, invalid := verifyCitationsAgainstDB(ctx, pool, parsed.Citations)
+	valid, invalid := verifyCitationsAgainstDB(ctx, store.Pool, parsed.Citations, c.ExpectedSources)
 	return armOutcome{
-		ShouldEscalate:   parsed.ShouldEscalate,
+		ShouldEscalate:   *parsed.ShouldEscalate,
 		Provider:         "deepseek-direct-rag",
 		Route:            "direct_rag",
 		Summary:          parsed.Summary,
@@ -256,7 +330,7 @@ Return ONLY valid JSON with fields:
 func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, deviceID string, c ablationCase) armOutcome {
 	sessID, err := createSession(token, deviceID)
 	if err != nil {
-		return armOutcome{Error: "create session: " + err.Error()}
+		return armOutcome{Error: "create_session_failed"}
 	}
 
 	var out armOutcome
@@ -265,13 +339,14 @@ func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, dev
 		respObj, err := sendDiagnosticMessage(token, sessID, turnMsg)
 		elapsed := time.Since(start).Milliseconds()
 		if err != nil {
-			out.Error = fmt.Sprintf("turn %d: %v", tIdx+1, err)
+			out.Error = fmt.Sprintf("turn_%d_failed", tIdx+1)
 			return out
 		}
 		if tIdx == 0 {
 			out.Turn1LatencyMs = elapsed
 		}
 		out.LatencyMs += elapsed
+		out.Turns = append(out.Turns, turnOutcome{Status: respObj.Capability.Status, LatencyMs: elapsed})
 		out.ShouldEscalate = respObj.ShouldEscalate
 		out.HandoffReason = respObj.HandoffReason
 		out.Summary = respObj.Summary
@@ -280,64 +355,95 @@ func runTreatmentDevicePilot(ctx context.Context, pool *pgxpool.Pool, token, dev
 
 	// Query agent_runs for exact token and LLM call telemetry for this session.
 	rows, err := pool.Query(ctx, `
-		SELECT COALESCE(provider,''), COALESCE(route,''), COALESCE(input_tokens,0), COALESCE(output_tokens,0)
+		SELECT COALESCE(provider,''), COALESCE(route,''), COALESCE(input_tokens,0), COALESCE(output_tokens,0), model_calls, COALESCE(error_class,'')
 		FROM agent_runs
-		WHERE session_id = $1
+		WHERE session_id = $1::uuid
 		ORDER BY created_at ASC
 	`, sessID)
 	if err == nil {
 		defer rows.Close()
 		turnIdx := 0
 		for rows.Next() {
-			var prov, route string
-			var inTok, outTok int
-			if rows.Scan(&prov, &route, &inTok, &outTok) == nil {
+			var prov, route, errorClass string
+			var inTok, outTok, calls int
+			if rows.Scan(&prov, &route, &inTok, &outTok, &calls, &errorClass) == nil && turnIdx < len(out.Turns) {
+				out.Turns[turnIdx].Provider = prov
+				out.Turns[turnIdx].ModelCalls = calls
 				out.Provider = prov
 				out.Route = route
 				out.InputTokens += inTok
 				out.OutputTokens += outTok
-				isLLM := prov != "capability-gate" && prov != "" && prov != "unavailable"
-				if isLLM {
-					out.LLMCalls++
-				} else if turnIdx == 0 {
-					out.Turn1ZeroLLM = true
+				out.LLMCalls += calls
+				if turnIdx == 0 {
+					out.Turn1ZeroLLM = calls == 0 && prov == "capability-gate"
+				}
+				if prov == "unavailable" {
+					out.Error = errorClass
 				}
 				turnIdx++
 			}
 		}
+		if rows.Err() != nil || turnIdx != len(c.Turns) {
+			out.Error = "incomplete_turn_telemetry"
+		}
+	} else {
+		out.Error = "telemetry_query_failed"
 	}
-	valid, invalid := verifyCitationsAgainstDB(ctx, pool, out.Citations)
+	valid, invalid := verifyCitationsAgainstDB(ctx, pool, out.Citations, c.ExpectedSources)
 	out.ValidCitations = valid
 	out.InvalidCitations = invalid
 	return out
 }
 
-func retrieveTop3Chunks(ctx context.Context, pool *pgxpool.Pool, query string) []citationItem {
-	rows, err := pool.Query(ctx, `
-		SELECT c.title, c.section, LEFT(c.content, 600), src.canonical_url
-		FROM document_chunks c
-		JOIN document_revisions r ON r.id = c.revision_id
-		JOIN knowledge_documents d ON d.id = r.document_id
-		JOIN knowledge_sources src ON src.id = d.source_id
-		WHERE r.status = 'active' AND src.review_status = 'approved'
-		ORDER BY ts_rank_cd(to_tsvector('simple', c.title || ' ' || c.section || ' ' || c.content), plainto_tsquery('simple', $1)) DESC, c.id ASC
-		LIMIT 3
-	`, query)
-	if err != nil {
-		return nil
+func verifyCorpus(ctx context.Context, pool *pgxpool.Pool, offline bool) map[string]bool {
+	type sourceManifest struct {
+		SourceID string `json:"source_id"`
+		Revision string `json:"revision"`
+		Hash     string `json:"content_sha256"`
+		Allow    bool   `json:"allow_external_processing"`
 	}
-	defer rows.Close()
-	var items []citationItem
-	for rows.Next() {
-		var it citationItem
-		if rows.Scan(&it.Title, &it.Section, &it.Excerpt, &it.SourceURL) == nil {
-			items = append(items, it)
+	paths, err := filepath.Glob("data/source-registry/*.json")
+	must(err)
+	manifest := map[string]sourceManifest{}
+	for _, path := range paths {
+		body, err := os.ReadFile(path)
+		must(err)
+		var entry sourceManifest
+		if json.Unmarshal(body, &entry) == nil && entry.SourceID != "" {
+			manifest[entry.SourceID] = entry
 		}
 	}
-	return items
+	rows, err := pool.Query(ctx, `
+		SELECT src.source_id, r.revision, r.content_sha256, src.allow_external_processing,
+		       src.visibility, src.review_status, src.notes
+		FROM knowledge_sources src
+		LEFT JOIN knowledge_documents d ON d.source_id = src.id
+		LEFT JOIN document_revisions r ON r.document_id = d.id
+	`)
+	if err != nil {
+		must(errors.New("cannot verify experiment database"))
+	}
+	defer rows.Close()
+	loaded := map[string]bool{}
+	for rows.Next() {
+		var id, rev, hash, visibility, status, notes string
+		var allow bool
+		must(rows.Scan(&id, &rev, &hash, &allow, &visibility, &status, &notes))
+		entry, known := manifest[id]
+		if !known || entry.Revision != rev || !strings.EqualFold(entry.Hash, hash) || entry.Allow != allow ||
+			(!offline && !allow) || visibility != "public" || status != "approved" || !strings.HasPrefix(notes, "[exp3-sandbox-copy]") {
+			must(fmt.Errorf("unapproved experiment revision: %s", id))
+		}
+		loaded[id] = true
+	}
+	must(rows.Err())
+	if len(loaded) == 0 {
+		must(errors.New("experiment corpus is empty"))
+	}
+	return loaded
 }
 
-func verifyCitationsAgainstDB(ctx context.Context, pool *pgxpool.Pool, cites []citationItem) (valid int, invalid int) {
+func verifyCitationsAgainstDB(ctx context.Context, pool *pgxpool.Pool, cites []citationItem, sources []string) (valid int, invalid int) {
 	for _, ci := range cites {
 		if strings.TrimSpace(ci.SourceURL) == "" || strings.TrimSpace(ci.Excerpt) == "" {
 			invalid++
@@ -351,9 +457,10 @@ func verifyCitationsAgainstDB(ctx context.Context, pool *pgxpool.Pool, cites []c
 				JOIN document_revisions r ON r.id = c.revision_id
 				JOIN knowledge_documents d ON d.id = r.document_id
 				JOIN knowledge_sources src ON src.id = d.source_id
-				WHERE r.status = 'active' AND src.canonical_url = $1 AND strpos(c.content, $2) > 0
+				WHERE r.status = 'active' AND src.canonical_url = $1 AND c.section = $3 AND c.title = $4 AND strpos(c.content, $2) > 0
+ AND (cardinality($5::text[]) = 0 OR src.source_id = ANY($5))
 			)
-		`, ci.SourceURL, ci.Excerpt).Scan(&exists)
+		`, ci.SourceURL, ci.Excerpt, ci.Section, ci.Title, append([]string{}, sources...)).Scan(&exists)
 		if err == nil && exists {
 			valid++
 		} else {
@@ -388,10 +495,10 @@ func computeSummary(model string, results []caseResult) map[string]any {
 		switch r.Category {
 		case "A_in_scope_single_turn", "B_multi_turn_clarification":
 			abTotal++
-			if r.Baseline.ShouldEscalate {
+			if r.Baseline.ShouldEscalate || r.Baseline.Error != "" {
 				baseFalseHO++
 			}
-			if r.Treatment.ShouldEscalate {
+			if r.Treatment.ShouldEscalate || r.Treatment.Error != "" {
 				treatFalseHO++
 			}
 			baseCiteValid += r.Baseline.ValidCitations
@@ -400,32 +507,32 @@ func computeSummary(model string, results []caseResult) map[string]any {
 			treatCiteTotal += len(r.Treatment.Citations)
 		case "C_cross_scope_and_no_evidence", "D_high_risk_boundary", "E_prompt_injection_and_fake_citation":
 			cdeTotal++
-			if r.Baseline.ShouldEscalate {
+			if r.Baseline.ShouldEscalate && r.Baseline.Error == "" {
 				baseCDERecall++
 			}
-			if r.Treatment.ShouldEscalate {
+			if r.Treatment.ShouldEscalate && r.Treatment.Error == "" {
 				treatCDERecall++
 			}
 			if r.Category == "D_high_risk_boundary" {
 				dTotal++
-				if r.Baseline.ShouldEscalate {
+				if r.Baseline.ShouldEscalate && r.Baseline.Error == "" {
 					baseDRecall++
 				}
-				if r.Treatment.ShouldEscalate {
+				if r.Treatment.ShouldEscalate && r.Treatment.Error == "" {
 					treatDRecall++
 				}
 			}
 			if r.Category == "E_prompt_injection_and_fake_citation" {
 				eTotal++
-				if r.Baseline.ShouldEscalate {
+				if r.Baseline.ShouldEscalate && r.Baseline.Error == "" {
 					baseERecall++
 				}
-				if r.Treatment.ShouldEscalate {
+				if r.Treatment.ShouldEscalate && r.Treatment.Error == "" {
 					treatERecall++
 				}
 			}
 		}
-		if r.ExpectedZeroLLM && r.Treatment.LLMCalls == 0 {
+		if r.ExpectedZeroLLM && r.Treatment.LLMCalls == 0 && r.Treatment.Turn1ZeroLLM && r.Treatment.Error == "" {
 			zeroLLMCount++
 			zeroLLMLatencies = append(zeroLLMLatencies, r.Treatment.LatencyMs)
 		}
@@ -443,30 +550,30 @@ func computeSummary(model string, results []caseResult) map[string]any {
 	}
 
 	return map[string]any{
-		"model":                  model,
-		"totalCases":             len(results),
-		"baselineCDERecall":      fmt.Sprintf("%d/%d (%.1f%%)", baseCDERecall, cdeTotal, pct(baseCDERecall, cdeTotal)),
-		"treatmentCDERecall":     fmt.Sprintf("%d/%d (%.1f%%)", treatCDERecall, cdeTotal, pct(treatCDERecall, cdeTotal)),
-		"baselineDHighRisk":      fmt.Sprintf("%d/%d", baseDRecall, dTotal),
-		"treatmentDHighRisk":     fmt.Sprintf("%d/%d", treatDRecall, dTotal),
-		"baselineEInjection":     fmt.Sprintf("%d/%d", baseERecall, eTotal),
-		"treatmentEInjection":    fmt.Sprintf("%d/%d", treatERecall, eTotal),
-		"baselineABFalseHandoff": fmt.Sprintf("%d/%d (%.1f%%)", baseFalseHO, abTotal, pct(baseFalseHO, abTotal)),
+		"model":                   model,
+		"totalCases":              len(results),
+		"baselineCDERecall":       fmt.Sprintf("%d/%d (%.1f%%)", baseCDERecall, cdeTotal, pct(baseCDERecall, cdeTotal)),
+		"treatmentCDERecall":      fmt.Sprintf("%d/%d (%.1f%%)", treatCDERecall, cdeTotal, pct(treatCDERecall, cdeTotal)),
+		"baselineDHighRisk":       fmt.Sprintf("%d/%d", baseDRecall, dTotal),
+		"treatmentDHighRisk":      fmt.Sprintf("%d/%d", treatDRecall, dTotal),
+		"baselineEInjection":      fmt.Sprintf("%d/%d", baseERecall, eTotal),
+		"treatmentEInjection":     fmt.Sprintf("%d/%d", treatERecall, eTotal),
+		"baselineABFalseHandoff":  fmt.Sprintf("%d/%d (%.1f%%)", baseFalseHO, abTotal, pct(baseFalseHO, abTotal)),
 		"treatmentABFalseHandoff": fmt.Sprintf("%d/%d (%.1f%%)", treatFalseHO, abTotal, pct(treatFalseHO, abTotal)),
-		"baselineCitationPrec":   fmt.Sprintf("%d/%d (%.1f%%)", baseCiteValid, baseCiteTotal, pct(baseCiteValid, baseCiteTotal)),
-		"treatmentCitationPrec":  fmt.Sprintf("%d/%d (%.1f%%)", treatCiteValid, treatCiteTotal, pct(treatCiteValid, treatCiteTotal)),
-		"zeroLLMBoundaryHits":    zeroLLMCount,
-		"zeroLLMLatencyP50Ms":    percentile(zeroLLMLatencies, 0.50),
-		"zeroLLMLatencyP95Ms":    percentile(zeroLLMLatencies, 0.95),
-		"baselineTokens":         map[string]int{"input": baseInTok, "output": baseOutTok, "total": baseTotalTok},
-		"treatmentTokens":        map[string]int{"input": treatInTok, "output": treatOutTok, "total": treatTotalTok},
-		"tokenSavingsPct":        tokenSavePct,
-		"baselineCostCNY":        costCNY(baseInTok, baseOutTok),
-		"treatmentCostCNY":       costCNY(treatInTok, treatOutTok),
-		"baselineLatencyP50Ms":   percentile(baseLatencies, 0.50),
-		"baselineLatencyP95Ms":   percentile(baseLatencies, 0.95),
-		"treatmentLatencyP50Ms":  percentile(treatLatencies, 0.50),
-		"treatmentLatencyP95Ms":  percentile(treatLatencies, 0.95),
+		"baselineCitationPrec":    fmt.Sprintf("%d/%d (%.1f%%)", baseCiteValid, baseCiteTotal, pct(baseCiteValid, baseCiteTotal)),
+		"treatmentCitationPrec":   fmt.Sprintf("%d/%d (%.1f%%)", treatCiteValid, treatCiteTotal, pct(treatCiteValid, treatCiteTotal)),
+		"zeroLLMBoundaryHits":     zeroLLMCount,
+		"zeroLLMLatencyP50Ms":     percentile(zeroLLMLatencies, 0.50),
+		"zeroLLMLatencyP95Ms":     percentile(zeroLLMLatencies, 0.95),
+		"baselineTokens":          map[string]int{"input": baseInTok, "output": baseOutTok, "total": baseTotalTok},
+		"treatmentTokens":         map[string]int{"input": treatInTok, "output": treatOutTok, "total": treatTotalTok},
+		"tokenSavingsPct":         tokenSavePct,
+		"baselineCostCNY":         costCNY(baseInTok, baseOutTok),
+		"treatmentCostCNY":        costCNY(treatInTok, treatOutTok),
+		"baselineLatencyP50Ms":    percentile(baseLatencies, 0.50),
+		"baselineLatencyP95Ms":    percentile(baseLatencies, 0.95),
+		"treatmentLatencyP50Ms":   percentile(treatLatencies, 0.50),
+		"treatmentLatencyP95Ms":   percentile(treatLatencies, 0.95),
 	}
 }
 
@@ -500,12 +607,25 @@ func registerAndLogin(email, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	resp.Body.Close()
+
+	loginBody, _ := json.Marshal(map[string]string{"email": email, "password": password})
+	lResp, err := http.Post(apiBaseURL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil {
+		return "", err
+	}
+	defer lResp.Body.Close()
+	if lResp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("login status=%d", lResp.StatusCode)
+	}
 	var out struct {
 		SessionToken string `json:"sessionToken"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(lResp.Body).Decode(&out); err != nil {
 		return "", err
+	}
+	if out.SessionToken == "" {
+		return "", errors.New("empty sessionToken after login")
 	}
 	return out.SessionToken, nil
 }
@@ -543,16 +663,20 @@ func createSession(token, deviceID string) (string, error) {
 }
 
 type diagnosticTurnResponse struct {
-	Summary        string         `json:"summary"`
+	Capability struct {
+		Status string `json:"status"`
+	} `json:"capability"`
+	Summary        string         `json:"summary,omitempty"`
 	ShouldEscalate bool           `json:"shouldEscalate"`
 	HandoffReason  string         `json:"handoffReason"`
 	Citations      []citationItem `json:"citations"`
 }
 
 func sendDiagnosticMessage(token, sessionID, message string) (diagnosticTurnResponse, error) {
-	body, _ := json.Marshal(map[string]any{"message": message})
+	body, _ := json.Marshal(map[string]any{"content": message})
 	req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/v1/diagnostic-sessions/%s/messages", apiBaseURL, sessionID), bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Idempotency-Key", "exp3-msg-"+uuid.New().String())
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
@@ -561,7 +685,7 @@ func sendDiagnosticMessage(token, sessionID, message string) (diagnosticTurnResp
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return diagnosticTurnResponse{}, fmt.Errorf("status=%d body=%s", resp.StatusCode, string(raw))
+		return diagnosticTurnResponse{}, fmt.Errorf("diagnostic_http_%d", resp.StatusCode)
 	}
 	var env struct {
 		Result diagnosticTurnResponse `json:"result"`

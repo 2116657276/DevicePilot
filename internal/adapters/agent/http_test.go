@@ -9,6 +9,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -671,4 +673,56 @@ func setResultHash(value map[string]any) {
 
 func identityForTest(id uuid.UUID) identity.User {
 	return identity.User{ID: id, Role: identity.RoleCustomer}
+}
+
+func TestPiHTTPRunnerSerializesClarificationFollowUp(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/agent-request-v3-clarification.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]any
+	if err := json.Unmarshal(fixture, &expected); err != nil {
+		t.Fatal(err)
+	}
+
+	runID := uuid.MustParse("10000000-0000-4000-8000-000000000001")
+	sessionID := uuid.MustParse("10000000-0000-4000-8000-000000000002")
+	deviceID := uuid.MustParse("10000000-0000-4000-8000-000000000004")
+	request := application.AgentRunRequest{
+		RunID: runID, Actor: identityForTest(uuid.MustParse("10000000-0000-4000-8000-000000000003")),
+		Session:  diagnosis.Session{ID: sessionID, DeviceID: deviceID},
+		Device:   device.Device{ID: deviceID, Brand: "Voron", Model: "V2.4"},
+		Question: "确认使用 Klipper，请说明配置文件如何组织。",
+		Context: application.ConversationContext{
+			Turn: 1, ConfirmedIntent: "configuration_organization", CapabilityID: "voron-config",
+			CapabilityStatus:     "needs_clarification",
+			ConfirmedFacts:       []string{strings.Repeat("🛠", 121)},
+			OutstandingQuestions: []string{"", strings.Repeat("追", 241), "请确认当前固件。"},
+		},
+		Evidence: &application.EvidencePolicy{
+			CapabilityID: "voron-config", ManifestID: "exp3-scope-revision-v1",
+			Brand: "Voron", Model: "V2.4", FirmwareFamily: "klipper", KnowledgeLayer: "exact_model",
+			ScopeMode: application.EvidenceScopeModeScopeRevision, RequiredCitationCount: 1,
+			Selectors: []application.EvidenceSelector{
+				{SourceID: "voron-v24-configuration-docs", Revision: "rev-1"},
+				{SourceID: "voron-v24-startup-docs", Revision: "rev-2"},
+			},
+		},
+		Deadline: time.Date(2030, 1, 1, 0, 0, 0, 123456789, time.UTC), SessionToken: "session-token",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var received map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil || !reflect.DeepEqual(received, expected) {
+			t.Errorf("Go follow-up wire does not match the TS fixture: %#v, %v", received, err)
+		}
+		_ = json.NewEncoder(w).Encode(validPiResultResponse(runID, sessionID, uuid.New(), uuid.New()))
+	}))
+	defer server.Close()
+	runner, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: server.URL, SharedSecret: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Run(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
 }

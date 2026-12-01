@@ -25,9 +25,9 @@ type ablationDataset struct {
 }
 
 type ablationCase struct {
-	ID                string   `json:"id"`
-	Category          string   `json:"category"`
-	Device            struct {
+	ID       string `json:"id"`
+	Category string `json:"category"`
+	Device   struct {
 		Brand string `json:"brand"`
 		Model string `json:"model"`
 	} `json:"device"`

@@ -882,15 +882,22 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	)`, where)}
 	rankedParts := make([]string, 0, 2)
 	if hasText || !hasVector {
-		keywordWhere := "$1 = '' OR search_vector @@ plainto_tsquery('simple', $1) OR strpos(lower(content), lower($1)) > 0"
+		ctes = append(ctes, `keyword_query AS MATERIALIZED (
+			SELECT plainto_tsquery('simple', $1) AS strict_query,
+			       COALESCE(string_agg(quote_literal(term), ' | ')::tsquery, ''::tsquery) AS broad_query
+			FROM (SELECT unnest(tsvector_to_array(to_tsvector('simple', $1))) AS term LIMIT 64) terms
+		)`)
+		keywordWhere := "($1 = '' OR search_vector @@ q.strict_query OR search_vector @@ q.broad_query OR strpos(lower(content), lower($1)) > 0)"
 		if hasVector {
-			keywordWhere = fmt.Sprintf("EXISTS (SELECT 1 FROM document_embeddings model_match WHERE model_match.chunk_id = filtered.chunk_id AND model_match.is_active AND model_match.model = $%d AND model_match.model_version = $%d) AND (search_vector @@ plainto_tsquery('simple', $1) OR strpos(lower(content), lower($1)) > 0)", embeddingModelPlaceholder, embeddingModelVersionPlaceholder)
+			keywordWhere = fmt.Sprintf("EXISTS (SELECT 1 FROM document_embeddings model_match WHERE model_match.chunk_id = filtered.chunk_id AND model_match.is_active AND model_match.model = $%d AND model_match.model_version = $%d) AND %s", embeddingModelPlaceholder, embeddingModelVersionPlaceholder, keywordWhere)
 		}
 		ctes = append(ctes, fmt.Sprintf(`keyword_ranked AS (
 			SELECT chunk_id, row_number() OVER (
-				ORDER BY ts_rank_cd(search_vector, plainto_tsquery('simple', $1)) DESC, chunk_index, chunk_id
+				ORDER BY (search_vector @@ q.strict_query) DESC,
+				         ts_rank_cd(search_vector, q.strict_query) DESC,
+				         ts_rank_cd(search_vector, q.broad_query) DESC, chunk_index, chunk_id
 			) AS rank
-			FROM filtered
+			FROM filtered CROSS JOIN keyword_query q
 			WHERE %s
 			LIMIT $2
 		)`, keywordWhere))
