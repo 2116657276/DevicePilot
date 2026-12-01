@@ -7,7 +7,7 @@
   "retrieved_at": "2026-08-06T15:53:42Z",
   "revision": "tag-V2.4r2",
   "license": "GPL-3.0-only",
-  "allowed_use": "local indexing and citation only; preserve attribution and license; no external model processing",
+  "allowed_use": "local indexing and citation; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "6b5f8835009701260b1290dd220ab3877dcce7b1fd8612b729328de5af04e561",
   "applicable_brands": ["Voron"],
   "applicable_models": ["V2.4", "V2.4r2"],
@@ -17,10 +17,10 @@
   "document_type": "reference",
   "file_media_type": "text/markdown",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
   "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
-  "reviewed_at": "2026-08-06T15:53:42Z",
-  "notes": "固定 V2.4r2 tag；仅保存 README，不下载 Voron 仓库源码。"
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "固定 V2.4r2 tag；仅保存 README，不下载 Voron 仓库源码。 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }

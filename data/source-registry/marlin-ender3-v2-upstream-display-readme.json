@@ -7,17 +7,17 @@
   "retrieved_at": "2026-08-02T12:30:00Z",
   "revision": "2.1.2.7@3b8ab730b259e1388646050855aa133c85a077cb",
   "license": "GPL-3.0-only",
-  "allowed_use": "local indexing and citation as upstream Marlin knowledge scoped to the fixed Creality Ender-3 V2 product slice; preserve attribution and license",
+  "allowed_use": "local indexing and citation as upstream Marlin knowledge scoped to the fixed Creality Ender-3 V2 product slice; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "58d03efc5899e9b4a5ea77f6cb719ae545bcb9e4fd1627775f11d4cc67d331ad",
   "applicable_brands": ["Creality"],
   "applicable_models": ["Ender-3 V2", "Ender-3 V2 (4.2.7 mainboard)"],
   "document_type": "configuration",
   "file_media_type": "text/markdown",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
-  "reviewer_id": "00000000-0000-0000-0000-000000000001",
-  "reviewed_at": "2026-08-02T12:30:00Z",
-  "notes": "Display notes are upstream firmware context; hardware claims remain subject to the Creality source boundary."
+  "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "Display notes are upstream firmware context; hardware claims remain subject to the Creality source boundary. 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }

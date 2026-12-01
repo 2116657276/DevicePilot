@@ -7,7 +7,7 @@
   "retrieved_at": "2026-08-06T15:53:42Z",
   "revision": "commit-bf6cbd3932a58b8a57c8adf0fd72d003d9b2dc92",
   "license": "GPL-3.0-only",
-  "allowed_use": "local indexing and citation only; preserve attribution and license; no external model processing",
+  "allowed_use": "local indexing and citation; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "2d9840ae49d08a3a280efe548881178c05fc0a72be3537fd69c8c6465f2e0fb8",
   "applicable_brands": ["Voron"],
   "applicable_models": ["V2.4", "V2.4r2"],
@@ -17,10 +17,10 @@
   "document_type": "troubleshooting",
   "file_media_type": "text/markdown",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
   "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
-  "reviewed_at": "2026-08-06T15:53:42Z",
-  "notes": "固定文档仓库 commit；只作为安全的只读故障排查依据。"
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "固定文档仓库 commit；只作为安全的只读故障排查依据。 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }

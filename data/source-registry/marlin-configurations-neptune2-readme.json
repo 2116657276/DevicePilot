@@ -7,7 +7,7 @@
   "retrieved_at": "2026-08-04T16:32:48Z",
   "revision": "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022",
   "license": "GPL-3.0-only",
-  "allowed_use": "local indexing and citation as an Elegoo Neptune family Marlin configuration guide; preserve GPL-3.0 attribution and license",
+  "allowed_use": "local indexing and citation as an Elegoo Neptune family Marlin configuration guide; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "37b833f866f590feccfd30ec674d499d6e384123e1b6210642087aca4034525a",
   "applicable_brands": ["Elegoo"],
   "applicable_models": ["Neptune"],
@@ -15,10 +15,10 @@
   "document_type": "configuration",
   "file_media_type": "text/markdown",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
   "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
-  "reviewed_at": "2026-08-05T04:15:26Z",
-  "notes": "人工审核通过：README 明确覆盖 Neptune 2/2D/2S，按 Elegoo Neptune 型号族的 model_family 证据引用；不能外推到其他 Elegoo 型号。"
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "人工审核通过：README 明确覆盖 Neptune 2/2D/2S，按 Elegoo Neptune 型号族的 model_family 证据引用；不能外推到其他 Elegoo 型号。 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }

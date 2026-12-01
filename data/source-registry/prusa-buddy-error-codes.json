@@ -7,7 +7,7 @@
   "retrieved_at": "2026-08-02T12:30:00Z",
   "revision": "commit-a47be528d1ceb30c2ed6adc07b9b712de335ab73",
   "license": "GPL-3.0-only",
-  "allowed_use": "independent Prusa candidate for local error-code retrieval and comparison; never use as Creality device evidence",
+  "allowed_use": "independent Prusa candidate for local error-code retrieval and comparison; never use as Creality device evidence; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "65ac620231ead12a1d34650e11b3409a4cd927005374d9f0466f7a66500d4089",
   "applicable_brands": ["Prusa"],
   "applicable_models": ["MINI", "MK4", "MK4S", "XL", "iX", "MK3.5", "MK3.9", "COREONE"],
@@ -16,10 +16,10 @@
   "document_type": "fault_code",
   "file_media_type": "text/yaml",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
   "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
-  "reviewed_at": "2026-08-06T15:53:42Z",
-  "notes": "人工审核通过：仅作为独立 Prusa Buddy 故障码语料；只匹配 Prusa 型号，不得作为其他品牌证据。MMU、SLA 和 troubleshooting PDF 继续保持候选。"
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "人工审核通过：仅作为独立 Prusa Buddy 故障码语料；只匹配 Prusa 型号，不得作为其他品牌证据。MMU、SLA 和 troubleshooting PDF 继续保持候选。 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }

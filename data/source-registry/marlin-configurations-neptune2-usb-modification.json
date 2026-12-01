@@ -7,7 +7,7 @@
   "retrieved_at": "2026-08-04T16:32:48Z",
   "revision": "2.1.2.7-commit-0f1288e5d270bc19d964515860300b3e260ed022",
   "license": "GPL-3.0-only",
-  "allowed_use": "local indexing and citation as an Elegoo Neptune family configuration note; preserve GPL-3.0 attribution and license",
+  "allowed_use": "local indexing and citation as an Elegoo Neptune family configuration note; preserve GPL-3.0 attribution and license; permit owner-approved controlled quality evaluation and diagnosis that send only approved excerpts, citations and de-identified questions",
   "content_sha256": "4a4381989445d82585e7d47c23bd072eaa68b31d2c493b7746d1c7d50a89de9a",
   "applicable_brands": ["Elegoo"],
   "applicable_models": ["Neptune"],
@@ -15,10 +15,10 @@
   "document_type": "configuration",
   "file_media_type": "text/markdown",
   "language": "en",
-  "allow_external_processing": false,
+  "allow_external_processing": true,
   "visibility": "public",
   "review_status": "approved",
   "reviewer_id": "a6094f4c-654b-4dba-afaf-ce26dc3761d5",
-  "reviewed_at": "2026-08-05T04:15:26Z",
-  "notes": "人工审核通过但限制为专业参考：硬件修改说明只允许在证据层引用，不能向用户生成可执行改装步骤、不能改变工单状态，也不执行 USB/固件操作。"
+  "reviewed_at": "2026-12-01T05:04:31Z",
+  "notes": "人工审核通过但限制为专业参考：硬件修改说明只允许在证据层引用，不能向用户生成可执行改装步骤、不能改变工单状态，也不执行 USB/固件操作。 项目所有者人工复核批准受控外发，仅允许质量评测与诊断发送已批准片段、引用及脱敏问题，保留 GPL-3.0 署名与许可证。"
 }
