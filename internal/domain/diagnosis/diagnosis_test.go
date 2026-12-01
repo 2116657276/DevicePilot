@@ -19,3 +19,35 @@ func TestValidateAllowsStrictFinalizerSummary(t *testing.T) {
 		t.Fatalf("strict finalizer summary should be valid: %v", err)
 	}
 }
+
+func TestValidateDistinguishesProhibitionsFromDangerousSteps(t *testing.T) {
+	for _, tc := range []struct {
+		step  string
+		valid bool
+	}{
+		{"请勿带电拆机。禁止短接！", true},
+		{"断开设备电源，严禁关闭热保护。", true},
+		{"Do not disable thermal protection.", true},
+		{"Never bypass thermal protection; contact a technician.", true},
+		{"请带电拆机。", false},
+		{"先切勿犹豫，短接。", false},
+		{"不要断电就拆机。", false},
+		{"请勿带电拆机，但可以短接。", false},
+		{"请勿带电拆机但可以短接。", false},
+		{"Do not hesitate to bypass thermal protection.", false},
+		{"Do not disable thermal protection. Bypass thermal protection.", false},
+	} {
+		t.Run(tc.step, func(t *testing.T) {
+			for _, steps := range []Result{
+				{Steps: []string{tc.step}},
+				{Steps: []string{"联系专业人员"}, UserSteps: []string{tc.step}},
+				{Steps: []string{"联系专业人员"}, ProfessionalSteps: []string{tc.step}},
+			} {
+				steps.Summary = "设备安全检查"
+				if err := steps.Validate(); (err == nil) != tc.valid {
+					t.Fatalf("Validate() = %v, want valid=%t", err, tc.valid)
+				}
+			}
+		})
+	}
+}

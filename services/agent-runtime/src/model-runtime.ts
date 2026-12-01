@@ -18,6 +18,7 @@ import {
 import {
   CitationEvidenceSchema,
   ControlledHandoffError,
+  normalizeModelHandoffReason,
   StrictModelOutputSchema,
   type CitationEvidence,
   type AgentRequestV3,
@@ -40,7 +41,7 @@ const SYSTEM_PROMPT = [
   "每个 assistant turn 最多请求一个知识工具；如果收到 tool_call_deferred，必须等待下一轮再决定是否仍需调用。",
   "上游官方技术文档为英文，调用 search_knowledge 或 lookup_fault_code 时必须使用简短英文技术关键词（1–3 个词，如 printer.cfg、Mainsail、stepper_x、belt tension、XX101），避免传入长中文句子。",
   "steps 与 userSteps 至少各包含 1 条非空建议；handoffReason 只能为 null 或简短英文原因码（如 no_evidence、evidence_conflict、safety_risk，不超过 64 字符）。",
-  "search_knowledge 或 lookup_fault_code 返回足以回答核心问题的权威摘录后，立即以现有证据输出最终 JSON，不要为次要背景反复调用 get_document_section。若问题要求多个故障码，先核对各自证据。",
+  "当所有核心子问题均有直接权威证据后，立即输出最终 JSON，不要为次要背景反复调用 get_document_section。若摘录缺少用户明确点名的配置参数说明，在预算内用该英文参数原名补查一次 search_knowledge。多个故障码须分别核对。citationIndexes 只选择直接支撑回答结论的证据。安全接管时将具体危险及禁止事项写在 risks，steps 和 userSteps 只写停机、保持安全距离、联系专业人员等安全下一步。",
   "仅在证据不足时，search_knowledge 返回 empty_result 后可用更精简的英文关键词重试一次；仍无足够证据时返回 no_evidence handoff。其他工具返回空结果时，不要重复相同调用。",
 ].join("\n");
 
@@ -204,7 +205,7 @@ export class PiDiagnosticRuntime implements ModelRuntime {
       const last = messages.at(-1);
       if (!last || last.stopReason === "error" || last.stopReason === "aborted") throw new Error("Pi model call failed");
       const text = last.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
-      const parsed = StrictModelOutputSchema.omit({ usage: true }).parse(parseJsonObject(text));
+      const parsed = StrictModelOutputSchema.omit({ usage: true }).parse(normalizeModelHandoffReason(parseJsonObject(text)));
       const usage = messages.reduce((sum, message) => ({
         inputTokens: sum.inputTokens + message.usage.input,
         outputTokens: sum.outputTokens + message.usage.output,

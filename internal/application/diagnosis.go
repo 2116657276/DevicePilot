@@ -225,6 +225,13 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		resolved := ResolveCapabilityWithContext(*s.capabilityManifest, dev, CapabilityDecisionContext{Question: content, Turn: conversationContext.Turn, ConfirmedFacts: conversationContext.ConfirmedFacts, ConfirmedIntent: conversationContext.ConfirmedIntent, ConfirmedFirmwareFamily: conversationContext.ConfirmedFirmwareFamily})
 		capabilityResolution = &resolved
 		if resolved.Summary.Status == capability.StatusSupported && resolved.Capability != nil {
+			conversationContext.CapabilityID = resolved.Summary.CapabilityID
+			conversationContext.CapabilityStatus = capability.StatusSupported
+			conversationContext.ConfirmedIntent = resolved.Summary.Intent
+			if scope := resolved.Summary.Scope; scope != nil && scope.FirmwareFamily != "" {
+				conversationContext.ConfirmedFirmwareFamily = scope.FirmwareFamily
+			}
+			conversationContext.OutstandingQuestions = nil
 			policy := buildEvidencePolicy(*s.capabilityManifest, resolved)
 			evidencePolicy = &policy
 		}

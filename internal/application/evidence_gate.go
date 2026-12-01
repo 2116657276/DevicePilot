@@ -167,6 +167,15 @@ func faultQuestion(query string) bool {
 	return containsAny(query, "错误", "故障", "异常", "失败", "原因", "排查", "诊断", "校验", "报警", "error", "fault", "failed", "failure", "diagnos", "troubleshoot", "check")
 }
 
+var mechanicalMaintenanceTerms = []string{
+	"belt", "tension", "pulley", "carriage", "rail", "lubricat", "ptfe", "maintenance",
+	"皮带", "张力", "滑轮", "滑块", "导轨", "润滑", "维护",
+}
+
+func mechanicalMaintenanceQuestion(query string) bool {
+	return containsAny(query, mechanicalMaintenanceTerms...) || containsAny(query, "motion calibration", "mechanical check", "运动校准", "机械检查")
+}
+
 func faultEvidence(query, content string) bool {
 	// Error-code questions must be answered by an error-code table or explicit
 	// diagnostic record, not by a random configuration dump.
@@ -184,6 +193,10 @@ func faultEvidence(query, content string) bool {
 		return containsAny(content, "fan", "风扇", "heater_fan", "cooling")
 	}
 	if containsAny(content, "error", "fault", "failed", "failure", "diagnos", "troubleshoot", "check", "校验", "排查", "故障", "异常", "原因", "verify", "warning", "报警") {
+		return true
+	}
+	if mechanicalMaintenanceQuestion(query) && containsAny(content, mechanicalMaintenanceTerms...) &&
+		containsAny(content, "inspect", "tight", "loose", "dust", "wear", "belt", "lubricat", "检查", "磨损") {
 		return true
 	}
 	return operationQuestion(query) && actionEvidence(content)
@@ -204,6 +217,11 @@ func conceptEvidence(query, content string) bool {
 	// These are question concepts, not case IDs. They form a conservative
 	// lexical floor on top of the semantic rank and stop a README/navigation
 	// chunk from being promoted merely because it shares a brand name.
+	calibration := []string{"校准", "校正", "calibrat", "tune", "stepper", "endstop", "gantry", "level", "sensor"}
+	if containsAny(query, calibration...) && !containsAny(content, calibration...) &&
+		!(mechanicalMaintenanceQuestion(query) && containsAny(content, mechanicalMaintenanceTerms...)) {
+		return false
+	}
 	groups := [][]string{
 		{"温度", "热床", "热端", "加热", "temperature", "thermal", "heater", "heating"},
 		{"热敏", "thermistor"},
@@ -214,7 +232,6 @@ func conceptEvidence(query, content string) bool {
 		{"eeprom"},
 		{"mcu", "主控", "控制器", "serial", "连接", "connect"},
 		{"启动流程", "startup", "boot"},
-		{"校准", "校正", "calibrat", "tune", "stepper", "endstop", "gantry", "level", "sensor"},
 		{"重启", "restart", "firmware_restart", "status"},
 		{"版本", "升级", "兼容", "version", "revision", "firmware", "upgrade", "update"},
 		{"marlin"},

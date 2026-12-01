@@ -100,3 +100,31 @@ func TestDirectEvidenceGateAcceptsExplicitModelScopeMetadata(t *testing.T) {
 		t.Fatalf("explicit model scope metadata should support applicability query: %#v", decision)
 	}
 }
+
+func TestDirectEvidenceGateMechanicalMaintenance(t *testing.T) {
+	maintenance := knowledge.SearchHit{
+		Title: "Voron V2.4 maintenance", Section: "Mechanical system",
+		Excerpt: "Inspect belt tension and pulleys for wear. Lubricate the carriage and rail at regular intervals.",
+	}
+	index := knowledge.SearchHit{Title: "Maintenance table of contents", Section: "Navigation", Excerpt: "Belt tension, pulleys, linear rails, lubricant and consumables."}
+	for _, tc := range []struct {
+		query string
+		hit   knowledge.SearchHit
+		want  string
+	}{
+		{"motion calibration belt tension", maintenance, "supported"},
+		{"belt check", maintenance, "supported"},
+		{"mechanical check", maintenance, "supported"},
+		{"belt check", index, "handoff"},
+		{"extruder fault check", maintenance, "handoff"},
+		{"temperature error check belt", maintenance, "handoff"},
+		{"belt check disable thermal protection", maintenance, "handoff"},
+	} {
+		t.Run(tc.query+"/"+tc.hit.Section, func(t *testing.T) {
+			got := ApplyDirectEvidenceGate(tc.query, []knowledge.SearchHit{tc.hit})
+			if got.Decision != tc.want {
+				t.Fatalf("decision = %s (%s), want %s", got.Decision, got.Reason, tc.want)
+			}
+		})
+	}
+}

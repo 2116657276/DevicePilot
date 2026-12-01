@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime } from "../src/contracts.js";
+import { ControlledHandoffError, type AgentRequestV2, type CitationEvidence, type ModelRuntime, type StrictModelOutput } from "../src/contracts.js";
 import { runSingleAgent } from "../src/agents/diagnostic.js";
 import { RunScopedMcpCallCache, cleanupPiResources, classifyToolFailure, compactKnowledgeEnvelope, piRuntimeSettings, readyKnowledgeMcp, toolFailureStatus, trackToolEvidence } from "../src/model-runtime.js";
 import { McpCallError } from "../src/mcp-client.js";
@@ -37,6 +37,30 @@ const citation: CitationEvidence = {
 };
 
 describe("single diagnostic runtime", () => {
+  it.each([
+    [undefined, "no_evidence"],
+    [null, "no_evidence"],
+    ["   ", "no_evidence"],
+    ["safety_risk", "safety_risk"],
+  ])("keeps the diagnostic and safety handoff reason consistent for %j", async (reason, expected) => {
+    const model: ModelRuntime = {
+      run: async () => ({
+        summary: "需要人工复核。",
+        evidence: [], steps: ["联系专业人员"], userSteps: [], professionalSteps: [],
+        risks: [], uncertainty: [], missingInformation: [], citationIndexes: [],
+        shouldEscalate: true,
+        ...(reason === undefined ? {} : { handoffReason: reason }),
+        usage: { inputTokens: 1, outputTokens: 1 },
+      } as StrictModelOutput), // Simulate a model output that has not passed schema validation.
+    };
+
+    const result = await runSingleAgent({ request, model, timeoutMs: 1_000 });
+    expect(result.diagnostic.shouldEscalate).toBe(true);
+    expect(result.diagnostic.handoffReason).toBe(expected);
+    expect(result.safetyDecision.reasonCodes).toEqual([expected]);
+    expect(result.usage.inputTokens).toBe(1);
+  });
+
   it("retains collected evidence and switches to synthesis after a supplemental search misses", () => {
     const progress = { collectedCitations: 0, emptyEvidenceCalls: 0, emptySearchCalls: 0 };
 

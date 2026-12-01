@@ -13,6 +13,7 @@ import {
   ControlledHandoffError,
   DEVICE_SAFETY_POLICY_VERSION,
   PI_SINGLE_ORCHESTRATION_VERSION,
+  normalizeModelHandoffReason,
   StrictModelOutputSchema,
 } from "../contracts.js";
 import { RunBudget } from "../run-budget.js";
@@ -150,7 +151,7 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
     if (signal.aborted || budget.remainingMs() < 1) {
       return handoff(options.request, "runtime_timeout", startedAt, currentStats(), budget.toolCalls, "runtime_timeout", toolSummaries);
     }
-    const output = StrictModelOutputSchema.parse(raw);
+    const output = StrictModelOutputSchema.parse(normalizeModelHandoffReason(raw));
     const citations = rebuildCitations(output, evidence);
     if (citations === null) {
       return handoff(options.request, "invalid_citation", startedAt, currentStats(output.usage), budget.toolCalls, null, toolSummaries);

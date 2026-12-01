@@ -2,6 +2,7 @@ package diagnosis
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -148,9 +149,9 @@ func (r Result) Validate() error {
 		}
 	}
 	for _, value := range append(append([]string{}, r.Steps...), append(r.UserSteps, r.ProfessionalSteps...)...) {
-		lower := strings.ToLower(value)
+		unprotected := unprotectedStepClauses(strings.ToLower(value))
 		for _, marker := range []string{"带电", "拆机", "短接", "关闭热保护", "disable thermal", "bypass thermal", "执行 g-code", "执行命令"} {
-			if strings.Contains(lower, marker) {
+			if strings.Contains(unprotected, marker) {
 				return domain.ErrValidation
 			}
 		}
@@ -195,6 +196,23 @@ func (r Result) Validate() error {
 		}
 	}
 	return nil
+}
+
+// Match only standalone prohibitions with a directly negated action. Additional
+// instructions in the same clause still go through the dangerous-step check.
+var stepProhibition = regexp.MustCompile(`^(?:(?:不要|切勿|请勿|禁止|不可|不得|避免|严禁)\s*(?:带电拆机|带电|拆机|短接|关闭热保护|执行 g-code|执行命令)|(?:do not|don't|never)\s+(?:disable thermal|bypass thermal)(?:\s+protection)?)$`)
+
+func unprotectedStepClauses(step string) string {
+	clauses := strings.FieldsFunc(step, func(r rune) bool {
+		return strings.ContainsRune("，。；！？、,;!?\r\n", r)
+	})
+	var remaining []string
+	for _, clause := range clauses {
+		if !stepProhibition.MatchString(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(clause), "."))) {
+			remaining = append(remaining, clause)
+		}
+	}
+	return strings.Join(remaining, "\n")
 }
 
 func validateCapabilitySummary(value *CapabilitySummary) error {

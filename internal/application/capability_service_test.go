@@ -173,6 +173,11 @@ func TestSendDiagnosticMessageContinuesFromConfirmedSession(t *testing.T) {
 	if len(agent.requests) != 1 || agent.requests[0].Question != "Klipper" || agent.requests[0].Context.Turn != 1 || agent.requests[0].Context.ConfirmedIntent != "configuration_organization" {
 		t.Fatalf("agent requests = %#v", agent.requests)
 	}
+	got := agent.requests[0].Context
+	if got.CapabilityStatus != capability.StatusSupported || got.CapabilityID != second.Capability.CapabilityID ||
+		got.ConfirmedFirmwareFamily != "klipper" || len(got.OutstandingQuestions) != 0 {
+		t.Fatalf("resolved agent context = %#v", got)
+	}
 }
 
 func TestSendDiagnosticMessageRejectsCitationOutsideCapabilityEvidence(t *testing.T) {
