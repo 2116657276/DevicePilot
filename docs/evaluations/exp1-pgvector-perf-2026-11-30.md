@@ -178,3 +178,42 @@ docker --context orbstack run --rm --network devicepilot-orbstack_default \
 # 5. Full race detector test suite
 go test -race -count=1 ./cmd/... ./internal/...
 ```
+
+---
+
+## 9. 2026-12-01 补测 · HNSW 过滤后召回与控制面分配
+
+使用 OrbStack PG17.12 / pgvector 0.8.7（2 CPU / 2 GiB），固定种子 `20261130`。库中有 10,014 个活动向量，包括 14 个冻结的真实 Voron 片段，测试不调用模型。固定选择 16 个查询向量，每个过滤组分别对照同范围的精确余弦 Top-10。1% 组额外限制同型号、固件和来源下的前 100 个种子片段。候选不足的判定是实际不足 10 条且精确基准能返回 10 条。
+
+| 过滤选择率 | 合法片段 | Recall@5 前 → 后 | Recall@10 前 → 后 | 候选不足 前 → 后 |
+|---:|---:|---:|---:|---:|
+| 1.00% | 100 | 20.00% → 100.00% | 10.00% → 100.00% | 16/16 → 0/16 |
+| 8.13% | 814 | 68.75% → 95.00% | 58.13% → 95.00% | 15/16 → 0/16 |
+| 38.09% | 3,814 | 62.50% → 73.75% | 54.38% → 66.25% | 0/16 → 0/16 |
+
+1% 组有 7/16 个查询的最佳合法近邻排在全局第 65 名之后。样本 2 的最佳合法结果排在全局第 168 名，旧查询取得 0 条，新查询取得精确 Top-10 的全部 10 条。生产 SQL 在向量索引扫描阶段检查合法 chunk、模型与版本，使用 `relaxed_order`、`ef_search=64` 和字面量候选上限 40，之后按距离重排。候选不足以填满请求窗口时，精确补查仅覆盖允许范围。三个样本组共 48 个查询均填满 Top-10，补查未参与这批样本。38% 组仍有 HNSW 近似召回差距。
+
+### 计划与代价
+
+同一查询向量（每组样本 1）的向量阶段对照如下。时间取单次 `EXPLAIN (ANALYZE, BUFFERS)` 的执行时间，blocks 取根计划的 shared hit 计数，包含过滤关联。延迟对缓存状态和查询选择率敏感。
+
+| 过滤组 | 执行时间 前 → 后 | Shared hit blocks 前 → 后 |
+|---|---:|---:|
+| 1% | 2.889 → 54.259 ms | 2,228 → 11,396 |
+| 8% | 2.946 → 12.004 ms | 2,412 → 9,191 |
+| 38% | 7.440 → 9.939 ms | 4,761 → 6,218 |
+
+完整 Go `Store.SearchKnowledge` SQL 实测两种生产范围均执行 `Index Scan using document_embeddings_active_vector_idx`。精确型号一次执行 21.163 ms、8,436 shared hit blocks，宽固件范围 21.624 ms、6,292 blocks，向量索引节点各返回 40 条候选。这次以更深的索引扫描换取过滤后的有效候选。新查询未复跑实验 1 的 k6 压测，历史吞吐与 P95 仍只对应原版本。
+
+复现时使用独立实验库，按上节利用 `cmd/load-voron-fixture` 加载 14 条冻结真实向量，再运行 `go run scripts/seed-eval-10k.go -seed 20261130 -reset=false`。将 `DATABASE_URL` 指向同一临时库，执行 `go run scripts/eval-hnsw-recall.go > hnsw-recall-closeout.json`。脚本保留两种生产范围的完整计划和三个选择率的向量阶段对照，输出时遮蔽查询向量。
+
+### `compactIdentity` 微基准
+
+Apple M1 Pro / darwin arm64 / Go 1.27.3，同一进程配置，改前、改后各三次。命令为 `go test -run '^$' -bench '^BenchmarkCompactIdentity$' -benchmem -count=3 ./internal/application`。
+
+| 输入 | B/op 前 → 后 | allocs/op 前 → 后 | ns/op 中位数 前 → 后 |
+|---|---:|---:|---:|
+| ` Voron V2.4 ` | 6,808 → 24 | 6 → 2 | 1,047 → 71.24 |
+| `Ender-3_S1` | 6,808 → 24 | 6 → 2 | 991.0 → 71.27 |
+
+包级复用减少了单次调用的分配。以上数据来自微基准，控制面整链路未重跑压测或 pprof。
