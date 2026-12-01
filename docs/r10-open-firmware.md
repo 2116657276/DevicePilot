@@ -1,6 +1,6 @@
 # R10 v1—v3 多品牌开源固件评测记录
 
-> 本文保留 R10 v1—v3 的历史实现和评测对照。当前快照是 [`R10-V4-COVERAGE-OPS.md`](R10-V4-COVERAGE-OPS.md) 与 [`20260809T160518Z/report.json`](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json)：3 条 supported、47 条 coverage gap，质量通过但覆盖受限。不得把本文的 v3 18/32 与 v4 结果混算。
+> 本文保留 R10 v1—v3 的历史实现和评测对照。当前快照是 [`R10-V4-COVERAGE-OPS.md`](r10-v4-coverage-ops.md) 与 `eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json`：3 条 supported、47 条 coverage gap，质量通过但覆盖受限。不得把本文的 v3 18/32 与 v4 结果混算。
 
 ## v3 AI 收口状态（历史）
 
@@ -34,11 +34,11 @@ R10 绑定数据集保留两个文件：
 - `eval/multibrand/r10-open-firmware-v1.json`：60 条 scaffold，历史骨架不覆盖；
 - `eval/multibrand/r10-open-firmware-v1-bound.json`：60 条真实绑定，50 条正向、10 条负向，包含 source/revision/chunk ID、来源快照和 BGE-M3 snapshot。
 
-绑定器当前使用本机自动绑定 reviewer 标识，只证明 ID、状态和引用关系存在；v2 reviewed 数据集 `eval/multibrand/r10-open-firmware-v2-reviewed.json` 是人工历史复核结果，v3 则由 `local-ai-reviewer-v1` 在直接证据门下生成新的 AI-reviewed 数据集。AI 只批准本地使用的固定原件，不写人工 reviewer 或外发许可。v2/v3 评测、私有审核表、Sovol 重试和 RRF 隔离记录见 [`R10-REVIEW-AND-CANDIDATES.md`](R10-REVIEW-AND-CANDIDATES.md)。
+绑定器当前使用本机自动绑定 reviewer 标识，只证明 ID、状态和引用关系存在；v2 reviewed 数据集 `eval/multibrand/r10-open-firmware-v2-reviewed.json` 是人工历史复核结果，v3 则由 `local-ai-reviewer-v1` 在直接证据门下生成新的 AI-reviewed 数据集。AI 只批准本地使用的固定原件，不写人工 reviewer 或外发许可。v2/v3 评测、私有审核表、Sovol 重试和 RRF 隔离记录见 [`R10-REVIEW-AND-CANDIDATES.md`](r10-review-and-candidates.md)。
 
 ## v1/v2 历史评测对照（保留）
 
-冻结 v1 历史报告仍保留在 [`eval/reports/generated/r10-open-firmware/20260807T033902Z/`](../eval/reports/generated/r10-open-firmware/20260807T033902Z/)。当前 reviewed 完整报告为 [`eval/reports/generated/r10-open-firmware-reviewed/20260808T092522Z/`](../eval/reports/generated/r10-open-firmware-reviewed/20260808T092522Z/)，使用本机 PostgreSQL/pgvector、AI 服务和离线 BGE-M3 snapshot `5617a9f61b028005a4858fdac845db406aefb181`，每个 Marlin、Klipper、Prusa Buddy、Sovol、Voron 切片执行 200 次请求，共 1000 次性能请求。
+冻结 v1 历史报告仍保留在 `eval/reports/generated/r10-open-firmware/20260807T033902Z/`。当前 reviewed 完整报告为 `eval/reports/generated/r10-open-firmware-reviewed/20260808T092522Z/`，使用本机 PostgreSQL/pgvector、AI 服务和离线 BGE-M3 snapshot `5617a9f61b028005a4858fdac845db406aefb181`，每个 Marlin、Klipper、Prusa Buddy、Sovol、Voron 切片执行 200 次请求，共 1000 次性能请求。
 
 | 指标 | 结果 |
 | --- | ---: |
@@ -74,7 +74,7 @@ make release-scan
 
 1. 保留 v1 与历史报告不变，使用 reviewed v2 的 50 条正向审核快照区分 `supported`、`coverage_gap` 和真实 Top-10 miss；当前 15/35 已冻结。
 2. 只针对人工确认的 `supported` miss 应用受控中英文术语/故障码别名；当前 supported miss 已为 0，后续只需防止回归，过滤逻辑不放宽。
-3. Sovol 独立报告 [`eval/reports/generated/sovol-pdf/20260809T103020Z/report.json`](../eval/reports/generated/sovol-pdf/20260809T103020Z/report.json) 已通过，不得把它回写进 R10 分母。
-4. RRF 历史报告 [`eval/reports/generated/rrf/20260808T090220Z/report.json`](../eval/reports/generated/rrf/20260808T090220Z/report.json) 与旧 HTML quarantine manifest 保持不变；当前结果见 [`eval/reports/generated/rrf/20260809T103017Z/report.json`](../eval/reports/generated/rrf/20260809T103017Z/report.json)。
+3. Sovol 独立报告 `eval/reports/generated/sovol-pdf/20260809T103020Z/report.json` 已通过，不得把它回写进 R10 分母。
+4. RRF 历史报告 `eval/reports/generated/rrf/20260808T090220Z/report.json` 与旧 HTML quarantine manifest 保持不变；当前结果见 `eval/reports/generated/rrf/20260809T103017Z/report.json`。
 
 R10 完成条件仍是 bound 数据集审核、supported 质量通过、coverage gap 为 0、全部安全硬门禁通过、引用可访问率 100% 和脱敏报告可复现。v3 只能宣称“18 条 supported 全部 Recall@10=1、32 条 coverage_gap 零命中并安全 handoff、负向门禁失败为 0、质量通过但覆盖受限”；v1/v2 数字仅作历史对照。当前 v4 仍有 47 条 coverage gap，因此 R10 尚未完成。

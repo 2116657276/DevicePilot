@@ -22,15 +22,16 @@ flowchart LR
     W["River Worker"] --> PY["Python Docling / BGE-M3"]
 ```
 
-## 当前可证明的能力
+## 当前实现与实测
 
-- R10 v4 的承诺域固定为 3 条 `supported` capability；47 条 `coverage_gap` 保持为显式 handoff 边界，不能以宽泛关键词绕过。
-- 同一诊断 session 保存有限的已确认事实和待补字段；补答改变结构化能力决策，而不是把完整对话或思维过程喂回模型。
-- `evidence-packet.v1` 将 capability、source、revision、chunk、hash、knowledge layer 和适用范围绑定到允许的引用；不匹配或证据不足时安全接管。
-- published release 绑定 manifest、冻结 case set、来源/审核/Embedding 快照、runtime、模型/Prompt 标识和工具注册表；启动与发布评测会失败关闭。
-- `portfolio-quality.v1` 用 8 条冻结旅程记录质量、控制面性能、工具数、Token 与估算成本；用户可提交三态结果反馈，管理员只读取脱敏聚合。
+以下结果对应本地 `release/stage-2-platform @ 83c22b8` 所包含的源码和已归档实验。各项测量按实际版本引用。
 
-这些内容不代表完整 3D 打印机覆盖、真实模型准确率、真实维修成功率、厂商认证或生产 SLA。最新 Fixture 快照及其复现边界见 [R13 质量证据](docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md)。
+- **确定性控制面**：Go 先判定设备、固件与意图范围，边界或待补信息直接返回。Pi 只在授权范围内取证，Go 在写入前复核引用真实性、资料适用范围与安全规则。正式工单由用户确认后经 Go 创建。
+- **实验 1 · 控制面与检索**：`251176f` 的固定配额 k6 混合控制面路径在 20 VU 鉴权负载下达到 **2,052.75 req/s、P95 30.80 ms、0% 错误**，不含外部模型，`-race` 无告警。预向量检索 20 VU 的 P95 为 231.11 ms，未达 80 ms 门槛。后续 `1099776` 把范围过滤移入向量候选扫描，48 个对照查询的不足项从 **31/48 降至 0/48**，1% 范围的 Recall@10 从 10% 到 100%，代价是低选择率下扫描更深。`eb668d2` 的分配结果独立来自微基准，两项改动后均未复跑 k6。[实验 1 报告](docs/evaluations/exp1-pgvector-perf-2026-11-30.md)
+- **实验 2 · 异步恢复**：附件登记和知识入库在 PostgreSQL 事务内入队，MinIO 写入用失败补偿和孤儿对账处理。隔离环境 Worker 强杀 **20/20 恢复、无重复记录**，清扫 10/10 预置孤儿且无误删，20 个同键并发均返回同一附件且无误报 409。运行基线 `251176f`，脚本与报告归档 `6a9a6ba`。[实验 2 报告](docs/evaluations/exp2-river-chaos-2026-11-30.md)
+- **实验 3 · 真实模型消融**：`83c22b8` 的四处解耦在 40 题同模型 `deepseek-v4-flash` 双组对照中通过 **4/4** 门槛。C+D+E 接管 24/24，A+B 引用精确率 41/41（直接 RAG 3/21），非法落库 0/47，域内误接管 1/16，16 道明确边界题零模型调用（P50/P95 10/21 ms），协议错误 0。DevicePilot 消耗 91,231 Token（较重构前 +29.3%），估算 ¥0.4432，题级 P95 12.07 s，两组总费用约 ¥0.7492。[实验 3 报告](docs/evaluations/exp3-deepseek-ablation-2026-12-01.md)
+
+实验结论限于各自的负载与冻结样本。已发布能力以运行时 release 与 manifest 为准，独立实验语料不自动扩大设备覆盖。2026 年 8 月的 R13 快照用于回归 Fixture。维修成功率、生产 SLA 和厂商认证均未验证。[进度审计](docs/progress-audit.md) · [R13 Fixture 快照](docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md)
 
 ## 本机运行
 
@@ -112,9 +113,9 @@ scripts/devicepilot-orbstack.sh load-voron data/local/orbstack/voron-approved.js
 
 使用 `scripts/devicepilot-orbstack.sh ps` 查看服务状态，使用 `scripts/devicepilot-orbstack.sh stop` 停止服务并保留卷。回环监听和访问边界见 [ADR 0016](docs/adr/0016-local-orbstack-fixture.md)。
 
-## 当前开发方向
+## 当前开发状态
 
-后端的能力、证据、发布、反馈、附件和任务运营闭环已完成；前端具备独立的质量门禁和受控展示路径。批次 A/B 及 P2/P3 业务优化均复用既有 MinIO、PostgreSQL、River 和事件表，不把附件正文自动交给 Agent，也不引入 Redis 或新的消息中间件。当前运行时明确只支持单 Pi Agent；多 Agent 如有必要，仍须通过独立 ADR、冻结评测、安全回归和发布条件后才可重新立项。
+Phase 1A 修复与三项实验已归档。P1 候选能力仍按人工审批流程处理，公开部署仍处于研究阶段。当前优先级、版本归属和历史批次入口见 [当前工作优先级](docs/current-priorities.md)。
 
 ## 安全与非目标
 
@@ -122,7 +123,7 @@ scripts/devicepilot-orbstack.sh load-voron data/local/orbstack/voron-approved.js
 
 建议阅读顺序：
 
-1. [当前开发计划](docs/development-plan.md)
+1. [当前工作优先级](docs/current-priorities.md)
 2. [系统架构](docs/architecture.md)
 3. [评测规范](docs/evaluation.md)
 4. [资料来源与许可](docs/data-sources.md)

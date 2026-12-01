@@ -1,8 +1,8 @@
 # DevicePilot Phase 1B — 实验 2：River `SIGKILL` 混沌恢复、MinIO-DB 一致性补偿与并发幂等实测报告
 
 > **归档日期**：2026-11-30  
-> **基准 Commit**：`251176f`（分支 `release/stage-2-platform`）  
-> **关联执行手册**：`执行-DevicePilot深度修复与实测.md` 第 4 章（实验 2）  
+> **运行基准 / 归档提交**：`251176f`（原始 JSON 的 `gitCommit`）/ `6a9a6ba`（演练脚本与报告），分支 `release/stage-2-platform`\
+> **关联执行手册**：`执行-DevicePilot深度修复与实测.md` 实验 2 条目\
 > **原始产物目录**：`artifacts/exp2/`（`river-chaos-results.json`、`river-chaos-run.log`）
 
 ---

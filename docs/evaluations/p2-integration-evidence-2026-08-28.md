@@ -58,5 +58,5 @@ TEST_REAL_ATTACHMENTS=1 \
 ## 关联约束
 
 - [ADR 0014：受控诊断附件与异步任务运营](../adr/0014-diagnostic-attachments-and-task-operations.md)
-- [ADR 0009：本机原生交付与验证](../adr/0009-LOCAL-NATIVE-DELIVERY.md)
+- [ADR 0009：本机原生交付与验证](../adr/0009-local-native-delivery.md)
 - [ADR 0015：公开部署前置条件](../adr/0015-public-deployment-prerequisites.md)

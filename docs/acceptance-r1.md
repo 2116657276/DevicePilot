@@ -1,6 +1,6 @@
 # R1 真实资料摄取验收记录
 
-验收日期：2026-08-02。本文记录 R1 的可复现证据，不作为当前总路线；当前阶段状态见 [`ROADMAP.md`](ROADMAP.md) 和 [`PROGRESS-AUDIT.md`](PROGRESS-AUDIT.md)。
+验收日期：2026-08-02。本文记录 R1 的可复现证据，不作为当前总路线；当前阶段状态见 [`ROADMAP.md`](roadmap.md) 和 [`PROGRESS-AUDIT.md`](progress-audit.md)。
 
 ## 结论
 
@@ -38,7 +38,7 @@ R1 证明的是一条真实资料摄取闭环，不证明管理员上传 HTTP AP
 
 ## 复现入口
 
-完整环境、模型缓存、共享密钥和清理方式见 [`R1-REAL-INGESTION.md`](R1-REAL-INGESTION.md)。首轮真实 smoke 使用：
+完整环境、模型缓存、共享密钥和清理方式见 [`R1-REAL-INGESTION.md`](r1-real-ingestion.md)。首轮真实 smoke 使用：
 
 ```text
 TEST_REAL_KNOWLEDGE=1 make integration-knowledge

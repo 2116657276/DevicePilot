@@ -13,10 +13,10 @@
 
 | 问题 | 证据 | 整改要求 |
 | --- | --- | --- |
-| coverage gap 被宽泛关键词放行 | [R10 `r10-klipper-01`](../../../eval/multibrand/r10-open-firmware-v4-coverage-ops.json:237) 明确要求 handoff；[当前解析器](../../../internal/application/capability.go:41) 会被“Voron V2.4 + Klipper + 配置”命中 | 支持判断改为 capability claim/问题类别的显式匹配；全量 R10 边界样例必须零 Agent 调用。 |
-| 多轮只复用 session ID | [诊断服务](../../../internal/application/diagnosis.go:152) 只传当前输入；[Pi Runtime](../../../services/agent-runtime/src/model-runtime.ts:105) 每次创建新内存会话 | Go 保存有限的已确认事实、待补字段和能力决策，并通过新的内部契约传递给 Runtime；不得保存思维过程。 |
-| 证据门是事后任意 citation 计数 | [证据评估](../../../internal/application/evidence.go:14) 未绑定 source/revision/chunk/hash | 生成前组装 `evidence-packet.v1`；运行时只能检索允许范围；Go 对每条 citation 做 capability 绑定复核。 |
-| 发布评测和来源绑定不足 | [发布评测](../../../cmd/eval-capability-release/main.go:47) 只比对 manifest/dataset ID；[R10 校验](../../../internal/adapters/capability/r10.go:93) 锁死当前 3 条能力 | 区分冻结基线与可扩展发布包，冻结来源/审核/模型/工具版本；新增能力必须通过来源范围、全量评测和人工发布。 |
+| coverage gap 被宽泛关键词放行 | [R10 `r10-klipper-01`](../../../eval/multibrand/r10-open-firmware-v4-coverage-ops.json#L237) 明确要求 handoff；[当前解析器](../../../internal/application/capability.go#L41) 会被“Voron V2.4 + Klipper + 配置”命中 | 支持判断改为 capability claim/问题类别的显式匹配；全量 R10 边界样例必须零 Agent 调用。 |
+| 多轮只复用 session ID | [诊断服务](../../../internal/application/diagnosis.go#L152) 只传当前输入；[Pi Runtime](../../../services/agent-runtime/src/model-runtime.ts#L105) 每次创建新内存会话 | Go 保存有限的已确认事实、待补字段和能力决策，并通过新的内部契约传递给 Runtime；不得保存思维过程。 |
+| 证据门是事后任意 citation 计数 | [证据评估](../../../internal/application/evidence.go#L14) 未绑定 source/revision/chunk/hash | 生成前组装 `evidence-packet.v1`；运行时只能检索允许范围；Go 对每条 citation 做 capability 绑定复核。 |
+| 发布评测和来源绑定不足 | [发布评测](../../../cmd/eval-capability-release/main.go#L47) 只比对 manifest/dataset ID；[R10 校验](../../../internal/adapters/capability/r10.go#L93) 锁死当前 3 条能力 | 区分冻结基线与可扩展发布包，冻结来源/审核/模型/工具版本；新增能力必须通过来源范围、全量评测和人工发布。 |
 
 ## 2. 设计目标与非目标
 

@@ -3,6 +3,7 @@
 > **Date**: 2026-11-30  
 > **Branch**: `release/stage-2-platform`  
 > **Phase 1A Baseline Commit**: `219e7782a74e1d89298471feba02cc52aec227dc` (clean working tree before Experiment 1; tuned HNSW `vectorCandidateLimit` literal `LIMIT 64` + benchmark scripts committed in this Experiment 1 commit)  
+> **Stage-1 evidence commit**: `251176f` (sections 1–8)\
 > **Reference**: Phase 1B — Experiment 1 (`compose.eval.yaml` fixed-quota evaluation environment)
 
 ---
@@ -132,7 +133,7 @@ Target: Live `api` (2C/1G, pool 8/32) behind `web` proxy → `postgres` (2C/2G).
 > **Actionable pprof finding**: `strings.(*Replacer).build` accounts for **48.79%** of cumulative heap allocations under high QPS — hoisting per-request `strings.NewReplacer(...)` instances to package-level vars is the #1 low-hanging allocation optimization for future iterations.
 
 ### Race Detector (`go test -race -count=1 ./cmd/... ./internal/...`)
-- **Result**: **ALL GREEN (`exit 0`), 0 `DATA RACE` warnings** across all 22 tested packages (`artifacts/exp1/go-test-race.log`).
+- **Result**: **ALL GREEN (`exit 0`), 0 `DATA RACE` warnings** in the archived `go test -race` run. The original narrative said “22 tested packages.” Counting the entries in `artifacts/exp1/go-test-race.log` gives 34 `ok` lines and 22 `[no test files]` lines. Use the zero-warning result when citing this measurement.
 
 ---
 
@@ -182,6 +183,8 @@ go test -race -count=1 ./cmd/... ./internal/...
 ---
 
 ## 9. 2026-12-01 补测 · HNSW 过滤后召回与控制面分配
+
+HNSW 过滤修复为 `1099776`，独立分配优化为 `eb668d2`，本节补测记录归档于 `f9a191e`。本节的深扫与召回来自新过滤查询，Stage-1 宽范围的 `-35.7% / -81.8%` 仍归原方案。
 
 使用 OrbStack PG17.12 / pgvector 0.8.7（2 CPU / 2 GiB），固定种子 `20261130`。库中有 10,014 个活动向量，包括 14 个冻结的真实 Voron 片段，测试不调用模型。固定选择 16 个查询向量，每个过滤组分别对照同范围的精确余弦 Top-10。1% 组额外限制同型号、固件和来源下的前 100 个种子片段。候选不足的判定是实际不足 10 条且精确基准能返回 10 条。
 

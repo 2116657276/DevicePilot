@@ -10,7 +10,7 @@ DevicePilot 是本机优先、可审计的开放桌面 3D 打印设备诊断 Age
 
 仓库中的版本号按协议边界独立管理，而不是全局同步递增：公开 HTTP 使用 `/v1`；当前 Go 与 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Python 数据服务使用 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Go Knowledge MCP 使用 `knowledge.read.v1`。诊断结果的公开响应继续使用 `agent.result.v1` 结构，并可附带 `diagnostic-capability.v1` 与 `evidence-packet.v1` 的脱敏摘要。内部 Agent 升级不要求公开 API 升级，只有公开请求或响应发生不兼容变化时才新增 `/v2`；如需新增有界运行元数据，使用独立、向前兼容的数据库迁移，但不改变公开路由或跨进程职责。
 
-## 目标运行时拓扑
+## 当前运行时拓扑
 
 ```mermaid
 flowchart LR
@@ -56,7 +56,7 @@ Pi Runtime 负责在线单 Agent loop、Provider、内存会话、工具事件�
 
 多 Agent 不是当前运行时能力。只有 ADR 0011 的冻结复杂集收益、安全门禁和独立 ADR 同时成立后，才可把 Team 作为一个单独实验立项；它不属于当前拓扑、时序、质量结论或对外承诺。
 
-Pi 是唯一在线生产入口。运行时共享 30 秒硬截止时间，每个工具 turn 最多一次真实 MCP 调用，并把取消信号传递到 Provider、Pi Session 和 MCP Client。生产回滚使用上一版发布物或部署镜像，不保留进程内双运行时分支。
+Pi 是唯一在线生产入口。运行时共享请求的硬截止时间，每个工具 turn 最多一次真实 MCP 调用，并把取消信号传递到 Provider、Pi Session 和 MCP Client。生产回滚使用上一版发布物或部署镜像，不保留进程内双运行时分支。
 
 ### Python AI Data Service
 
@@ -95,7 +95,7 @@ sequenceDiagram
     G-->>C: 诊断、结构化追问、人工接管或待确认工单草稿
 ```
 
-模型不能自行构造完整 citation。Pi 只返回本轮证据包中的引用索引，本地代码重建完整引用，Go 再校验 revision、chunk、可见性、内容哈希和设备适用范围。无证据、越权、超时、协议错误、危险步骤或未解决冲突一律安全接管。
+模型不能自行构造完整 citation。Pi 只返回本轮证据包中的引用索引，本地代码重建完整引用，Go 再校验 revision、chunk、可见性、内容哈希和设备适用范围。证据不足、越权、超时、协议错误或未解决冲突触发安全接管。由 Pi 先对带合法引用的候选逐步净化，Go 再执行安全校验。Go 对仍拟作答且适用该守卫的请求复核跨设备冲突和契约篡改，再决定是否允许生成待确认草稿。详见 [实验 3](evaluations/exp3-deepseek-ablation-2026-12-01.md)。
 
 ## 模块与禁止依赖
 
@@ -124,7 +124,7 @@ sequenceDiagram
 
 ## 一致性、降级与观测
 
-诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。调用 Pi 前，Go 另以 `diagnostic_idempotency_claims` 的短期、带 token 预占防止并发重放重复触发外部调用；完成或失败时按 token 释放，异常遗留仅在 2 分钟租约到期后才能被同键重试接管。Pi、DeepSeek、MCP、Python、MinIO 或实时连接失败时，普通工单和人工接管路径保持可用，不产生半写入事实。
+诊断消息、Agent run、工具摘要、引用、审计和幂等结果在同一 PostgreSQL 事务中提交。调用 Pi 前，Go 另以 `diagnostic_idempotency_claims` 的短期、带 token 预占防止并发重放重复触发外部调用；完成或失败时按 token 释放，异常遗留仅在 2 分钟租约到期后才能被同键重试接管。Go 按失败类型降级至明确的错误、重试或人工接管。附件和知识源的业务记录与 River 任务同事务提交，MinIO 写入失败和数据库提交失败分别处理。数据库失败后尝试删除临时对象，崩溃遗留用离线对账处理，缺对象的附件任务可直接取消。详见 [数据库事务边界](database.md#事务边界) 与 [实验 2](evaluations/exp2-river-chaos-2026-11-30.md)。
 
 `/healthz` 保持进程存活探针；包含依赖细节的 `/readyz` 与 Prometheus `/metrics` 只接受 TCP 回环客户端。当前本机原生交付不信任转发头；若未来需要平台代理探针或抓取，必须先定义独立监听器、网络 ACL 和代理信任边界，不能在应用层直接放开来源判断。OrbStack Fixture 通过 Go、Pi 与静态网关共享网络命名空间维持回环通信，网关只公开网页、进程存活探针和 `/api/v1/`。详见 [ADR 0016](adr/0016-local-orbstack-fixture.md)。公开部署前置研究见 [ADR 0015](adr/0015-public-deployment-prerequisites.md)，在该 ADR 被接受并补齐真实环境证据前，不改变本机监听和信任模型。
 

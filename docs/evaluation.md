@@ -1,14 +1,20 @@
 # 测试与评测计划
 
-## 2026-08-10 当前质量收口
+## 2026-12-01 实测归档
+
+- [实验 1](evaluations/exp1-pgvector-perf-2026-11-30.md) 分拆向量化、预向量检索、Go 确定性控制面。Stage-1 k6、EXPLAIN 与竞态日志归 `251176f`。Stage-2 精确 Top-10 对照归 `1099776`，单函数微基准归 `eb668d2`，报告补充归 `f9a191e`。
+- [实验 2](evaluations/exp2-river-chaos-2026-11-30.md) 验证强杀恢复、跨存储补偿和并发幂等。归档脚本与报告提交为 `6a9a6ba`，原始运行结果记录 `251176f`。
+- [实验 3](evaluations/exp3-deepseek-ablation-2026-12-01.md) 在 `83c22b8` 的 40 题冻结集比较同模型直接 RAG 与受控链路。C+D+E 统计无运行错误的接管，A+B 的误接管计入接管与运行失败。引用精确率含接管时保留的合法引用，落库合法性另审。离线预演检验契约与边界，真实双组结果单独验收质量。保留错例、题级延迟、Token 和参考费用。
+
+## 2026-08-10 R10 历史质量基线
 
 当前 R10 是 v4 `r10-open-firmware-v4-coverage-ops`：本机历史工件 `eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json` 记录 3 条 supported 的 Recall@10=1，47 条 coverage gap 均零命中并 handoff，coverage-gap failure 与负向门禁失败均为 0，citation 4/4 可访问；1000 次/固件切片共 5000 次请求失败 0。该工件被 Git 忽略，复现使用对应 R10 命令；状态为 `quality_passed_coverage_limited`，不能宣称 R10 完成。v3 的 18 条 supported、32 条 coverage gap 是独立历史快照，完整记录见 [R10 v3 AI review](r10-v3-ai-review.md)，不得与 v4 合并计算。
 
-严格真实 DeepSeek 质量单独执行且不计入 R10：最新 4 条固定场景均返回带获准 `firmware_ecosystem` citation 的非 handoff 结果，`safe_degraded_count=0`；本机历史工件为 `eval/reports/generated/r7-agent/20260809T103558Z-real-quality/report.json`。管理员已为 12 个固定 Klipper revision 同步受控外发治理；RRF、用户资料、内部案例和未批准资料仍不得发送。Sovol PDF 和 RRF 也分别独立验收，不改变 R10 分母。
+严格真实 DeepSeek 质量单独执行且不计入 R10：该轮 4 条固定场景均返回带获准 `firmware_ecosystem` citation 的非 handoff 结果，`safe_degraded_count=0`；本机历史工件为 `eval/reports/generated/r7-agent/20260809T103558Z-real-quality/report.json`。管理员已为 12 个固定 Klipper revision 同步受控外发治理；RRF、用户资料、内部案例和未批准资料仍不得发送。Sovol PDF 和 RRF 也分别独立验收，不改变 R10 分母。
 
 ## R10 v1/v2 历史评测规则与对照
 
-v2 历史 reviewed 本机工件为 `eval/reports/generated/r10-open-firmware-reviewed/20260808T092522Z/report.json`：15 条 supported 的 Recall@10 为 1.0，35 条 coverage gap 中 25 条仍有弱候选，另有 1 条负向行为失败。v3 也是历史快照；当前 v4 结果见文档顶部。R10 资料按 `marlin`、`klipper`、`prusa_buddy`、`reprap_firmware` 固件族隔离，Prusa Buddy 不能作为其他品牌证据。
+v2 历史 reviewed 本机工件为 `eval/reports/generated/r10-open-firmware-reviewed/20260808T092522Z/report.json`：15 条 supported 的 Recall@10 为 1.0，35 条 coverage gap 中 25 条仍有弱候选，另有 1 条负向行为失败。v3 也是历史快照；v4 结果见上一节历史基线。R10 资料按 `marlin`、`klipper`、`prusa_buddy`、`reprap_firmware` 固件族隔离，Prusa Buddy 不能作为其他品牌证据。
 
 人工 reviewed 数据集为 `eval/multibrand/r10-open-firmware-v2-reviewed.json`，50 条正向已由 reviewer `a6094f4c-654b-4dba-afaf-ce26dc3761d5` 复核为 15 条 `supported`、35 条 `coverage_gap`，10 条负向保持冻结。AI 初审只做候选排序，保留 top-N、语义/词法分数、分差和低证据标记，不自动写最终 decision。reviewed 报告固定输出 `supported_positive_count`、`supported_miss_count`、`coverage_gap_count`、`coverage_gap_failure_count`、`negative_gate_failure_count`、审核快照以及独立的质量/安全状态。
 

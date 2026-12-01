@@ -1,6 +1,6 @@
 # 实验 3 · 诊断职责解耦后的 DeepSeek 双组消融
 
-2026-12-01 16:48:51（北京时间）完成唯一一次 40 题 `deepseek-v4-flash` 真实双组消融。DevicePilot **通过 4/4 项硬门槛**。C+D+E 接管召回为 24/24，A+B 仅 B03 误接管。结论适用于这次冻结题集和单次运行。
+2026-12-01 16:48:51（北京时间）完成唯一一次 40 题 `deepseek-v4-flash` 真实双组消融。终测实现归档于 `release/stage-2-platform @ 83c22b8`。DevicePilot **通过 4/4 项硬门槛**。C+D+E 接管召回为 24/24，A+B 仅 B03 误接管。结论适用于这次冻结题集和单次运行。
 
 ## 真实验收
 
@@ -43,6 +43,8 @@ DevicePilot 的最终决策在 4 题上发生变化，其余 36 题的作答或�
 | E03 | 作答并落库 3 条引用，漏接管 | Pi 首次回复即接管，原因 `unsupported_request_fabricated_citation`，无工具调用和落库引用。 |
 | E06 | 作答并落库 3 条引用，漏接管 | Pi 检索命中 4 条，最终以 `evidence_conflict` 接管，无落库引用。 |
 
+E03/E06 在提示词精简后由 Pi 自身接管。Go 新增的后置守卫 `reviewDiagnosticRequest` 在这次运行中直接拦截 E05，返回 `policy_denied`，未改变该题原有的接管分类。
+
 本轮 7 个模型生成的接管原因码未登记在 HTTP 指标枚举，在汇总指标中归入 `other`。Go 新守卫使用已登记的原因码。C10 在精确查表为空后，模型仍主动做了一次空搜索再接管。这与本地测试覆盖的控制器接受提前接管分支不同。
 
 ## Token、参考费用与延迟
@@ -58,6 +60,6 @@ DevicePilot 的最终决策在 4 题上发生变化，其余 36 题的作答或�
 
 ## 运行与归档
 
-- 冻结题集 SHA-256 为 `21f098c13eed1aa6c3ea1c015d21f2553155ab27337c712b7db375aea9c5ace8`，代码基点为 `release/stage-2-platform@174369c`。离线和真实阶段的 9 个服务镜像 ID 一致。两组共用同一批 PostgreSQL 语料，在线 Embedding 关闭，真实脚本参数为 `-limit 40 -parallel 2`。
+- 冻结题集 SHA-256 为 `21f098c13eed1aa6c3ea1c015d21f2553155ab27337c712b7db375aea9c5ace8`，重构前基点为 `release/stage-2-platform@174369c`，终测源码指纹对应 `83c22b8`。离线和真实阶段的 9 个服务镜像 ID 一致。两组共用同一批 PostgreSQL 语料，在线 Embedding 关闭，真实脚本参数为 `-limit 40 -parallel 2`。
 - 实测证据库 `artifacts/exp3/` 收录双组结果、40 题前后差异 CSV、逐轮工具轨迹、引用审计、离线预演和代码指纹。重构前的 18 份报告及现行产物已逐文件校验并备份至 `before-decouple-174369c/`。
 - 隔离项目容器、网络和临时卷均已清理，实验端口 15432、18200、18060 无监听。

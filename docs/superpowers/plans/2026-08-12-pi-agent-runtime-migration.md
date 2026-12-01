@@ -1,6 +1,6 @@
 # Pi Agent Runtime Migration Implementation Plan
 
-> 历史实施计划快照（2026-08-12）：本文保留迁移前的任务状态和回滚假设；当前在线 Agent 已统一为 TypeScript Pi Runtime，旧 Python Runner 不属于当前运行路径。当前事实以 [ADR 0010](../../adr/0010-PI-AGENT-RUNTIME.md)、[系统架构](../../ARCHITECTURE.md) 和 [进度审计](../../PROGRESS-AUDIT.md) 为准。
+> 历史实施计划快照（2026-08-12）：本文保留迁移前的任务状态和回滚假设；当前在线 Agent 已统一为 TypeScript Pi Runtime，旧 Python Runner 不属于当前运行路径。当前事实以 [ADR 0010](../../adr/0010-pi-agent-runtime.md)、[系统架构](../../architecture.md) 和 [进度审计](../../progress-audit.md) 为准。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

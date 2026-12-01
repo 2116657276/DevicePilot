@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **执行记录（2026-08-20）：本计划的 P0-1 基线已完成。** 后续 P0-2、P1 和 P2 首轮实现已合并到当前代码；请以 [`docs/AGENT-RAG-EVOLUTION.md`](../../AGENT-RAG-EVOLUTION.md)、[`docs/CAPABILITY-RELEASE.md`](../../CAPABILITY-RELEASE.md) 和 [`docs/ROADMAP.md`](../../ROADMAP.md) 的状态为准。本文件中的“本阶段不接入运行时”“下一阶段待实施”等文字是基线计划的原始范围，不代表当前仓库状态。
+> **执行记录（2026-08-20）：本计划的 P0-1 基线已完成。** 后续 P0-2、P1 和 P2 首轮实现已合并到当前代码；请以 [`docs/AGENT-RAG-EVOLUTION.md`](../../agent-rag-evolution.md)、[`docs/CAPABILITY-RELEASE.md`](../../capability-release.md) 和 [`docs/ROADMAP.md`](../../roadmap.md) 的状态为准。本文件中的“本阶段不接入运行时”“下一阶段待实施”等文字是基线计划的原始范围，不代表当前仓库状态。
 
 **Goal:** 将 R10 v4 已验收的 3 条 `supported` 结果固化为版本化、可校验、可追溯的 `diagnostic-capability.v1` manifest，为后续能力解析和连续诊断会话提供稳定输入，同时不改变线上运行时、公开 API 或 R10 评测口径。
 

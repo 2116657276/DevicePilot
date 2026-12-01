@@ -1,6 +1,6 @@
 # Pi Agent Runtime 领域化迁移设计
 
-> 历史设计快照（2026-08-12）：本文记录迁移前的目标和门禁，保留当时“兼容期旧 Runner”的假设。当前在线 Agent 已统一为 TypeScript Pi Runtime，实际边界以 [ADR 0010](../../adr/0010-PI-AGENT-RUNTIME.md)、[系统架构](../../ARCHITECTURE.md) 和 [API 契约](../../API-CONTRACT.md) 为准。
+> 历史设计快照（2026-08-12）：本文记录迁移前的目标和门禁，保留当时“兼容期旧 Runner”的假设。当前在线 Agent 已统一为 TypeScript Pi Runtime，实际边界以 [ADR 0010](../../adr/0010-pi-agent-runtime.md)、[系统架构](../../architecture.md) 和 [API 契约](../../api-contract.md) 为准。
 
 ## 目标
 

@@ -2,7 +2,7 @@
 
 ## R10 当前状态
 
-R10 已将 `applicable_firmware_families` 和 `applicable_firmware_versions` 作为来源/revision 的显式范围，v1 质量基线冻结为 32 个 revision、564 个 chunk/embedding，Prusa Buddy 仅作为独立有限覆盖语料使用。最新 v4 评测快照为 3 条 supported、47 条 coverage gap，质量和安全门禁通过但仍覆盖受限；v3 的 18/32 是独立历史快照。Sovol PDF 已完成独立解析和 citation 验收；RRF 三份固定资料已在独立报告中完成本地用途审核、摄取和隔离验收，但不进入 R10 分母。本机存在原件不等于已经生成索引事实。当前来源登记和评测证据见 [`../data/source-registry/README.md`](../data/source-registry/README.md)、[`R10-V4-COVERAGE-OPS.md`](R10-V4-COVERAGE-OPS.md) 与 [`eval/reports/generated/rrf/20260809T103017Z/report.json`](../eval/reports/generated/rrf/20260809T103017Z/report.json)。
+R10 已将 `applicable_firmware_families` 和 `applicable_firmware_versions` 作为来源/revision 的显式范围，v1 质量基线冻结为 32 个 revision、564 个 chunk/embedding，Prusa Buddy 仅作为独立有限覆盖语料使用。最新 v4 评测快照为 3 条 supported、47 条 coverage gap，质量和安全门禁通过但仍覆盖受限；v3 的 18/32 是独立历史快照。Sovol PDF 已完成独立解析和 citation 验收；RRF 三份固定资料已在独立报告中完成本地用途审核、摄取和隔离验收，但不进入 R10 分母。本机存在原件不等于已经生成索引事实。当前来源登记和评测证据见 [`../data/source-registry/README.md`](../data/source-registry/README.md)、[`R10-V4-COVERAGE-OPS.md`](r10-v4-coverage-ops.md) 与 `eval/reports/generated/rrf/20260809T103017Z/report.json`。
 
 ## 来源登记字段
 

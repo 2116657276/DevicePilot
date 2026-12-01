@@ -1,6 +1,6 @@
 # DevicePilot 工程评审与分阶段改进计划
 
-> 历史基线：本文评审的是 ADR 0010 之前的 Go + Python/PydanticAI 架构。当前 Pi Runtime 迁移以 [`adr/0010-PI-AGENT-RUNTIME.md`](adr/0010-PI-AGENT-RUNTIME.md)、[`ARCHITECTURE.md`](ARCHITECTURE.md) 和 [`AGENT-DESIGN.md`](AGENT-DESIGN.md) 为准；本文原有发现与验证记录保留，不回写为新架构事实。
+> 历史基线：本文评审的是 ADR 0010 之前的 Go + Python/PydanticAI 架构。当前 Pi Runtime 迁移以 [`adr/0010-PI-AGENT-RUNTIME.md`](adr/0010-pi-agent-runtime.md)、[`ARCHITECTURE.md`](architecture.md) 和 [`AGENT-DESIGN.md`](agent-design.md) 为准；本文原有发现与验证记录保留，不回写为新架构事实。
 
 评审日期：2026-08-12
 评审视角：资深全栈工程师、技术面试官
@@ -8,7 +8,7 @@
 
 本文是本轮评审的当前事实入口。历史验收报告、R10 评测快照和资料治理记录仍然保留原始口径，不因本次工程改进而重写。
 
-> 历史快照说明：下文的问题清单、追问和批次记录保留 2026-08-12 评审时的背景；涉及当前在线 Agent 的架构事实，以本节修正后的 TypeScript Pi Runtime 描述及 [`ARCHITECTURE.md`](ARCHITECTURE.md) 为准。
+> 历史快照说明：下文的问题清单、追问和批次记录保留 2026-08-12 评审时的背景；涉及当前在线 Agent 的架构事实，以本节修正后的 TypeScript Pi Runtime 描述及 [`ARCHITECTURE.md`](architecture.md) 为准。
 
 ## 1. 当前架构总结
 

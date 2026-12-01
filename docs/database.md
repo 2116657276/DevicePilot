@@ -1,10 +1,10 @@
 # PostgreSQL 数据模型与事务边界
 
-## 当前迁移状态（仓库 schema 为 0001—0018）
+## 当前迁移状态（仓库 schema 为 0001—0021）
 
-当前仓库包含 `0001`—`0018` 和 River migration。数据库实例是否已经应用到 `0018` 必须用迁移状态命令确认，不能从历史评测或文档反推。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。剩余 P2/P3 批次只增加基于既有表的管理员读模型和查询排序，不新增迁移。
+当前仓库包含 goose `0001`—`0021` 与独立的 River 迁移。实际实例版本以迁移状态为准。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。
 
-`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；`0016_diagnostic_outcomes.sql` 新增用户结果反馈表；`0017_pi_run_cache_observability.sql` 增加单次运行缓存命中观测；`0018_diagnostic_attachments.sql` 新增受控文本附件元数据和诊断消息关联表。它们只保存有限状态、哈希、关联和审计，不成为知识事实。
+`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；`0016_diagnostic_outcomes.sql` 新增用户结果反馈表；`0017_pi_run_cache_observability.sql` 增加单次运行缓存命中观测；`0018_diagnostic_attachments.sql` 新增受控文本附件元数据和诊断消息关联表。`0019` 收口 Pi 单 Agent 路由，`0020` 增加诊断幂等预占，`0021` 新增 HNSW 与检索索引。完整序列见 [迁移目录](../db/migrations/)。
 
 PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存原始资料和诊断附件；`tsvector`、pgvector、chunk 和 embedding 是可重建派生数据，但历史引用必须保留当时的 revision/chunk 标识。MySQL、Qdrant 永久排除；Redis 不在默认数据或任务平面。
 
@@ -77,7 +77,8 @@ PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存�
 | 状态转移 | 状态锁定、领域校验、状态更新、事件、审计、幂等结果 | 无；非法转移完全回滚 |
 | Agent 诊断记录（R5.1） | 消息、agent run、工具摘要、引用、审计、幂等结果 | 无；响应丢失按同一幂等键恢复 |
 | 诊断结果反馈（R12） | 消息所有权、result hash、manifest/capability/evidence 摘要、当前 outcome、审计 | 无；同一消息更新为当前三态结果，不复制到知识或发布工件 |
-| 来源登记任务 | source、document、revision、对象元数据、审计、River `InsertTx` | MinIO 先上传；数据库失败记录 orphan 对象 |
+| 来源登记任务 | source、document、revision、对象元数据、审计、River `InsertTx` | MinIO 先上传；数据库失败后尝试删除临时对象 |
+| 诊断附件 | 附件元数据、River `InsertTx`、审计和幂等结果 | 同 actor 同键通过事务咨询锁串行化，事务失败、幂等重放时清理临时对象 |
 | 解析结果提交 | revision 锁定、chunk、embedding、索引状态、失败原因、审计 | 无；按 revision+batch 幂等重试 |
 | revision 撤销 | revision 锁定、撤销状态、停止新检索、审计、幂等结果 | 历史引用保留 |
 
@@ -87,7 +88,8 @@ MinIO 不参与 PostgreSQL 事务，固定流程为：
 MinIO 上传并校验哈希
 → PostgreSQL 事务登记 source/revision/object
 → 同一事务 River InsertTx
-→ 事务失败时记录可回收孤儿对象
+→ 事务失败时尝试删除临时对象
+→ 崩溃遗留由 reconcile-objects 离线对账
 ```
 
 ## 状态与检索关系
@@ -111,7 +113,9 @@ product_models
   └── knowledge_revision_models → document_revisions
 ```
 
-检索只能使用允许状态的 revision/chunk；撤销后停止新引用，历史诊断仍保留 citation ID、revision、chunk 和内容哈希。向量或全文索引可重建，但不得因为可重建而删除来源和版本事实。
+检索限于权限、型号、固件、来源和版本允许的 revision/chunk。有向量时按同一范围执行词法与向量检索并融合排序。当前 HNSW 在候选扫描中应用范围过滤与迭代，候选不足才回退到同范围精确查询。最终写入前，Go 批量复核引用的主键、内容哈希、原文片段、访问权限和发布证据范围。[实验 1 查询计划](evaluations/exp1-pgvector-perf-2026-11-30.md)
+
+撤销后停止新引用，历史诊断仍保留 citation ID、revision、chunk 和内容哈希。向量或全文索引可重建，但不得因为可重建而删除来源和版本事实。
 
 ## 保留、删除与对账
 

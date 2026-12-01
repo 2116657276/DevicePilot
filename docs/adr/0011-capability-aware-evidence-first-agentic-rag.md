@@ -4,7 +4,7 @@
 - 日期：2026-08-20
 - 关联：ADR 0001（模块化单体）、ADR 0002（PostgreSQL + pgvector）、ADR 0004（Agent 写入边界）、ADR 0010（Pi Runtime）
 
-> 实施复核说明：首轮实现曾缺少 coverage-gap handoff、真实会话状态和 manifest 绑定 evidence packet；R11-A 已通过全量 R10 安全回归、同会话、evidence policy、来源 provenance 和启动校验。R10 覆盖范围没有扩大，Node/audit/bundle/tool 可用性风险按 [ADR 0012](0012-R11-A-CAPABILITY-SAFETY-CLOSURE.md) 继续递延。
+> 实施复核说明：首轮实现曾缺少 coverage-gap handoff、真实会话状态和 manifest 绑定 evidence packet；R11-A 已通过全量 R10 安全回归、同会话、evidence policy、来源 provenance 和启动校验。R10 覆盖范围没有扩大，Node/audit/bundle/tool 可用性风险按 [ADR 0012](0012-r11-a-capability-safety-closure.md) 继续递延。
 
 ## 背景
 
@@ -12,7 +12,7 @@ R10 v4 已清晰区分两类结果：`supported` 场景必须有直接证据并�
 
 现有 `product_models.coverage_level` 已能表达型号的粗粒度覆盖等级，但不能回答“该型号的这个症状、固件和风险级别是否有已验收的直接证据”。如果让 Agent 只从检索结果自行推断这个问题，会把知识范围、模型措辞和安全降级混在一起，既不利于产品说明，也不利于评测。
 
-外部设计核对显示，主流实践并不把多 Agent 当作默认目标：OpenAI 和 Anthropic 都建议先采用可评测的单 Agent 或固定工作流；Google 建议按任务开放性、延迟、成本和人工参与选择模式；Microsoft 与 AWS 将 Agentic RAG 的价值限定在多步检索、动态选源、查询分解和证据充分性判断等确有收益的场景。研究来源、版本、用途和哈希记录在 [Agentic RAG 产品演进计划](../AGENT-RAG-EVOLUTION.md#研究来源登记)。
+外部设计核对显示，主流实践并不把多 Agent 当作默认目标：OpenAI 和 Anthropic 都建议先采用可评测的单 Agent 或固定工作流；Google 建议按任务开放性、延迟、成本和人工参与选择模式；Microsoft 与 AWS 将 Agentic RAG 的价值限定在多步检索、动态选源、查询分解和证据充分性判断等确有收益的场景。研究来源、版本、用途和哈希记录在 [Agentic RAG 产品演进计划](../agent-rag-evolution.md#架构研究来源)。
 
 ## 决策
 
@@ -86,7 +86,7 @@ Team 路由仅限 `manual_researcher || case_researcher → deterministic merge 
 
 这项决策将当前受控 RAG 的优势延伸为产品能力：系统能够明确说明自己在哪些设备/症状范围内有资格给出下一步，在什么情况下只应追问或转人工。它不会自动扩大知识范围，也不会把任何 Agent 输出升级为业务事实。
 
-实现会新增少量领域概念、版本化 manifest、契约测试和评测场景，但不改变 Go 是唯一业务控制面、PostgreSQL + pgvector 是唯一数据平面、Pi 只读 MCP 工具、人工确认写入和资料溯源要求。详细的小阶段、退出条件和递延项见 [Agentic RAG 产品演进计划](../AGENT-RAG-EVOLUTION.md)。
+实现会新增少量领域概念、版本化 manifest、契约测试和评测场景，但不改变 Go 是唯一业务控制面、PostgreSQL + pgvector 是唯一数据平面、Pi 只读 MCP 工具、人工确认写入和资料溯源要求。详细的小阶段、退出条件和递延项见 [Agentic RAG 产品演进计划](../agent-rag-evolution.md)。
 
 ## 拒绝的方案
 

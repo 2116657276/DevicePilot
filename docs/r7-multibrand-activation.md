@@ -1,8 +1,8 @@
 # R7 多品牌资料激活记录
 
-> 本文是 R7 历史激活快照。R10 已在其基础上追加固件族范围和 Prusa Buddy/Sovol/Voron/RRF 分类；当前 active 规模与状态以 [`R10-V4-COVERAGE-OPS.md`](R10-V4-COVERAGE-OPS.md) 为准，不能使用本文的 24 revision/497 chunk 作为当前规模。
+> 本文是 R7 历史激活快照。R10 已在其基础上追加固件族范围和 Prusa Buddy/Sovol/Voron/RRF 分类；当前 active 规模与状态以 [`R10-V4-COVERAGE-OPS.md`](r10-v4-coverage-ops.md) 为准，不能使用本文的 24 revision/497 chunk 作为当前规模。
 
-审核日期：2026-08-05。审核人：`a6094f4c-654b-4dba-afaf-ce26dc3761d5`。本文是当时多品牌资料切片的事实记录；全局阶段状态仍以 [`ROADMAP.md`](ROADMAP.md) 为准，历史验收文档不因本次激活而改写。
+审核日期：2026-08-05。审核人：`a6094f4c-654b-4dba-afaf-ce26dc3761d5`。本文是当时多品牌资料切片的事实记录；全局阶段状态仍以 [`ROADMAP.md`](roadmap.md) 为准，历史验收文档不因本次激活而改写。
 
 ## 审核结论
 

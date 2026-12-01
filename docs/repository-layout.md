@@ -13,6 +13,8 @@ cmd/
 ├── ingest/
 ├── migrate/
 ├── worker/
+├── load-voron-fixture/
+├── reconcile-objects/
 ├── eval-retrieval/
 ├── eval-agent/
 ├── eval-r6-agent/
@@ -94,12 +96,13 @@ services/agent-runtime/
 └── src/                  # 唯一在线 Pi Runtime、协议和只读工具限制
 
 db/migrations/
-└── *.sql                  # goose 追加迁移；历史迁移不可删除；0018 为诊断附件
+└── *.sql                  # goose 追加迁移；历史迁移不可删除；0018 诊断附件，0020 幂等预占，0021 检索索引
 db/queries/
 data/
 ├── source-registry/
 ├── fixtures/
-├── models/           # 被 Git 忽略；本机 BGE-M3 权重缓存
+├── models/           # 本机 BGE-M3 权重缓存被 Git 忽略
+├── local/            # 忽略的 OrbStack 配置、语料及中间制品
 ├── raw/              # 默认不提交；按 public/private/self-captured/rejected 分类
 ├── normalized/       # 可重建的文档中间表示
 └── annotations/      # 图片、案例和评测标注
@@ -109,7 +112,8 @@ eval/
 │   └── capability-release-v1.json
 ├── retrieval/
 ├── agent/
-│   └── portfolio-quality-v1.json  # R12 冻结的 8 条诊断旅程
+│   ├── portfolio-quality-v1.json  # R12/R13 Fixture
+│   └── real-ablation-v1.json      # 实验 3 冻结题集
 ├── demo/
 │   ├── r6-agent-v1.json
 │   ├── r6-2-demo-v1.json       # 历史 R6.2 追溯 fixture
@@ -123,9 +127,11 @@ eval/
 │   └── r10-open-firmware-v1-bound.json # R10 真实 source/revision/chunk 绑定
 └── reports/
 
-docs/development-plan.md       # 当前优先级、进入/退出条件和验证命令
+docs/current-priorities.md     # 当前优先级与阶段入口
+docs/development-plan.md       # 2026-08 历史计划与验收条件
 docs/r10-open-firmware.md      # R10 历史资料边界与评测记录
-docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md  # 当前可提交的脱敏记分卡快照
+docs/evaluations/              # 实验 1–3 与 2026-08 历史脱敏报告
+deploy/orbstack/               # 基础 Compose 与 eval、chaos、ablation 覆盖文件
 
 raw-materials/                  # 被 Git 忽略的本机原始工作副本
 ├── prusa/buddy/
@@ -144,12 +150,16 @@ scripts/
 ├── devicepilot-demo.sh  # R6.2 本地 Go/Pi/前端 fixture 演示入口
 ├── devicepilot-local.sh  # R9 本机原生服务生命周期和综合验证入口
 ├── r7-agent-eval.sh       # R7 隔离端口 Go/Pi Fixture 评测入口
+├── eval-hnsw-recall.go    # HNSW 范围过滤召回对照
+├── eval-river-chaos.go    # Worker 恢复与对象对账演练
+├── eval-exp3-ablation.go  # 40 题双组消融
+├── load-exp3-corpus.go    # 授权评测语料装载
 └── release-scan.sh        # 来源、许可证元数据和敏感信息发布前扫描
 ```
 
 生产链路位于 `cmd/api`、`cmd/worker`、`internal/`、`services/agent-runtime` 和 `services/ai/app/`；`cmd/migrate` 只负责显式迁移。评测与资料运营命令集中在 `cmd/eval-*`、`cmd/r10-*`、`cmd/review-source*`、`cmd/retry-knowledge` 及其对应的 `eval/`、`data/source-registry/` 和 `eval/reports/`，不属于在线业务入口。R0–R10 的验收文档、旧评审和历史报告保留在 `docs/` 与 `eval/reports/`，引用时必须以报告日期、数据集和来源快照为准。
 
-当前 `data/normalized/` 和 `data/annotations/` 仅保留目录约定，R1 的中间结果和索引事实实际写入 PostgreSQL/MinIO；持久评测报告位于被忽略的 `eval/reports/generated/`。`apps/web` 仍只消费公开 OpenAPI 和诊断 SSE；管理员质量控制台只读取后端筛选后的脱敏快照、release/tool/report 指纹、结果反馈聚合和 River 低敏任务状态，资料管理复用既有 Go 写入流程，不包含工单 WebSocket、附件正文外发或浏览器侧外发审批。R8.1 的数据库增量为 `db/migrations/0008_work_order_collaboration.sql`；批次 A 的附件元数据通过追加迁移写入 PostgreSQL，原件保存在 MinIO；R7 保护性 DeepSeek 观察使用 `eval/reports/generated/r7-agent/` 下的脱敏报告，不能当作模型质量指标。
+当前 `data/normalized/` 和 `data/annotations/` 仅保留目录约定，R1 的中间结果和索引事实实际写入 PostgreSQL/MinIO；本机生成报告写入被忽略的 `eval/reports/generated/`，提交的脱敏报告见 [实验与评测](evaluation.md)。`apps/web` 仍只消费公开 OpenAPI 和诊断 SSE；管理员质量控制台只读取后端筛选后的脱敏快照、release/tool/report 指纹、结果反馈聚合和 River 低敏任务状态，资料管理复用既有 Go 写入流程，不包含工单 WebSocket、附件正文外发或浏览器侧外发审批。R8.1 的数据库增量为 `db/migrations/0008_work_order_collaboration.sql`；批次 A 的附件元数据通过追加迁移写入 PostgreSQL，原件保存在 MinIO；R7 保护性 DeepSeek 观察使用 `eval/reports/generated/r7-agent/` 下的脱敏报告，不能当作模型质量指标。
 
 R5 的确定性 Agent 数据集文件为 `eval/agent/r5-agent-v1.json`，执行入口为 `cmd/eval-agent`/`make r5-agent-eval`；故障和评测规格统一位于 [R5 Agent 评测](r5-agent-evaluation.md) 与 [评测规范](evaluation.md)。生成报告目录位于被 Git 忽略的 `eval/reports/generated/`；报告必须包含规定的脱敏文件，不能用空目录或 `.gitkeep` 宣称评测已完成。
 R5 的故障矩阵执行入口为 `cmd/eval-failure-matrix`/`make r5-fault-matrix`；最近一次报告记录 11 项通过、0 项阻塞和 0 项失败，F-01 包含真实 PostgreSQL 事务证据，F-11 包含诊断历史与 SSE 事件恢复证据。

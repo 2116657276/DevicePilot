@@ -1,5 +1,7 @@
 # DevicePilot 路线图
 
+> 下文保留 2026 年 8 月的计划与验收快照。2026 年 12 月的实现、实验结论和维护入口见 [当前工作优先级](current-priorities.md) 与 [进度审计](progress-audit.md)。
+
 本文只记录产品里程碑和当前状态。正在执行的具体顺序见 [当前开发计划](development-plan.md)，已验证事实见 [进度审计](progress-audit.md)，历史报告和计划见 [历史索引](next-phase.md)。
 
 ## 当前状态（2026-08-30）

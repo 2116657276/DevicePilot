@@ -8,7 +8,7 @@ R10 v3 已经证明 18 条 supported 场景可以稳定命中，剩余 32 条是
 
 v4 会从当前来源快照重新生成 reviewed decision，而不是把 v3 gold 原样迁入；最近一次运行中，v3 的 18 条 supported 只有 3 条仍通过 v4 的直接证据门，另外 15 条变为 `coverage_gap + handoff`。因此 v4 的 3/47 是更严格的独立快照，不是对 v3 18/32 的可比“召回提升”或“覆盖下降”指标；两份报告必须并列保留并注明口径差异。
 
-最近一次真实周期 `20260809T160518Z` 已完成：v4 保留 3 条原有直接证据为 supported，47 条继续 `coverage_gap + handoff`；13 条首轮高风险项均记录为阻塞，未登记未经证据验证的新 revision。最终 60 条评测、1000 次/固件切片性能批次、负向门禁和 citation 校验均通过。详情见 [`report.json`](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json) 与 [`coverage-queue.json`](../eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/coverage-queue.json)。
+最近一次真实周期 `20260809T160518Z` 已完成：v4 保留 3 条原有直接证据为 supported，47 条继续 `coverage_gap + handoff`；13 条首轮高风险项均记录为阻塞，未登记未经证据验证的新 revision。最终 60 条评测、1000 次/固件切片性能批次、负向门禁和 citation 校验均通过。详情见 `eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/report.json` 与 `eval/reports/generated/r10-open-firmware-v4-coverage-ops/20260809T160518Z/coverage-queue.json`。
 
 ```mermaid
 flowchart LR
