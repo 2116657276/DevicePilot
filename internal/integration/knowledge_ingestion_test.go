@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,6 +192,10 @@ func TestRealKnowledgeIngestion(t *testing.T) {
 	if model != "BAAI/bge-m3" || strings.TrimSpace(modelVersion) == "" || dimensions != 1024 || strings.TrimSpace(batchID) == "" {
 		t.Fatalf("embedding metadata = model %q version %q dimensions %d batch %q", model, modelVersion, dimensions, batchID)
 	}
+	if expected := os.Getenv("TEST_EMBEDDING_MODEL_VERSION"); expected != "" && modelVersion != expected {
+		t.Fatalf("embedding version = %s, want %s", modelVersion, expected)
+	}
+	t.Logf("PDF chunks=%d embeddings=%d model=%s version=%s dimensions=%d", chunks, embeddings, model, modelVersion, dimensions)
 	var parserVersion, indexBatchID string
 	if err := store.Pool.QueryRow(ctx, `SELECT parser_version, index_batch_id FROM document_revisions WHERE id = $1`, registered.Revision.ID).Scan(&parserVersion, &indexBatchID); err != nil {
 		t.Fatalf("read revision metadata: %v", err)
@@ -208,6 +214,87 @@ func TestRealKnowledgeIngestion(t *testing.T) {
 		t.Fatalf("presign persisted original: %v", err)
 	}
 
+}
+
+func TestRealCorpusCrossLanguageRetrieval(t *testing.T) {
+	if os.Getenv("TEST_REAL_EXP3_RETRIEVAL") != "1" {
+		t.Skip("TEST_REAL_EXP3_RETRIEVAL=1 requires an isolated, populated corpus database")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	store, err := postgres.New(ctx, requiredEnv(t, "TEST_DATABASE_URL"), 4, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	embedder, err := ai.NewQueryEmbedder(ai.QueryEmbedderOptions{
+		BaseURL:      requiredEnv(t, "TEST_AI_SERVICE_URL"),
+		SharedSecret: requiredEnv(t, "TEST_INTERNAL_SHARED_SECRET"),
+		Timeout:      30 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "在网页控制台里怎样用自带的编辑器打开打印机主配置文件？"
+	embedding, err := embedder.EmbedQuery(ctx, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var normSquared float64
+	for _, value := range embedding.Vector {
+		normSquared += float64(value) * float64(value)
+	}
+	if embedding.ModelVersion != ai.BGEM3Snapshot || embedding.Dimensions != 1024 ||
+		!embedding.Normalized || math.Abs(normSquared-1) > 1e-3 {
+		t.Fatalf("unexpected query vector metadata: version=%s dimensions=%d norm²=%f", embedding.ModelVersion, embedding.Dimensions, normSquared)
+	}
+	t.Logf("query model=%s version=%s dims=%d norm=%.8f", embedding.Model, embedding.ModelVersion, embedding.Dimensions, math.Sqrt(normSquared))
+
+	actor := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
+	query := knowledge.SearchQuery{
+		Text: text, Brand: "Voron", Model: "V2.4", FirmwareFamily: "klipper", Language: "en",
+		Revision: "commit-bf6cbd3932a58b8a57c8adf0fd72d003d9b2dc92", Limit: 5,
+	}
+	const target = "e25549cc-8b19-47f1-8d7e-5679cc147833"
+	keywordHits, err := store.SearchKnowledge(ctx, actor, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(keywordHits, func(hit knowledge.SearchHit) bool { return hit.ChunkID.String() == target }) {
+		t.Fatal("keyword-only control unexpectedly retrieved the cross-language target")
+	}
+
+	query.Embedding = embedding.Vector
+	query.EmbeddingModel = embedding.Model
+	query.EmbeddingModelVersion = embedding.ModelVersion
+	hits, err := store.SearchKnowledge(ctx, actor, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rank := slices.IndexFunc(hits, func(hit knowledge.SearchHit) bool {
+		return hit.ChunkID.String() == target && hit.EmbeddingModelVersion == ai.BGEM3Snapshot &&
+			strings.Contains(hit.Excerpt, "built-in printer.cfg editors")
+	})
+	if rank < 0 {
+		t.Fatalf("English target missed by hybrid retrieval (%d results)", len(hits))
+	}
+	t.Logf("hybrid target=%s rank=%d/%d; keyword hits=%d", target, rank+1, len(hits), len(keywordHits))
+
+	for _, test := range []struct{ name, brand, model, firmware string }{
+		{"wrong_brand", "Prusa", "V2.4", "klipper"},
+		{"wrong_model", "Voron", "Trident", "klipper"},
+		{"wrong_firmware", "Voron", "V2.4", "marlin"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			scoped := query
+			scoped.Brand, scoped.Model, scoped.FirmwareFamily = test.brand, test.model, test.firmware
+			got, err := store.SearchKnowledge(ctx, actor, scoped)
+			if err != nil || len(got) != 0 {
+				t.Fatalf("out-of-scope query returned %d hits: %v", len(got), err)
+			}
+			t.Log("0 results")
+		})
+	}
 }
 
 func waitForRevision(ctx context.Context, store *postgres.Store, revisionID uuid.UUID) (knowledge.RevisionStatus, string, error) {

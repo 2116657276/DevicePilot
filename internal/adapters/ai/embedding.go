@@ -20,6 +20,9 @@ import (
 const (
 	TextEmbeddingSchemaVersion = "text.embed.v1"
 	TextEmbeddingModel         = "BAAI/bge-m3"
+	BGEM3Snapshot              = "5617a9f61b028005a4858fdac845db406aefb181"
+	MaxEmbeddingBatchSize      = 16
+	batchEmbeddingSchema       = "text.embed.batch.v1"
 	embeddingPath              = "/internal/v1/embeddings"
 	defaultEmbeddingTimeout    = 15 * time.Second
 	defaultEmbeddingMaxBytes   = 16 * 1024 * 1024
@@ -76,15 +79,55 @@ func (e *QueryEmbedder) EmbedQuery(ctx context.Context, text string) (knowledge.
 	if text == "" || len([]rune(text)) > 6000 {
 		return knowledge.QueryEmbedding{}, domain.ErrValidation
 	}
-	payload, err := json.Marshal(queryEmbeddingRequest{SchemaVersion: TextEmbeddingSchemaVersion, Text: text})
+	var wire queryEmbeddingResponse
+	if err := e.request(ctx, e.endpoint, queryEmbeddingRequest{SchemaVersion: TextEmbeddingSchemaVersion, Text: text}, &wire); err != nil {
+		return knowledge.QueryEmbedding{}, err
+	}
+	return wire.validate()
+}
+
+func (e *QueryEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]knowledge.QueryEmbedding, error) {
+	if e == nil || e.client == nil || strings.TrimSpace(e.endpoint) == "" {
+		return nil, domain.ErrDependency
+	}
+	if len(texts) == 0 || len(texts) > MaxEmbeddingBatchSize {
+		return nil, domain.ErrValidation
+	}
+	input := struct {
+		SchemaVersion string   `json:"schemaVersion"`
+		Texts         []string `json:"texts"`
+	}{batchEmbeddingSchema, texts}
+	var output struct {
+		SchemaVersion string                   `json:"schemaVersion"`
+		Embeddings    []queryEmbeddingResponse `json:"embeddings"`
+	}
+	if err := e.request(ctx, e.endpoint+"/batch", input, &output); err != nil {
+		return nil, err
+	}
+	if output.SchemaVersion != batchEmbeddingSchema || len(output.Embeddings) != len(texts) {
+		return nil, fmt.Errorf("%w: invalid embedding batch", domain.ErrConflict)
+	}
+	result := make([]knowledge.QueryEmbedding, len(texts))
+	for i, wire := range output.Embeddings {
+		value, err := wire.validate()
+		if err != nil {
+			return nil, fmt.Errorf("embedding %d: %w", i, err)
+		}
+		result[i] = value
+	}
+	return result, nil
+}
+
+func (e *QueryEmbedder) request(ctx context.Context, endpoint string, input, output any) error {
+	payload, err := json.Marshal(input)
 	if err != nil {
-		return knowledge.QueryEmbedding{}, fmt.Errorf("encode embedding request: %w", err)
+		return fmt.Errorf("encode embedding request: %w", err)
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
-	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, e.endpoint, bytes.NewReader(payload))
+	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return knowledge.QueryEmbedding{}, fmt.Errorf("build embedding request: %w", err)
+		return fmt.Errorf("build embedding request: %w", err)
 	}
 	httpRequest.Header.Set("Accept", "application/json")
 	httpRequest.Header.Set("Content-Type", "application/json")
@@ -92,23 +135,26 @@ func (e *QueryEmbedder) EmbedQuery(ctx context.Context, text string) (knowledge.
 	response, err := e.client.Do(httpRequest)
 	if err != nil {
 		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
-			return knowledge.QueryEmbedding{}, fmt.Errorf("%w: embedding request timed out", domain.ErrDependency)
+			return fmt.Errorf("%w: embedding request timed out", domain.ErrDependency)
 		}
-		return knowledge.QueryEmbedding{}, fmt.Errorf("%w: embedding request failed: %v", domain.ErrDependency, err)
+		return fmt.Errorf("%w: embedding request failed: %v", domain.ErrDependency, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return knowledge.QueryEmbedding{}, parserHTTPError(response.StatusCode)
+		return parserHTTPError(response.StatusCode)
 	}
-	var wire queryEmbeddingResponse
 	decoder := json.NewDecoder(io.LimitReader(response.Body, e.maxResponseBytes))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&wire); err != nil {
-		return knowledge.QueryEmbedding{}, fmt.Errorf("%w: invalid embedding response: %v", domain.ErrConflict, err)
+	if err := decoder.Decode(output); err != nil {
+		return fmt.Errorf("%w: invalid embedding response: %v", domain.ErrConflict, err)
 	}
 	if err := ensureJSONEOF(decoder); err != nil {
-		return knowledge.QueryEmbedding{}, fmt.Errorf("%w: invalid embedding response: %v", domain.ErrConflict, err)
+		return fmt.Errorf("%w: invalid embedding response: %v", domain.ErrConflict, err)
 	}
+	return nil
+}
+
+func (wire queryEmbeddingResponse) validate() (knowledge.QueryEmbedding, error) {
 	value := knowledge.QueryEmbedding{Model: wire.Model, ModelVersion: wire.ModelVersion, Dimensions: wire.Dimensions, Vector: wire.Vector, Normalized: wire.Normalized}
 	if wire.SchemaVersion != TextEmbeddingSchemaVersion {
 		return knowledge.QueryEmbedding{}, fmt.Errorf("%w: unsupported embedding schema", domain.ErrConflict)

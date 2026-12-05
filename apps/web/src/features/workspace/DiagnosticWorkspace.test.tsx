@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type DiagnosticResult, type User } from "../../api/client";
@@ -88,7 +88,10 @@ describe("DiagnosticWorkspace", () => {
     vi.spyOn(api, "listDeviceDiagnosticCapabilities").mockResolvedValue({ items: [{ capabilityId: "voron-v24-klipper-configuration-organization", intent: "configuration_organization", intentLabel: "配置组织", firmwareFamily: "klipper", knowledgeLayer: "exact_model", riskLevel: "low" }] });
     vi.spyOn(api, "createDiagnosticSession").mockResolvedValue({ id: "session-voron", deviceId: device.id, status: "active", createdAt: device.createdAt } as never);
     vi.spyOn(api, "getDiagnosticSessionHistory").mockResolvedValue({ session: { id: "session-voron", deviceId: device.id, status: "active", createdAt: device.createdAt }, messages: [], nextCursor: 0 });
-    vi.spyOn(api, "sendDiagnosticMessage").mockResolvedValue({ schemaVersion: "agent.result.v1", summary: "受控建议", evidence: [], steps: ["保持安全状态"], risks: [], uncertainty: [], shouldEscalate: false, citations: [] });
+    let resolveOldDiagnosis!: (result: DiagnosticResult) => void;
+    const send = vi.spyOn(api, "sendDiagnosticMessage").mockImplementationOnce(
+      () => new Promise<DiagnosticResult>((resolve) => { resolveOldDiagnosis = resolve; }),
+    );
 
     renderWorkspace();
 
@@ -101,10 +104,15 @@ describe("DiagnosticWorkspace", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "开始受控诊断" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "开始受控诊断" }));
     await waitFor(() => expect(api.createDiagnosticSession).toHaveBeenCalledWith("session-token", device.id));
-    expect(await screen.findByRole("button", { name: "新建诊断" })).toBeInTheDocument();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "新建诊断" }));
     expect(screen.getByRole("button", { name: "开始受控诊断" })).toBeInTheDocument();
+    await act(async () => {
+      resolveOldDiagnosis({ schemaVersion: "agent.result.v1", summary: "上一轮迟到的建议", evidence: [], steps: ["保持安全状态"], risks: [], uncertainty: [], shouldEscalate: false, citations: [] });
+    });
+    expect(screen.queryByText("上一轮迟到的建议")).not.toBeInTheDocument();
+    send.mockResolvedValue({ schemaVersion: "agent.result.v1", summary: "新会话建议", evidence: [], steps: ["保持安全状态"], risks: [], uncertainty: [], shouldEscalate: false, citations: [] });
 
     fireEvent.change(screen.getByLabelText("诊断问题"), { target: { value: "重新开始后，Klipper 配置应如何整理？" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "开始受控诊断" })).toBeEnabled());

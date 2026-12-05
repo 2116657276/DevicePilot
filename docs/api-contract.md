@@ -228,7 +228,7 @@ done
 
 ### Agent 请求和响应
 
-在线入口为 TypeScript Pi Runtime 的 `POST /internal/v3/agent/run`，不加入公开 OpenAPI。Go 以 `X-Internal-Shared-Secret` 认证 Pi，并以单独的 `X-Agent-Session-Token` 转发当前用户的 opaque session token；Pi 不将 token 写入请求体、日志或结果。跨进程 JSON 使用 `schemaVersion=agent.request.v3`、`agentRunId`、`sessionId`、`actorId`、经过权限过滤的设备上下文、用户问题、有界 `context`（轮次、已确认事实/意图/固件、能力状态和待补问题）、可选 `evidencePolicy`（manifest 与 source/revision/chunk/hash 选择器）、`toolRegistryVersion=knowledge.read.v1` 和截止时间。Python 服务不再提供 Agent endpoint。
+在线入口为 TypeScript Pi Runtime 的 `POST /internal/v3/agent/run`，不加入公开 OpenAPI。Go 以 `X-Internal-Shared-Secret` 认证 Pi，并以单独的 `X-Agent-Session-Token` 传递 Go 为本轮签发的短期 opaque MCP 凭据。凭据绑定 actor、run、session、device、证据策略和硬截止时间。Go 在本轮结束时撤销凭据，取消或超时后拒绝继续出包。Pi 将凭据作为 MCP Bearer 使用，不写入请求体、日志或结果。跨进程 JSON 使用 `schemaVersion=agent.request.v3`、`agentRunId`、`sessionId`、`actorId`、经过权限过滤的设备上下文、用户问题、有界 `context`（轮次、已确认事实/意图/固件、能力状态和待补问题）、可选 `evidencePolicy`（manifest 与 source/revision/chunk/hash 选择器）、`toolRegistryVersion=knowledge.read.v1` 和截止时间。Python 服务不再提供 Agent endpoint。
 
 响应固定为 `agent.result.v3`，包含结构化 `DiagnosticResult`、工具摘要、带来源与 chunk provenance 的引用、错误分类和不含自身字段的 canonical `resultHash`。用量中的 `toolCalls` 是实际 MCP 请求数，`cachedToolCalls` 是同一次运行内复用成功只读结果的次数，两者之和不得超过 `toolTurns`；Go 只持久化后者的聚合计数，不持久化缓存键或结果体。Agent 只能返回没有 Go 身份、状态、审批 token、草稿 hash 或已提交状态的 `WorkOrderDraft` 候选；Go 再校验 run/session/device 关系、哈希、字段长度、安全步骤、引用和草稿设备。不得返回思维过程、系统提示词、数据库凭据或完整内部日志。模型未配置返回 503；契约错误返回 422；所有失败都保留明确的人工接管路径。Runtime 仍可解码 v2 请求以运行旧契约测试，但当前 Go 不会走 `/internal/v2/agent/run`；旧 `/internal/v1/agent/run` 契约和 Python Runner 已从源码删除，历史报告只保留脱敏字段。
 
@@ -285,6 +285,14 @@ Content-Type: application/json
 ```
 
 共享密钥错误返回 `401`，请求或响应不符合契约返回 `422`，模型未配置返回 `503`。Go HTTP adapter 会再次校验 schema、未知字段、模型名/版本、向量维度、有限值和归一化状态，并把超时映射为依赖错误。文本查询向量服务不可用时，Application 只降级为受限关键词检索；只有向量的查询不伪造关键词结果。
+
+本地 Fixture 的单切块发布策略可在 `search_knowledge` 中同时指定 `chunk_id`、`source_id`、`revision`、品牌、型号及固件系列，且 `top_k=1`。此入口按切块身份取回已批准正文，沿用 Go 的可见性和设备范围过滤。Fixture 对照 selector 核验内容哈希，Go 在保存结果前再次核验。
+
+### `text.embed.batch.v1`
+
+离线语料装载调用 `POST /internal/v1/embeddings/batch`，使用相同的共享密钥。请求包含 `schemaVersion: "text.embed.batch.v1"` 和 `texts`，每批 1–16 个非空文本，每项最多 6,000 字符。响应包含同一 schema 版本及 `embeddings`，按请求顺序返回 `text.embed.v1` 向量对象。查询与装载共用同一个本地模型实例。
+
+本地 Pi Fixture 的 `agent.result.v3` 可在通过引用门禁且用户明确要求拟稿时返回 `diagnostic.draftDescription`（1–400 字符）。Go 仅接收已配置为本地固定响应的候选，完成业务复核后签发待确认草稿。正式工单沿用公开确认接口。
 
 ## 幂等、超时和兼容性
 

@@ -1,6 +1,8 @@
+import { fileURLToPath } from "node:url";
+
 import { defineConfig, devices } from "@playwright/test";
 
-const webRoot = new URL(".", import.meta.url).pathname;
+const webRoot = fileURLToPath(new URL(".", import.meta.url));
 
 const runtimeEnv = (globalThis as typeof globalThis & {
   process?: { env?: Record<string, string | undefined> };

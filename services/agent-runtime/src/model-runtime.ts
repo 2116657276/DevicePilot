@@ -40,7 +40,7 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 const EVIDENCE_TOOLS = new Set(["lookup_fault_code", "search_knowledge", "get_document_section", "search_approved_cases"]);
-const MODEL_OUTPUT_WITHOUT_USAGE = StrictModelOutputSchema.omit({ usage: true });
+const MODEL_OUTPUT_WITHOUT_USAGE = StrictModelOutputSchema.omit({ usage: true, draftDescription: true });
 
 export function activeKnowledgeTools(request: ModelRunContext["request"], registeredTools: string[]): string[] {
   return request.schemaVersion === "agent.request.v3" && request.evidencePolicy !== undefined

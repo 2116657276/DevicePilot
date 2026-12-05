@@ -1,10 +1,34 @@
 # 测试与评测计划
 
-## 2026-12-01 实测归档
+## 2026-12-01 ~ 12-02 实测与评测演进归档
 
-- [实验 1](evaluations/exp1-pgvector-perf-2026-11-30.md) 分拆向量化、预向量检索、Go 确定性控制面。Stage-1 k6、EXPLAIN 与竞态日志归 `251176f`。Stage-2 精确 Top-10 对照归 `1099776`，单函数微基准归 `eb668d2`，报告补充归 `f9a191e`。
-- [实验 2](evaluations/exp2-river-chaos-2026-11-30.md) 验证强杀恢复、跨存储补偿和并发幂等。归档脚本与报告提交为 `6a9a6ba`，原始运行结果记录 `251176f`。
-- [实验 3](evaluations/exp3-deepseek-ablation-2026-12-01.md) 在 `83c22b8` 的 40 题冻结集比较同模型直接 RAG 与受控链路。C+D+E 统计无运行错误的接管，A+B 的误接管计入接管与运行失败。引用精确率含接管时保留的合法引用，落库合法性另审。离线预演检验契约与边界，真实双组结果单独验收质量。保留错例、题级延迟、Token 和参考费用。
+- [实验 1](evaluations/exp1-pgvector-perf-2026-11-30.md) 分拆向量化、预向量检索与 Go 确定性控制面。Stage-1 控制面 k6（2,052.75 req/s、P95 30.80 ms）、EXPLAIN 与竞态日志归 `251176f`；Stage-2 范围过滤前移与精确 Top-10 对照归 `1099776`（候选不足 `31/48 → 0/48`），单函数微基准归 `eb668d2`，报告补充归 `f9a191e`。
+- **阶段 3 · 三档检索质量与 HTTP 负载联合验证（2026-12-02，本地工作树）**：在同一冻结 10,000 条合成向量、48 个固定查询下对齐窄档（100 条）、型号档（800 条）与固件档（3,800 条）的精确余弦 Recall@5/10 与 1/10/20 VU 混合检索延迟。窄修订精确候选（显式 `revision`、`limit ≤ 10`、活动 embedding `≤ 128` 跳过 HNSW）通过 15 组 A/B/A 正式配对（401,920 请求）：窄档 Recall@10 保持 `100%`，20 VU 三轮 HTTP P95 从 `404.81–418.62 ms` 降至 `61.90–65.36 ms`；型号档（`95.42%`）与固件档（`56.46%`）保持原 HNSW 基线待后续优化。
+- [实验 2](evaluations/exp2-river-chaos-2026-11-30.md) 验证 River 强杀恢复（20/20 零重复）、MinIO 跨存储补偿与孤儿清扫（10/10 清扫且 21/21 合法保留）及 20 并发同键幂等。归档脚本与报告提交为 `6a9a6ba`，原始运行记录 `251176f`。
+- [实验 3](evaluations/exp3-deepseek-ablation-2026-12-01.md) 在 `83c22b8` 的 40 题冻结集比较同模型 `deepseek-v4-flash` 单次 Top-3 文本 Direct RAG 与受控链路（4/4 过门：接管 `24/24`、引用来源与原文核验 `41/41`、非法落库 `0/47`、误接管 `1/16`）。
+- **阶段 4 · Agent v2 双臂评测契约（2026-12-02，本地工作树）**：补齐同设备/固件/外发范围的固定 RAG Top-5 对照臂、轮次临时 Bearer 生成前取证围栏，以及“唯一引用可核验率 + 实质主张支持度 + 有效回答覆盖率”分离计分规则。11 题合成契约集（每臂 12 逻辑轮）流程验收通过；历史 40 题与独立 24 题保留集已完成合成流程重放（当时保留集 21/24 题尚缺登记资料）。
+- [2026-12-01 发布版离线验收](evaluations/portfolio-offline-acceptance-2026-12-01.md) 记录 `v1.0-portfolio @ d8dab23` 的真实中间件集成、控制面/检索复跑与三项待修阻塞（`load-voron-fixture` 清单标志校验、Fixture `strict_chunk` 引用绑定失败、`pgxpool` 默认 30 分钟空闲保留）。
+
+> **历史归档提示**：以下章节保留 2026 年 8 月 R2 / R5 / R7 / R10 / R12–R13 阶段的评测规格与快照基线，仅供数据集契约与回归命令追溯，不替代上方 2026 年 11–12 月实测口径。本机验证入口见 [运行手册](runbook.md)。
+
+## P0 完整模型隔离复测
+
+Base Compose 默认使用零权重配置。需要真实 Docling/BGE-M3 复测时，通过 `DEVICEPILOT_ORBSTACK_MODELS=1` 选择完整模型配置，并继续使用本机只读模型缓存。空库启动后先用 `scripts/devicepilot-orbstack.sh load-voron` 导入冻结包，再运行 `scripts/load-exp3-corpus.go`。从仓库根目录构建装载器，容器内使用 Linux/arm64 二进制，在同一 Compose 项目的网络中运行；将缓存目录只读挂载并传入 `-offline -cache-only -cache-dir /corpus -keep-frozen-voron`。装载器从 `EXP3_DATABASE_URL`、`AI_SERVICE_URL` 和 `INTERNAL_SHARED_SECRET` 读取隔离服务配置。位置参数可指定新增的已批准来源 manifest，默认读取七份登记源。
+
+Prusa 的旧发布切块与按错误码切块并存。复测时用锁定的 Docling 从登记 YAML 原件复算旧切片，将与发布哈希匹配的文本保存为 `<chunk UUID>.txt`，并通过 `-published-chunk-dir` 装载。装载器先核验原件 SHA-256，再核验发布清单绑定的切块 SHA-256。
+
+真实集成入口是 `TestRealKnowledgeIngestion` 和 `TestRealCorpusCrossLanguageRetrieval`。后者需要 `TEST_REAL_EXP3_RETRIEVAL=1` 及本轮隔离库、AI 服务地址和共享密钥。浏览器可使用 `REAL_API_E2E=true PLAYWRIGHT_REUSE_EXISTING_SERVER=true` 配合隔离工作台的 `PLAYWRIGHT_BASE_URL`，运行 `npm run test:e2e -- tests/e2e/real-api-flow.spec.ts --workers=1`。
+
+## 阶段 1 任务 3 联合复测
+
+同一 PostgreSQL 语料快照载入七份登记资料，320 个切块和 320 条活动向量，保留集登记来源缺口归零。固定 RAG Top-5 与 Pi Fixture 共享设备、固件及取证范围。复测制品存于 `eval/reports/generated/agent-ablation-v2/stage1-review-20261202-4hy4yj-recheck/`，语料指纹 `73d1240211adc50a8f868952b0310c498e35aa03581e8411ba613461156f7b03`。[运行入口](../eval/agent/README.md#v2-离线端到端对照)
+
+| 数据集 | 引用可核验（RAG / Pi） | 接管召回（RAG / Pi） | 误接管（RAG / Pi） | 同键重放（每臂） |
+| --- | --- | --- | --- | --- |
+| 历史 40 题 | 43/43 · 26/26 | 22/24 · 21/24 | 1/16 · 3/16 | 46/46 |
+| 保留集 24 题 | 11/11 · 19/19 | 9/13 · 4/13 | 3/9 · 0/9 | 27/27 |
+
+两数据集双臂的硬门禁失败、生成前越界、非法落库引用和工单误建均为 0。B03 的第二轮从控制器配置误召回恢复为定期检查切块引用，覆盖范围待独立语义评分。真实模型三轮对照为 `not_run`。
 
 ## 2026-08-10 R10 历史质量基线
 

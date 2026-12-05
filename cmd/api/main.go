@@ -44,12 +44,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer store.Close()
+	turns := &mcp.TurnRegistry{}
 	agentRunner, err := buildAgentRunner(cfg)
 	if err != nil {
 		logger.Error("build agent runner", "error", err)
 		os.Exit(1)
 	}
 	if cfg.AgentEnabled {
+		agentRunner = turns.Wrap(agentRunner)
 		logger.Info("diagnostic agent enabled", "runtime", "pi", "service", cfg.PiAgentServiceURL, "orchestration_version", "pi-single.v2")
 	}
 	capabilityManifest, err := capabilityadapter.LoadManifest(cfg.CapabilityManifestPath)
@@ -126,7 +128,7 @@ func main() {
 			logger.Error("MCP_ENABLED requires knowledge dependencies")
 			os.Exit(1)
 		}
-		knowledgeMCP, err = buildKnowledgeMCP(cfg, knowledgeStore, app, knowledgeService)
+		knowledgeMCP, err = buildKnowledgeMCP(cfg, knowledgeStore, app, knowledgeService, turns)
 		if err != nil {
 			logger.Error("build knowledge MCP", "error", err)
 			os.Exit(1)
@@ -228,10 +230,10 @@ func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *p
 	return knowledgeService, attachmentService, knowledgeStore, queue, nil
 }
 
-func buildKnowledgeMCP(cfg config.Config, knowledgeStore *postgres.Store, app *application.Service, knowledgeService *application.KnowledgeService) (http.Handler, error) {
+func buildKnowledgeMCP(cfg config.Config, knowledgeStore *postgres.Store, app *application.Service, knowledgeService *application.KnowledgeService, turns *mcp.TurnRegistry) (http.Handler, error) {
 	tools, err := application.NewKnowledgeTools(knowledgeStore, knowledgeService, knowledgeStore, platform.RealClock{}, platform.RandomIDs{})
 	if err != nil {
 		return nil, err
 	}
-	return mcp.NewServer(mcp.Options{Tools: tools, Authenticate: app.Authenticate, AllowedOrigins: cfg.MCPAllowedOrigins, ServerVersion: mcp.KnowledgeSchemaVersion, InternalSharedSecret: cfg.InternalSharedSecret, ActorConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor})
+	return mcp.NewServer(mcp.Options{Tools: tools, Turns: turns, Authenticate: app.Authenticate, AllowedOrigins: cfg.MCPAllowedOrigins, ServerVersion: mcp.KnowledgeSchemaVersion, InternalSharedSecret: cfg.InternalSharedSecret, ActorConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor})
 }

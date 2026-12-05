@@ -46,6 +46,7 @@ type citationWire struct {
 }
 
 type piDiagnosticWire struct {
+	DraftDescription     string         `json:"draftDescription,omitempty"`
 	Summary              string         `json:"summary"`
 	Evidence             []string       `json:"evidence"`
 	Steps                []string       `json:"steps"`
@@ -191,8 +192,17 @@ func decodePiAgentResult(body []byte, request application.AgentRunRequest) (appl
 	if err := value.Validate(); err != nil {
 		return application.AgentResult{}, fmt.Errorf("%w: invalid pi diagnostic result", domain.ErrConflict)
 	}
+	var draft *application.DraftCandidate
+	if wire.Diagnostic.DraftDescription != "" {
+		description := strings.TrimSpace(wire.Diagnostic.DraftDescription)
+		if wire.SchemaVersion != "agent.result.v3" || value.ShouldEscalate || len(value.Citations) == 0 ||
+			description == "" || len([]rune(description)) > 400 {
+			return application.AgentResult{}, fmt.Errorf("%w: invalid pi draft candidate", domain.ErrConflict)
+		}
+		draft = &application.DraftCandidate{Description: description}
+	}
 	return application.AgentResult{
-		Result: value, SchemaVersion: wire.SchemaVersion, Runtime: "pi", Route: wire.Route,
+		Result: value, Draft: draft, SchemaVersion: wire.SchemaVersion, Runtime: "pi", Route: wire.Route,
 		ModelCalls: wire.Usage.ModelCalls, ToolCalls: wire.Usage.ToolCalls, InputTokens: wire.Usage.InputTokens,
 		ToolTurns: wire.Usage.ToolTurns, CachedToolCalls: wire.Usage.CachedToolCalls, DeferredToolCalls: wire.Usage.DeferredToolCalls, CancellationReason: cancellationReason,
 		OutputTokens: wire.Usage.OutputTokens, EstimatedCostUSD: wire.Usage.EstimatedCostUSD,

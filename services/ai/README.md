@@ -1,6 +1,6 @@
 # Python AI Data Service
 
-Python 服务只负责 Docling 文档解析、BGE-M3 Embedding 和离线评测数据处理。根据 [ADR 0010](../../docs/adr/0010-PI-AGENT-RUNTIME.md)，`services/agent-runtime/` 的 TypeScript Pi Runtime 是唯一在线生产 Agent；本服务不再包含在线 Agent Runner、MCP Client 或模型 Provider。
+Python 服务只负责 Docling 文档解析、BGE-M3 Embedding 和离线评测数据处理。根据 [ADR 0010](../../docs/adr/0010-pi-agent-runtime.md)，`services/agent-runtime/` 的 TypeScript Pi Runtime 是唯一在线生产 Agent；本服务不再包含在线 Agent Runner、MCP Client 或模型 Provider。
 
 ## 稳定职责
 
@@ -19,4 +19,4 @@ uv run pytest
 uv run ruff check app tests
 ```
 
-执行 `scripts/devicepilot.sh prepare-model` 会将固定 BGE-M3 snapshot 准备到 `data/models/bge-m3/`。真实 DeepSeek 不属于普通测试，只能由项目根目录的受保护质量命令显式运行。
+启用 Docling 或 BGE-M3 时使用 `uv sync --locked --extra models`。项目启动脚本会按所选后端加载该依赖组。执行 `scripts/devicepilot.sh prepare-model` 会将固定 BGE-M3 snapshot 准备到 `data/models/bge-m3/`。真实 DeepSeek 不属于普通测试，只能由项目根目录的受保护质量命令显式运行。

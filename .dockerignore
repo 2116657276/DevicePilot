@@ -20,6 +20,8 @@
 !api/
 !api/openapi.yaml
 !data/
+!data/demo/
+!data/demo/**
 !data/capabilities/
 !data/capabilities/diagnostic-capabilities.v1.json
 !data/capabilities/diagnostic-runtime-release.v1.json

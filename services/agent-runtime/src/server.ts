@@ -10,6 +10,7 @@ import { createR7FixtureDependencies } from "./fixture-server.js";
 import { KnowledgeMcpClient } from "./mcp-client.js";
 import { PiDiagnosticRuntime, validatePiModelConfiguration } from "./model-runtime.js";
 import { RunBudget } from "./run-budget.js";
+import { registerRuntimeShutdown } from "./shutdown.js";
 
 export interface ModelFactoryContext {
   request: AgentRequest;
@@ -249,4 +250,6 @@ export function startRuntimeServer(dependencies: RuntimeDependencies) {
   return server;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) startServer();
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  registerRuntimeShutdown(startServer());
+}

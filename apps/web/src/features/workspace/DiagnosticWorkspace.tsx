@@ -69,7 +69,10 @@ export function DiagnosticWorkspace({ auth }: { auth: AuthState }) {
   }
   async function startDiagnosis() {
     setDeviceActionError("");
-    if (await diagnosticSession.send(question, selectedAttachmentIds)) setQuestion("");
+    const submittedQuestion = question;
+    if (await diagnosticSession.send(submittedQuestion, selectedAttachmentIds)) {
+      setQuestion((current) => current === submittedQuestion ? "" : current);
+    }
   }
   function startNewDiagnosis() {
     setDeviceActionError("");

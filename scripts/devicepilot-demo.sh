@@ -70,8 +70,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 (
-  cd "$DEVICEPILOT_ROOT/services/ai"
-  exec uv run uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
+  devicepilot_run_ai uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
 ) >"$log_dir/ai.log" 2>&1 &
 ai_pid=$!
 

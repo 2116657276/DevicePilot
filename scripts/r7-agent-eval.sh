@@ -106,8 +106,7 @@ api_binary="$log_dir/bin/devicepilot-api"
 go build -o "$api_binary" ./cmd/api
 
 (
-  cd "$DEVICEPILOT_ROOT/services/ai"
-  exec uv run uvicorn app.main:app --host 127.0.0.1 --port "${ai_addr##*:}"
+  devicepilot_run_ai uvicorn app.main:app --host 127.0.0.1 --port "${ai_addr##*:}"
 ) >"$log_dir/ai.log" 2>&1 &
 ai_pid=$!
 

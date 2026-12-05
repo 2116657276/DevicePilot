@@ -1,0 +1,41 @@
+{
+  "schema_version": "capability-release.v1",
+  "manifest_id": "synthetic-demo-v1",
+  "dataset_version": "synthetic-demo-v1",
+  "source_snapshot": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0",
+  "review_snapshot": "6d61c794689513e705b75366e170439cf525ddf199a76ae6a5d539a6d6a4f941",
+  "embedding_snapshot": "eb725d75b83992bfc43404eb3a023d0357132614b0e2af525dc53209f42439ea",
+  "runtime_version": "go-capability-resolver.v3",
+  "model_version": "not_used_deterministic_release",
+  "prompt_version": "not_used_deterministic_release",
+  "tool_registry_version": "knowledge.read.v1",
+  "thresholds": {
+    "min_status_accuracy": 1,
+    "min_boundary_case_accuracy": 1
+  },
+  "cases": [
+    {
+      "case_id": "demo-s1-config-01",
+      "capability_id": "synthetic-demo-s1-configuration",
+      "brand": "DevicePilot Demo",
+      "model": "S1",
+      "question": "克利珀 配置结构",
+      "expected_status": "supported"
+    },
+    {
+      "case_id": "demo-clarification",
+      "capability_id": "synthetic-demo-s1-configuration",
+      "brand": "DevicePilot Demo",
+      "model": "S1",
+      "question": "配置结构",
+      "expected_status": "needs_clarification"
+    },
+    {
+      "case_id": "demo-boundary",
+      "brand": "Outside Demo",
+      "model": "S1",
+      "question": "克利珀 配置结构",
+      "expected_status": "boundary"
+    }
+  ]
+}

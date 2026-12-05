@@ -1,6 +1,6 @@
 # 第一阶段后端验收记录（历史快照）
 
-验收日期：2026-08-02。本文件只保存第一阶段结束时的历史证据，不描述当前实现状态；当前状态以 [`ROADMAP.md`](roadmap.md)、[`PROGRESS-AUDIT.md`](progress-audit.md) 和 [`NEXT-PHASE.md`](next-phase.md) 为准。
+验收日期：2026-08-02。本文件只保存第一阶段结束时的历史证据，不描述当前实现状态；当前状态以 [`ROADMAP.md`](roadmap.md)和 [版本与实测结果](progress-audit.md) 为准。
 
 ## 历史结论
 

@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: devicepilot
@@ -20,16 +20,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      minio:
-        image: minio/minio:RELEASE.2024-06-13T19-44-48Z
-        env:
-          MINIO_ROOT_USER: minioadmin
-          MINIO_ROOT_PASSWORD: minioadmin
-        ports:
-          - 9000:9000
-          - 9001:9001
-        entrypoint: /usr/bin/minio
-        command: server /data --console-address :9001
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicepilot?sslmode=disable
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/devicepilot?sslmode=disable
@@ -46,6 +36,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Start the OrbStack MinIO build
+        run: |
+          docker build --file deploy/orbstack/Dockerfile --target minio-service --tag devicepilot-ci-minio .
+          docker run --detach --rm --name devicepilot-ci-minio --publish 127.0.0.1:9000:9000 \
+            --env MINIO_ROOT_USER="$TEST_MINIO_ACCESS_KEY" --env MINIO_ROOT_PASSWORD="$TEST_MINIO_SECRET_KEY" \
+            devicepilot-ci-minio server /data
       - name: Wait for MinIO
         run: |
           for attempt in $(seq 1 30); do
@@ -74,8 +70,8 @@ jobs:
             echo "captured_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "commit=$(git rev-parse HEAD)"
             echo "go=$(go version 2>&1 || true)"
-            echo "postgres=pgvector/pg16"
-            echo "minio=minio/minio:RELEASE.2024-06-13T19-44-48Z"
+            echo "postgres=pgvector/pgvector:pg17"
+            grep -oE 'github.com/minio/minio@RELEASE\.[0-9TZ-]+' deploy/orbstack/Dockerfile | sed 's/^/minio=/'
           } > ci-artifacts/metadata.txt
       - name: Upload integration evidence
         if: always()

@@ -15,6 +15,7 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
   const [retryAvailable, setRetryAvailable] = useState(false);
   const [busy, setBusy] = useState<"diagnosis" | "confirm" | "">("");
   const [streamState, setStreamState] = useState<DiagnosisStreamState>("idle");
+  const generationRef = useRef(0);
   const lastSequenceRef = useRef(0);
   const lastSendRef = useRef<{ content: string; attachmentIds: string[] } | undefined>(undefined);
   const pendingMessageRef = useRef<{ intent: string; key: string } | undefined>(undefined);
@@ -33,7 +34,7 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
   const visibleResult = latestResult ?? historyResult;
   const visibleMessageId = latestResult?.messageId ?? historyResult?.messageId ?? historyMessage?.id;
   const visibleOutcome = latestOutcome ?? historyMessage?.outcome?.outcome;
-  const visibleDraft = draftApproval?.draft ?? visibleResult?.workOrderDraft ?? historyQuery.data?.currentDraft;
+  const visibleDraft = draftApproval?.draft ?? historyQuery.data?.currentDraft;
   const followUpQuestions = useMemo(() => {
     const values = visibleResult?.nextQuestions?.length ? visibleResult.nextQuestions : visibleResult?.missingInformation?.length ? visibleResult.missingInformation : visibleResult?.uncertainty ?? [];
     return [...new Set(values)].slice(0, 5);
@@ -41,28 +42,29 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
 
   useEffect(() => {
     if (!sessionId) return;
+    const generation = generationRef.current;
     const controller = new AbortController();
     let stopped = false;
     let attempts = 0;
     async function connect() {
-      while (!stopped && attempts < 3) {
+      while (!stopped && generation === generationRef.current && attempts < 3) {
         try {
           setStreamState("connected");
           await streamDiagnosis(token, sessionId, {
             lastEventId: lastSequenceRef.current,
             signal: controller.signal,
             onEvent: (event) => {
-              if (!event.message?.result) return;
+              if (stopped || generation !== generationRef.current || !event.message?.result) return;
               lastSequenceRef.current = Math.max(lastSequenceRef.current, event.message.sequence);
               setLatestResult(sanitizeDiagnosticResult(event.message.result));
               setLatestOutcome(event.message.outcome?.outcome);
               void queryClient.invalidateQueries({ queryKey: ["diagnostic-history", sessionId] });
             },
           });
-          if (!stopped) setStreamState("fallback");
+          if (!stopped && generation === generationRef.current) setStreamState("fallback");
           return;
         } catch (streamError) {
-          if (controller.signal.aborted || stopped) return;
+          if (controller.signal.aborted || stopped || generation !== generationRef.current) return;
           attempts += 1;
           if (attempts >= 3) {
             setStreamState("fallback");
@@ -81,6 +83,8 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
   }, [queryClient, sessionId, token]);
 
   function reset() {
+    generationRef.current += 1;
+    setBusy("");
     setSessionId("");
     setLatestResult(undefined);
     setLatestOutcome(undefined);
@@ -97,6 +101,7 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
   async function send(content: string, attachmentIds: string[] = []) {
     const normalizedContent = content.trim();
     if (!deviceId || !normalizedContent) return false;
+    const generation = generationRef.current;
     const normalizedAttachments = [...attachmentIds].sort();
     lastSendRef.current = { content: normalizedContent, attachmentIds: normalizedAttachments };
     setBusy("diagnosis");
@@ -109,23 +114,26 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
       let activeSessionId = sessionId;
       if (!activeSessionId) {
         const session = await api.createDiagnosticSession(token, deviceId);
+        if (generation !== generationRef.current) return false;
         activeSessionId = session.id;
         setSessionId(activeSessionId);
       }
       const intent = `${activeSessionId}\u0000${normalizedContent}\u0000${normalizedAttachments.join(",")}`;
       if (pendingMessageRef.current?.intent !== intent) pendingMessageRef.current = { intent, key: newIdempotencyKey() };
       const result = await api.sendDiagnosticMessage(token, activeSessionId, normalizedContent, normalizedAttachments, pendingMessageRef.current.key);
+      if (generation !== generationRef.current) return false;
       pendingMessageRef.current = undefined;
       setDraftApproval(extractDraftApproval(result));
       setLatestResult(sanitizeDiagnosticResult(result));
       await queryClient.invalidateQueries({ queryKey: ["diagnostic-history", activeSessionId] });
-      return true;
+      return generation === generationRef.current;
     } catch (requestError) {
+      if (generation !== generationRef.current) return false;
       setError(displayApiError(requestError));
       setRetryAvailable(true);
       return false;
     } finally {
-      setBusy("");
+      if (generation === generationRef.current) setBusy("");
     }
   }
 
@@ -137,37 +145,41 @@ export function useDiagnosticSession({ token, deviceId }: { token: string; devic
 
   async function submitOutcome(value: DiagnosticOutcome) {
     if (!visibleMessageId) return;
+    const generation = generationRef.current;
     setError("");
     try {
       const feedback = await api.submitDiagnosticOutcome(token, visibleMessageId, value);
-      setLatestOutcome(feedback.outcome);
+      if (generation === generationRef.current) setLatestOutcome(feedback.outcome);
       if (sessionId) await queryClient.invalidateQueries({ queryKey: ["diagnostic-history", sessionId] });
     } catch (requestError) {
-      setError(displayApiError(requestError));
+      if (generation === generationRef.current) setError(displayApiError(requestError));
     }
   }
 
   async function confirmDraft() {
     if (!draftApproval) return;
+    const generation = generationRef.current;
     setBusy("confirm");
     setError("");
     try {
       const intent = `${draftApproval.draft.draftId}\u0000${draftApproval.draft.draftHash}`;
       if (pendingConfirmationRef.current?.intent !== intent) pendingConfirmationRef.current = { intent, key: newIdempotencyKey() };
       await api.confirmWorkOrder(token, draftApproval.draft, draftApproval.confirmationToken, pendingConfirmationRef.current.key);
-      pendingConfirmationRef.current = undefined;
-      setDraftApproval(undefined);
+      if (generation === generationRef.current) {
+        pendingConfirmationRef.current = undefined;
+        setDraftApproval(undefined);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["work-orders"] }),
         queryClient.invalidateQueries({ queryKey: ["diagnostic-history", sessionId] }),
       ]);
     } catch (requestError) {
-      setError(displayApiError(requestError));
+      if (generation === generationRef.current) setError(displayApiError(requestError));
       if ((requestError as ApiError).code === "conflict") {
         await queryClient.invalidateQueries({ queryKey: ["work-orders"] });
       }
     } finally {
-      setBusy("");
+      if (generation === generationRef.current) setBusy("");
     }
   }
 

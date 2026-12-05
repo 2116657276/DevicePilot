@@ -53,7 +53,7 @@ raw-materials/
 | 许可证 | GPL-3.0-only |
 | 处理 | 本机 Docling/BGE-M3、索引和引用；`allow_external_processing=false` |
 
-复现命令见 [`docs/R1-REAL-INGESTION.md`](../docs/R1-REAL-INGESTION.md)。重新使用资料前必须再次计算 SHA-256，并确认 manifest 的 `review_status`、许可证、适用型号和外发权限。
+复现命令见 [`docs/r1-real-ingestion.md`](../docs/r1-real-ingestion.md)。重新使用资料前必须再次计算 SHA-256，并确认 manifest 的 `review_status`、许可证、适用型号和外发权限。
 
 ## 使用边界
 

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -266,7 +267,7 @@ func (s *Store) CommitKnowledgeRevision(_ context.Context, command application.K
 	if revision.Status != knowledge.RevisionProcessing {
 		return false, domain.ErrConflict
 	}
-	if err := command.Parsed.ValidateAgainst(revision); err != nil {
+	if err := command.ValidateParsedAgainst(revision); err != nil {
 		return false, err
 	}
 	if command.FinalStatus != knowledge.RevisionActive && command.FinalStatus != knowledge.RevisionNeedsReview {
@@ -395,6 +396,9 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 	tokens := searchTokens(keywordText)
 	result := make([]knowledge.SearchHit, 0)
 	for _, chunk := range s.knowledgeChunks {
+		if query.ChunkID != uuid.Nil && chunk.ID != query.ChunkID {
+			continue
+		}
 		revision, ok := s.knowledgeRevisions[chunk.RevisionID]
 		if !ok || revision.Status != knowledge.RevisionActive {
 			continue
@@ -436,6 +440,12 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 				}
 			}
 		} else if strings.TrimSpace(query.FirmwareFamily) != "" && !firmwareScopeMatches(source.ApplicableFirmwareFamilies, revision.ApplicableFirmwareFamilies, query.FirmwareFamily) {
+			continue
+		}
+		if len(query.SourceBindings) > 0 && !slices.ContainsFunc(query.SourceBindings, func(binding knowledge.SearchSourceBinding) bool {
+			return binding.SourceID == source.SourceID && binding.Revision == revision.Revision &&
+				(binding.ChunkID == "" || binding.ChunkID == chunk.ID.String() && strings.EqualFold(binding.ChunkSHA256, chunk.ContentHash))
+		}) {
 			continue
 		}
 		if query.ExternalEgressOnly && !externalEgressAllowed(source, revision, chunk, query, s.productModels) {
@@ -480,6 +490,7 @@ func (s *Store) SearchKnowledge(_ context.Context, actor identity.User, query kn
 			SourceURL: source.CanonicalURL, SourceRevision: source.Revision, License: source.License, AllowExternalProcessing: source.AllowExternalProcessing, Visibility: source.Visibility,
 			DocumentType: document.DocumentType, Language: document.Language, ApplicableBrands: append([]string(nil), source.ApplicableBrands...),
 			ApplicableModels:           applicableModels,
+			ChunkApplicableModels:      append([]string(nil), chunk.ApplicableModels...),
 			ApplicableFirmwareFamilies: mergeUniqueStrings(source.ApplicableFirmwareFamilies, revision.ApplicableFirmwareFamilies),
 			ApplicableFirmwareVersions: mergeUniqueStrings(source.ApplicableFirmwareVersions, revision.ApplicableFirmwareVersions),
 			ParserVersion:              chunk.ParserVersion, EmbeddingModel: embeddingModel, EmbeddingModelVersion: embeddingModelVersion, KnowledgeLayer: layer, Score: score,

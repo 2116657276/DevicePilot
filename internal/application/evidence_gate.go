@@ -123,7 +123,7 @@ func directlySupports(query string, hit knowledge.SearchHit) bool {
 	// replacement for BGE-M3 ranking; it prevents a generally good document
 	// from being accepted when its excerpt has no relation to the question.
 	if !queryAnchor(queryValue, content) && !actionEvidence(content) &&
-		!(mechanicalMaintenanceQuestion(queryValue) && maintenanceAction) {
+		!(mechanicalMaintenanceQuestion(queryValue) && (maintenanceAction || mechanicalInspectionEvidence(hit.Excerpt))) {
 		return false
 	}
 	return true
@@ -182,6 +182,12 @@ var mechanicalMaintenanceTerms = []string{
 
 func mechanicalMaintenanceQuestion(query string) bool {
 	return containsAny(query, mechanicalMaintenanceTerms...) || containsAny(query, "motion calibration", "mechanical check", "运动校准", "机械检查")
+}
+
+func mechanicalInspectionEvidence(excerpt string) bool {
+	value := normalizeEvidenceText(excerpt)
+	return containsAny(value, mechanicalMaintenanceTerms...) &&
+		containsAny(value, "check belt", "inspect belt", "check the belt", "inspect the belt", "检查皮带", "检查张力")
 }
 
 func faultEvidence(query, content string) bool {

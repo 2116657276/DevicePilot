@@ -47,6 +47,7 @@ type AuthenticateFunc func(context.Context, string) (identity.User, error)
 
 type Options struct {
 	Tools                    *application.KnowledgeTools
+	Turns                    *TurnRegistry
 	Authenticate             AuthenticateFunc
 	Now                      func() time.Time
 	AllowedOrigins           []string
@@ -57,6 +58,7 @@ type Options struct {
 
 type Server struct {
 	tools                *application.KnowledgeTools
+	turns                *TurnRegistry
 	authenticate         AuthenticateFunc
 	now                  func() time.Time
 	allowedOrigins       map[string]struct{}
@@ -84,6 +86,7 @@ func NewServer(options Options) (*Server, error) {
 	}
 	return &Server{
 		tools:                options.Tools,
+		turns:                options.Turns,
 		authenticate:         options.Authenticate,
 		now:                  options.Now,
 		allowedOrigins:       origins,
@@ -116,10 +119,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, http.StatusForbidden, "forbidden", "external egress authorization is required")
 		return
 	}
-	actor, err := s.authenticateRequest(r)
-	if err != nil {
+	token, ok := bearerToken(r)
+	if !ok {
 		writeHTTPError(w, http.StatusUnauthorized, "unauthorized", "valid bearer authentication is required")
 		return
+	}
+	var actor identity.User
+	requestContext := r.Context()
+	var active turn
+	if strings.HasPrefix(token, turnTokenPrefix) {
+		active, ok = s.turns.lookup(token)
+		if !ok || !externalEgress {
+			writeHTTPError(w, http.StatusUnauthorized, "unauthorized", "active MCP turn authorization is required")
+			return
+		}
+		actor = active.request.Actor
+		ctx, cancel := context.WithDeadline(requestContext, active.request.Deadline)
+		defer cancel()
+		stop := context.AfterFunc(active.Context, cancel)
+		defer stop()
+		requestContext = application.WithKnowledgeEvidencePolicy(ctx, *active.request.Evidence)
+		requestContext = context.WithValue(requestContext, turnDeviceKey{}, active.request.Device.ID)
+	} else {
+		actor, err = s.authenticate(requestContext, token)
+		if err != nil {
+			writeHTTPError(w, http.StatusUnauthorized, "unauthorized", "valid bearer authentication is required")
+			return
+		}
 	}
 	if !s.actorConcurrency.Acquire(actor.ID) {
 		w.Header().Set("Retry-After", "1")
@@ -142,7 +168,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, nil, rpcInvalidRequest, "invalid JSON-RPC request")
 		return
 	}
-	dispatchContext := r.Context()
+	dispatchContext := requestContext
 	if batch {
 		var cancel context.CancelFunc
 		dispatchContext, cancel = context.WithTimeout(dispatchContext, maxBatchDuration)
@@ -153,6 +179,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		response, handledNotification := s.dispatch(dispatchContext, actor, message.request, message.notification, externalEgress)
 		if !handledNotification {
 			responses = append(responses, response)
+		}
+	}
+	if active.Context != nil {
+		if _, ok := s.turns.lookup(token); !ok || requestContext.Err() != nil {
+			writeHTTPError(w, http.StatusUnauthorized, "unauthorized", "MCP turn has ended")
+			return
 		}
 	}
 	if len(responses) == 0 {
@@ -206,12 +238,15 @@ func acceptsMCPResponse(value string) bool {
 	return false
 }
 
-func (s *Server) authenticateRequest(r *http.Request) (identity.User, error) {
+type turnDeviceKey struct{}
+
+func bearerToken(r *http.Request) (string, bool) {
 	parts := strings.SplitN(strings.TrimSpace(r.Header.Get("Authorization")), " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
-		return identity.User{}, domain.ErrUnauthorized
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", false
 	}
-	return s.authenticate(r.Context(), strings.TrimSpace(parts[1]))
+	token := strings.TrimSpace(parts[1])
+	return token, token != ""
 }
 
 type rpcRequest struct {
@@ -363,7 +398,7 @@ func (s *Server) toolDefinitions() []mcpTool {
 	return []mcpTool{
 		{Name: "get_device_context", Description: "读取当前身份可见的设备上下文。", InputSchema: schema([]string{"device_id"}, map[string]any{"device_id": stringSchema(36, 36, "uuid")}), Annotations: readonly},
 		{Name: "lookup_fault_code", Description: "读取已审核且适用型号的精确故障码资料。", InputSchema: schema([]string{"brand", "model", "code"}, map[string]any{"brand": stringSchema(1, 120, ""), "model": stringSchema(1, 120, ""), "code": stringSchema(1, 120, ""), "source_id": stringSchema(0, 160, ""), "revision": stringSchema(1, 160, "")}), Annotations: readonly},
-		{Name: "search_knowledge", Description: "检索当前身份可见的已审核 active 知识片段。内部质量路径可显式要求直接证据门。", InputSchema: schema([]string{"query", "top_k"}, map[string]any{"query": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "firmware_family": enumSchema([]string{"marlin", "klipper", "prusa_buddy", "reprap_firmware"}), "document_type": enumSchema([]string{"manual", "configuration", "fault_code", "faq", "safety", "case", "image"}), "fault_code": stringSchema(0, 120, ""), "source_id": stringSchema(0, 160, ""), "revision": stringSchema(0, 160, ""), "top_k": integerSchema(1, 10), "require_direct_evidence": map[string]any{"type": "boolean"}}), Annotations: readonly},
+		{Name: "search_knowledge", Description: "检索当前身份可见的已审核 active 知识片段。内部质量路径可显式要求直接证据门。", InputSchema: schema([]string{"query", "top_k"}, map[string]any{"query": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "firmware_family": enumSchema([]string{"marlin", "klipper", "prusa_buddy", "reprap_firmware"}), "document_type": enumSchema([]string{"manual", "configuration", "fault_code", "faq", "safety", "case", "image"}), "fault_code": stringSchema(0, 120, ""), "source_id": stringSchema(0, 160, ""), "revision": stringSchema(0, 160, ""), "chunk_id": stringSchema(36, 36, "uuid"), "top_k": integerSchema(1, 10), "require_direct_evidence": map[string]any{"type": "boolean"}}), Annotations: readonly},
 		{Name: "get_document_section", Description: "读取指定 active revision 的章节和可选页码。", InputSchema: schema([]string{"revision_id", "section"}, map[string]any{"revision_id": stringSchema(36, 36, "uuid"), "section": stringSchema(1, 300, ""), "page": integerSchema(1, 100000)}), Annotations: readonly},
 		{Name: "search_approved_cases", Description: "只检索已审核的历史案例，不代表当前设备事实。", InputSchema: schema([]string{"symptoms", "top_k"}, map[string]any{"symptoms": stringSchema(1, 6000, ""), "brand": stringSchema(0, 120, ""), "model": stringSchema(0, 160, ""), "fault_code": stringSchema(0, 120, ""), "top_k": integerSchema(1, 10)}), Annotations: readonly},
 		{Name: "resolve_device_model", Description: "将品牌和型号解析为规范化支持目录；歧义结果不能直接作为诊断事实。", InputSchema: schema([]string{"brand", "model"}, map[string]any{"brand": stringSchema(1, 120, ""), "model": stringSchema(1, 160, "")}), Annotations: readonly},
@@ -443,6 +478,7 @@ type searchKnowledgeCall struct {
 	FaultCode             string `json:"fault_code"`
 	SourceID              string `json:"source_id"`
 	Revision              string `json:"revision"`
+	ChunkID               string `json:"chunk_id"`
 	TopK                  int    `json:"top_k"`
 	RequireDirectEvidence bool   `json:"require_direct_evidence"`
 }
@@ -521,6 +557,9 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if err != nil {
 			return s.auditedToolError(ctx, actor, params.Name, params.Arguments, callID, "validation_error", "device_id must be a UUID"), nil
 		}
+		if bound, ok := ctx.Value(turnDeviceKey{}).(uuid.UUID); ok && bound != deviceID {
+			return s.auditedToolError(ctx, actor, params.Name, params.Arguments, callID, "forbidden", "device is outside the MCP turn"), nil
+		}
 		value, err := s.tools.GetDeviceContext(ctx, actor, deviceID)
 		if err != nil {
 			return s.errorResult(callID, err, "get_device_context"), nil
@@ -553,7 +592,14 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		}
 		var hits []knowledge.SearchHit
 		var err error
-		if request.FirmwareFamily != "" {
+		if request.ChunkID != "" {
+			chunkID, parseErr := uuid.Parse(request.ChunkID)
+			if parseErr != nil || chunkID == uuid.Nil || request.SourceID == "" || request.TopK != 1 ||
+				request.RequireDirectEvidence || request.DocumentType != "" || request.FaultCode != "" {
+				return s.auditedToolError(ctx, actor, params.Name, params.Arguments, callID, "validation_error", "invalid bound knowledge search arguments"), nil
+			}
+			hits, err = s.tools.SearchBoundKnowledge(ctx, actor, request.Brand, request.Model, request.FirmwareFamily, request.Revision, chunkID, externalEgress)
+		} else if request.FirmwareFamily != "" {
 			if externalEgress {
 				if request.RequireDirectEvidence {
 					hits, err = s.tools.SearchKnowledgeWithFirmwareExternalDirect(ctx, actor, request.Query, request.Brand, request.Model, request.FirmwareFamily, request.DocumentType, request.Revision, request.FaultCode, request.TopK)
@@ -781,6 +827,7 @@ func rejectUnknownArguments(arguments map[string]json.RawMessage, toolName strin
 		allowed["brand"], allowed["model"], allowed["code"], allowed["source_id"], allowed["revision"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}
 	case "search_knowledge":
 		allowed["query"], allowed["brand"], allowed["model"], allowed["firmware_family"], allowed["document_type"], allowed["fault_code"], allowed["source_id"], allowed["revision"], allowed["top_k"], allowed["require_direct_evidence"] = struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}, struct{}{}
+		allowed["chunk_id"] = struct{}{}
 	case "get_document_section":
 		allowed["revision_id"], allowed["section"], allowed["page"] = struct{}{}, struct{}{}, struct{}{}
 	case "search_approved_cases":

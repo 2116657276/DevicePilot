@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -148,6 +148,25 @@ class QueryEmbeddingResponse(ContractModel):
         if not self.normalized:
             raise ValueError("query embedding must be normalized")
         return self
+
+
+class BatchEmbeddingRequest(ContractModel):
+    schema_version: Literal["text.embed.batch.v1"] = "text.embed.batch.v1"
+    texts: list[Annotated[str, Field(min_length=1, max_length=6000)]] = Field(
+        min_length=1, max_length=16
+    )
+
+    @field_validator("texts")
+    @classmethod
+    def validate_texts(cls, texts: list[str]) -> list[str]:
+        if any(not text.strip() for text in texts):
+            raise ValueError("embedding text must not be blank")
+        return texts
+
+
+class BatchEmbeddingResponse(ContractModel):
+    schema_version: Literal["text.embed.batch.v1"] = "text.embed.batch.v1"
+    embeddings: list[QueryEmbeddingResponse] = Field(min_length=1, max_length=16)
 
 
 def garbled_ratio(value: str) -> float:

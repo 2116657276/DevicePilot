@@ -1,8 +1,6 @@
 # DevicePilot 路线图
 
-> 下文保留 2026 年 8 月的计划与验收快照。2026 年 12 月的实现、实验结论和维护入口见 [当前工作优先级](current-priorities.md) 与 [进度审计](progress-audit.md)。
-
-本文只记录产品里程碑和当前状态。正在执行的具体顺序见 [当前开发计划](development-plan.md)，已验证事实见 [进度审计](progress-audit.md)，历史报告和计划见 [历史索引](next-phase.md)。
+本文记录 2026 年 8 月的产品里程碑和长期边界。近期功能实测见 [版本与实测结果](progress-audit.md)，本机容器使用方式见 [运行手册](runbook.md)。
 
 ## 当前状态（2026-08-30）
 
@@ -30,8 +28,6 @@
 3. **展示、测试与交付证据（P2）**：以 OpenAPI、真实依赖可选回归、质量快照和浏览器门禁证明闭环，不增加大规模脆弱快照测试；阶段 3 的验证入口已就绪。
 4. **公开部署研究（P3，研究完成）**：按 [ADR 0015](adr/0015-public-deployment-prerequisites.md) 继续完善真实环境的 TLS、运维端点 ACL、密钥轮换、备份恢复和 CI/CD 证据；在用户明确授权并接受治理前，不将当前本机运行面暴露到公网。
 
-每个阶段的进入条件、退出条件和命令以 [当前开发计划](development-plan.md) 为准。
-
 ## 长期边界
 
 - 不执行真实打印机控制、G-code、固件刷写或自动维修。
@@ -46,4 +42,4 @@
 - 系统职责：[系统架构](architecture.md)、[Agent 设计](agent-design.md)
 - 质量口径：[评测规范](evaluation.md)、[R13 Fixture 证据](evaluations/r13-portfolio-quality-fixture-2026-08-21.md)
 - 来源与许可：[数据来源](data-sources.md)、[溯源规则](provenance.md)
-- 过去的阶段与证据：[历史索引](next-phase.md)
+- 过去的阶段与证据：[版本与实测结果](progress-audit.md)

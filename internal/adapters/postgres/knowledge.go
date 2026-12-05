@@ -420,7 +420,7 @@ func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application
 	if revision.Status != knowledge.RevisionProcessing {
 		return false, domain.ErrConflict
 	}
-	if err := command.Parsed.ValidateAgainst(revision); err != nil {
+	if err := command.ValidateParsedAgainst(revision); err != nil {
 		return false, err
 	}
 	if command.FinalStatus != knowledge.RevisionActive && command.FinalStatus != knowledge.RevisionNeedsReview {
@@ -715,6 +715,27 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		"(src.visibility = 'public' OR (src.visibility = 'internal' AND $4 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))",
 	}
 	argNumber := 5
+	if len(query.SourceBindings) > 0 {
+		bindings, err := json.Marshal(query.SourceBindings)
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM jsonb_to_recordset($%d::jsonb)
+				AS bound(source_id text, revision text, chunk_id text, chunk_sha256 text)
+			WHERE bound.source_id = src.source_id AND bound.revision = r.revision
+				AND (bound.chunk_id = '' OR (c.id::text = bound.chunk_id AND c.content_hash = bound.chunk_sha256))
+		)`, argNumber))
+		args = append(args, bindings)
+		argNumber++
+		filters = append(filters, fmt.Sprintf(`(COALESCE(jsonb_typeof(c.applicable_models), 'null') <> 'array'
+			OR c.applicable_models = '[]'::jsonb OR EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(c.applicable_models) AS item(model)
+				WHERE lower(item.model) = lower($%d)
+			))`, argNumber))
+		args = append(args, query.Model)
+		argNumber++
+	}
 	if query.RevisionUpdatedBefore != nil {
 		filters = append(filters, fmt.Sprintf("r.updated_at <= $%d", argNumber))
 		args = append(args, query.RevisionUpdatedBefore.UTC())
@@ -738,6 +759,11 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	if query.RevisionID != uuid.Nil {
 		filters = append(filters, fmt.Sprintf("r.id = $%d", argNumber))
 		args = append(args, query.RevisionID)
+		argNumber++
+	}
+	if query.ChunkID != uuid.Nil {
+		filters = append(filters, fmt.Sprintf("c.id = $%d", argNumber))
+		args = append(args, query.ChunkID)
 		argNumber++
 	}
 	if query.KnowledgeLayer != "" {
@@ -905,18 +931,29 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	}
 	if hasVector {
 		const vectorCandidateLimit = 40
+		var annGuard string
+		if limit <= 10 && (strings.TrimSpace(query.Revision) != "" || query.RevisionID != uuid.Nil) {
+			// A small revision can be ranked exactly by the existing fallback.
+			// Bound the probe by embedding rows, including repeated batches for a chunk.
+			const exactRevisionEmbeddingLimit = 128
+			annGuard = fmt.Sprintf(` AND EXISTS (
+				SELECT 1 FROM filtered scope JOIN document_embeddings scoped_embedding USING (chunk_id)
+				WHERE scoped_embedding.is_active AND scoped_embedding.model = $%d AND scoped_embedding.model_version = $%d
+				LIMIT 1 OFFSET %d
+			)`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, exactRevisionEmbeddingLimit)
+		}
 		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS MATERIALIZED (
 			SELECT e.chunk_id, e.embedding <=> $%d AS dist
 			FROM document_embeddings e
 			WHERE e.is_active AND e.model = $%d AND e.model_version = $%d
-			  AND CASE WHEN e.chunk_id IN (SELECT chunk_id FROM filtered) THEN true ELSE false END
+			  AND CASE WHEN e.chunk_id IN (SELECT chunk_id FROM filtered) THEN true ELSE false END%s
 			ORDER BY e.embedding <=> $%d
 			LIMIT %d
-		)`, vectorPlaceholder, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, vectorPlaceholder, vectorCandidateLimit))
+		)`, vectorPlaceholder, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, annGuard, vectorPlaceholder, vectorCandidateLimit))
 		// Keeping the membership check inside the index scan lets iterative
 		// HNSW continue past ineligible nearest neighbors before LIMIT applies.
-		// Exact search is only needed if the bounded scan cannot fill the final
-		// result window. It never examines embeddings outside the scoped set.
+		// Exact search fills the final result window when ANN is skipped or
+		// returns too few scoped chunks.
 		ctes = append(ctes, fmt.Sprintf(`vector_indexed AS MATERIALIZED (
 			SELECT f.chunk_id, f.chunk_index, MIN(vc.dist) AS dist
 			FROM vector_candidates vc JOIN filtered f USING (chunk_id)
@@ -1040,6 +1077,7 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		if err := json.Unmarshal(chunkModels, &chunkModelValues); err != nil {
 			return nil, err
 		}
+		hit.ChunkApplicableModels = chunkModelValues
 		hit.ApplicableModels = mergeUniqueStrings(hit.ApplicableModels, revisionModelValues, chunkModelValues)
 		var revisionFirmwareFamilyValues, revisionFirmwareVersionValues []string
 		if err := json.Unmarshal(revisionFirmwareFamilies, &revisionFirmwareFamilyValues); err != nil {

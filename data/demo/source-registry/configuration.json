@@ -1,0 +1,30 @@
+{
+  "source_id": "devicepilot-demo-s1-configuration",
+  "title": "演示设备 S1 配置说明",
+  "publisher": "DevicePilot",
+  "canonical_url": "https://github.com/2116657276/DevicePilot/blob/main/data/demo/configuration.txt",
+  "terms_url": "https://github.com/2116657276/DevicePilot/blob/main/data/demo/configuration.txt",
+  "retrieved_at": "2026-12-04T00:00:00Z",
+  "revision": "synthetic-v1",
+  "license": "CC0-1.0",
+  "allowed_use": "Synthetic demo source authored for local indexing and citation.",
+  "content_sha256": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0",
+  "applicable_brands": [
+    "DevicePilot Demo"
+  ],
+  "applicable_models": [
+    "S1"
+  ],
+  "applicable_firmware_families": [
+    "klipper"
+  ],
+  "knowledge_layer": "exact_model",
+  "document_type": "configuration",
+  "file_media_type": "text/plain",
+  "language": "zh",
+  "allow_external_processing": false,
+  "visibility": "public",
+  "review_status": "approved",
+  "reviewer_id": "1203cd24-f4ec-4f80-8bba-bb96ca27289e",
+  "reviewed_at": "2026-12-04T00:00:00Z"
+}

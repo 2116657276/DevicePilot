@@ -20,6 +20,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/adapters/postgres"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/eval/retrieval"
 )
 
 const filtered = `WITH filtered AS MATERIALIZED (
@@ -83,9 +84,24 @@ type result struct {
 
 func main() {
 	db := flag.String("db", os.Getenv("DATABASE_URL"), "Isolated experimental PostgreSQL connection")
+	protocol := flag.String("protocol", "historical", "historical or stage3")
+	queries := flag.String("queries", "", "Stage 3 frozen manifest")
+	generate := flag.Bool("generate-queries", false, "Print the Stage 3 frozen manifest and exit")
+	subset := flag.String("subset", "", "Stage 3 query subset: development, holdout, or empty for all")
 	flag.Parse()
+	if *generate {
+		check(json.NewEncoder(os.Stdout).Encode(retrieval.Generate()))
+		return
+	}
 	if *db == "" {
 		fail("set DATABASE_URL for the isolated experimental database")
+	}
+	if *protocol == "stage3" {
+		check(retrieval.Run(*db, *queries, *subset, os.Stdout))
+		return
+	}
+	if *protocol != "historical" {
+		fail("unknown recall protocol")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()

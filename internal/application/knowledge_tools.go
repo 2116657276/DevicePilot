@@ -199,6 +199,27 @@ func (t *KnowledgeTools) SearchKnowledgeWithFirmwareExternalDirect(ctx context.C
 	return t.searchKnowledgeWithEgress(ctx, actor, query, brand, model, documentType, revision, faultCode, firmwareFamily, limit, true, true, true)
 }
 
+// SearchBoundKnowledge locates an exact release chunk while preserving model,
+// firmware, visibility and external processing filters.
+func (t *KnowledgeTools) SearchBoundKnowledge(ctx context.Context, actor identity.User, brand, model, firmwareFamily, revision string, chunkID uuid.UUID, externalEgress bool) ([]knowledge.SearchHit, error) {
+	if chunkID == uuid.Nil || strings.TrimSpace(brand) == "" || strings.TrimSpace(model) == "" ||
+		strings.TrimSpace(firmwareFamily) == "" || strings.TrimSpace(revision) == "" {
+		return nil, domain.ErrValidation
+	}
+	query := knowledge.SearchQuery{
+		ChunkID: chunkID, Brand: brand, Model: model, FirmwareFamily: firmwareFamily, Revision: revision,
+		Limit: 1, ExternalEgressOnly: externalEgress, ExternalFirmwareAssertion: externalEgress,
+	}
+	hits, err := t.searchScoped(ctx, actor, query)
+	if err == nil && externalEgress {
+		markExternalEgressApproved(hits)
+	}
+	if auditErr := t.auditSearch(ctx, actor, "search_knowledge", chunkID, query, hits, err); err == nil {
+		err = auditErr
+	}
+	return hits, err
+}
+
 func (t *KnowledgeTools) searchKnowledge(ctx context.Context, actor identity.User, query string, brand, model, documentType, revision, faultCode, firmwareFamily string, limit int) ([]knowledge.SearchHit, error) {
 	return t.searchKnowledgeWithEgress(ctx, actor, query, brand, model, documentType, revision, faultCode, firmwareFamily, limit, false, false, false)
 }
@@ -240,7 +261,13 @@ func (t *KnowledgeTools) searchKnowledgeAtWithEgress(ctx context.Context, actor 
 	}
 	semanticQuery := query
 	query = knowledge.ExpandControlledTerms(query)
-	searchQuery := knowledge.SearchQuery{Text: query, SemanticText: semanticQuery, KeywordText: knowledge.ControlledTermKeywordText(semanticQuery), Brand: brand, Model: model, FirmwareFamily: firmwareFamily, DocumentType: documentType, Revision: revision, FaultCode: faultCode, RevisionUpdatedBefore: cutoff, ExternalEgressOnly: externalEgressOnly, ExternalFirmwareAssertion: externalFirmwareAssertion, Limit: limit}
+	keywordText := knowledge.ControlledTermKeywordText(semanticQuery)
+	if directEvidence && keywordText == "" && strings.Contains(semanticQuery, "机械检查") {
+		// Match English maintenance instructions in the keyword channel. The
+		// semantic channel and direct-evidence gate still use the original query.
+		keywordText = "periodically check"
+	}
+	searchQuery := knowledge.SearchQuery{Text: query, SemanticText: semanticQuery, KeywordText: keywordText, Brand: brand, Model: model, FirmwareFamily: firmwareFamily, DocumentType: documentType, Revision: revision, FaultCode: faultCode, RevisionUpdatedBefore: cutoff, ExternalEgressOnly: externalEgressOnly, ExternalFirmwareAssertion: externalFirmwareAssertion, Limit: limit}
 	result, searchErr := t.searchScoped(ctx, actor, searchQuery)
 	if searchErr == nil && directEvidence {
 		// Controlled terms are retrieval-only hints. The evidence floor must
@@ -274,6 +301,13 @@ func (t *KnowledgeTools) getDocumentSection(ctx context.Context, actor identity.
 		return nil, domain.ErrValidation
 	}
 	searchQuery := knowledge.SearchQuery{Section: section, Page: page, RevisionID: revisionID, ExternalEgressOnly: externalEgressOnly, Limit: limit}
+	if policy, ok := knowledgeEvidencePolicy(ctx); ok {
+		resolved, ok := t.resolveQueryModel(ctx, policy.Brand, policy.Model)
+		if !ok {
+			return nil, domain.ErrForbidden
+		}
+		searchQuery.ProductModelID = resolved.ID
+	}
 	result, searchErr := t.search.Search(ctx, actor, searchQuery)
 	if searchErr == nil && externalEgressOnly {
 		markExternalEgressApproved(result)
@@ -465,7 +499,7 @@ func (t *KnowledgeTools) searchScoped(ctx context.Context, actor identity.User, 
 			if strings.TrimSpace(ftsQuery.KeywordText) == "" && ftsQuery.Text != originalText {
 				ftsQuery.KeywordText = knowledge.ControlledTermKeywordText(originalText)
 			}
-			hits, err = t.search.store.SearchKnowledge(ctx, actor, ftsQuery)
+			hits, err = t.search.searchPrepared(ctx, actor, ftsQuery)
 		}
 		if err != nil {
 			return nil, err

@@ -21,6 +21,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/audit"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/eval/retrieval"
 	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
@@ -63,10 +64,13 @@ type searchReq struct {
 
 func main() {
 	var (
-		dbURL    = flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL URL")
-		addr     = flag.String("addr", ":18095", "HTTP listen address")
-		maxConns = flag.Int("max-conns", 32, "PG pool max conns")
-		minConns = flag.Int("min-conns", 8, "PG pool min conns")
+		dbURL     = flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL URL")
+		addr      = flag.String("addr", ":18095", "HTTP listen address")
+		maxConns  = flag.Int("max-conns", 32, "PG pool max conns")
+		minConns  = flag.Int("min-conns", 8, "PG pool min conns")
+		queryPath = flag.String("queries", "", "Stage 3 pre-vector query manifest")
+		buildID   = flag.String("build-id", os.Getenv("DP3_BUILD_ID"), "Stage 3 build fingerprint")
+		runID     = flag.String("run-id", os.Getenv("DP3_RUN_ID"), "Stage 3 run identifier")
 	)
 	flag.Parse()
 
@@ -76,6 +80,10 @@ func main() {
 		log.Fatalf("connect db: %v", err)
 	}
 	defer store.Close()
+	if *queryPath != "" {
+		startJointHarness(store, *addr, *queryPath, *buildID, *runID)
+		return
+	}
 
 	// Load up to 8 real Voron V2.4 embeddings from PG as pre-computed 1024-dim query vectors.
 	rows, err := store.Pool.Query(ctx, `
@@ -169,4 +177,79 @@ func main() {
 	}
 	log.Printf("eval-search-harness listening on %s with %d precomputed Voron V2.4 vectors (pool %d/%d)", *addr, len(vectors), *minConns, *maxConns)
 	log.Fatal(srv.ListenAndServe())
+}
+
+func startJointHarness(store *postgres.Store, addr, queryPath, buildID, runID string) {
+	if buildID == "" || runID == "" {
+		log.Fatal("stage3 requires build and run identifiers")
+	}
+	manifest, err := retrieval.Load(queryPath)
+	if err != nil {
+		log.Fatalf("load stage3 manifest: %v", err)
+	}
+	queries := make(map[string]retrieval.Query, len(manifest.Queries))
+	for _, query := range manifest.Queries {
+		queries[query.ID] = query
+	}
+	service, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
+		Store: store, Objects: noopObjects{}, Clock: platform.RealClock{}, IDs: platform.RandomIDs{},
+	})
+	if err != nil {
+		log.Fatalf("initialize stage3 harness: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /eval/pool", func(w http.ResponseWriter, _ *http.Request) {
+		stat := store.Pool.Stat()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"acquireCount": stat.AcquireCount(), "acquireNanoseconds": stat.AcquireDuration().Nanoseconds(),
+			"emptyAcquireCount": stat.EmptyAcquireCount(), "emptyAcquireNanoseconds": stat.EmptyAcquireWaitTime().Nanoseconds(),
+			"canceledAcquireCount": stat.CanceledAcquireCount(), "acquiredConns": stat.AcquiredConns(),
+			"totalConns": stat.TotalConns(),
+		})
+	})
+	mux.HandleFunc("POST /eval/search", func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			QueryID string `json:"queryID"`
+			Scope   string `json:"scope"`
+			K       int    `json:"k"`
+			Mode    string `json:"mode"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&payload); err != nil {
+			http.Error(w, "invalid_request", http.StatusBadRequest)
+			return
+		}
+		query, known := queries[payload.QueryID]
+		if !known || (payload.Mode != "hybrid" && payload.Mode != "vector") {
+			http.Error(w, "unknown_query_or_mode", http.StatusBadRequest)
+			return
+		}
+		request, err := query.Search(payload.Scope, payload.K, payload.Mode == "hybrid")
+		if err != nil {
+			http.Error(w, "invalid_search_scope", http.StatusBadRequest)
+			return
+		}
+		hits, err := service.Search(r.Context(), retrieval.Actor, request)
+		if err != nil {
+			http.Error(w, "search_failed", http.StatusInternalServerError)
+			return
+		}
+		ids := make([]uuid.UUID, 0, len(hits))
+		for _, hit := range hits {
+			ids = append(ids, hit.ChunkID)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"queryID": payload.QueryID, "scope": payload.Scope, "k": payload.K, "mode": payload.Mode,
+			"count": len(ids), "ids": ids, "buildID": buildID, "runID": runID,
+		})
+	})
+	log.Printf("stage3 harness listening on %s for %d frozen queries", addr, len(queries))
+	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	log.Fatal(server.ListenAndServe())
 }

@@ -1,0 +1,64 @@
+name: devicepilot-stage3-20261202
+services:
+  postgres:
+    image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    pull_policy: never
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      POSTGRES_USER: dpstage3
+      POSTGRES_PASSWORD: ${DP3_POSTGRES_PASSWORD:?missing isolated password}
+      POSTGRES_DB: dp_stage3
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, dpstage3, -d, dp_stage3]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    networks: [bench]
+  eval-search-harness:
+    image: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    pull_policy: never
+    cpus: 2
+    mem_limit: 1g
+    command: ["/opt/stage3-bin/${DP3_BINARY:-search}", -addr, ":18095", -queries, /opt/stage3-run/queries.json]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:18095/healthz]
+      interval: 1s
+      timeout: 2s
+      retries: 15
+    environment:
+      DP3_BUILD_ID: ${DP3_BUILD_ID:-unconfigured}
+      DP3_RUN_ID: ${DP3_RUN_ID:-unconfigured}
+      DATABASE_URL: postgres://dpstage3:${DP3_POSTGRES_PASSWORD:?missing isolated password}@postgres:5432/dp_stage3?sslmode=disable
+    volumes:
+      - ${DP3_RUN_DATA:?missing isolated run directory}/bin:/opt/stage3-bin:ro
+      - ${DP3_RUN_DATA:?missing isolated run directory}/artifacts:/opt/stage3-run:ro
+    networks: [bench]
+  runner:
+    image: golang@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+    pull_policy: never
+    working_dir: /src
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgres://dpstage3:${DP3_POSTGRES_PASSWORD:?missing isolated password}@postgres:5432/dp_stage3?sslmode=disable
+      TEST_DATABASE_URL: postgres://dpstage3:${DP3_POSTGRES_PASSWORD:?missing isolated password}@postgres:5432/dp_stage3_test?sslmode=disable
+    volumes:
+      - ${DP3_RUN_DATA:?missing isolated run directory}/bin:/opt/stage3-bin:ro
+      - ${DP3_RUN_DATA:?missing isolated run directory}/artifacts:/opt/stage3-run:ro
+      - ${DP3_SOURCE:?missing isolated checkout}:/src:ro
+    networks: [bench]
+  k6:
+    image: grafana/k6@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
+    pull_policy: never
+    cpus: 1
+    mem_limit: 512m
+    volumes:
+      - ${DP3_RUN_DATA:?missing isolated run directory}/artifacts:/run/stage3:ro
+    networks: [bench]
+volumes:
+  pg:
+networks:
+  bench:
+    internal: true

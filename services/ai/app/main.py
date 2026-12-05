@@ -15,6 +15,8 @@ from fastapi import FastAPI, Header, HTTPException, status
 
 from app.embeddings.service import BGEM3Embedder, EmbeddingProvider
 from app.parsing.contracts import (
+    BatchEmbeddingRequest,
+    BatchEmbeddingResponse,
     DocumentParseRequest,
     ParsedDocument,
     QueryEmbeddingRequest,
@@ -100,18 +102,28 @@ class DocumentParserService:
         return await asyncio.to_thread(self._parse_fn, payload, request, self._parser, self._embedder)
 
     def embed_query(self, request: QueryEmbeddingRequest) -> QueryEmbeddingResponse:
-        if self._embedder is None:
+        return self.embed_texts([request.text])[0]
+
+    def embed_batch(self, request: BatchEmbeddingRequest) -> BatchEmbeddingResponse:
+        return BatchEmbeddingResponse(embeddings=self.embed_texts(request.texts))
+
+    def embed_texts(self, texts: list[str]) -> list[QueryEmbeddingResponse]:
+        embedder = self._embedder
+        if embedder is None:
             raise RuntimeError("embedding backend is not configured")
-        vectors = self._embedder.embed([request.text.strip()])
-        if len(vectors) != 1 or len(vectors[0]) != self._embedder.dimensions:
-            raise ValueError("embedding provider returned an invalid query vector")
-        return QueryEmbeddingResponse(
-            model=self._embedder.model,
-            model_version=self._embedder.model_version,
-            dimensions=self._embedder.dimensions,
-            vector=vectors[0],
-            normalized=self._embedder.normalized,
-        )
+        vectors = embedder.embed([text.strip() for text in texts])
+        if len(vectors) != len(texts) or any(len(vector) != embedder.dimensions for vector in vectors):
+            raise ValueError("embedding provider returned invalid vectors")
+        return [
+            QueryEmbeddingResponse(
+                model=embedder.model,
+                model_version=embedder.model_version,
+                dimensions=embedder.dimensions,
+                vector=vector,
+                normalized=embedder.normalized,
+            )
+            for vector in vectors
+        ]
 
 
 def build_default_service() -> DocumentParserService:
@@ -162,6 +174,12 @@ def create_app(
     parser_service = service or build_default_service()
     app = FastAPI(title="DevicePilot AI", version="0.1.0")
 
+    def authenticate(provided: str) -> None:
+        if not configured_secret or not hmac.compare_digest(provided, configured_secret):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
+            )
+
     @app.post(
         "/internal/v1/documents/parse",
         response_model=ParsedDocument,
@@ -171,12 +189,7 @@ def create_app(
         request: DocumentParseRequest,
         x_internal_shared_secret: str = Header(default=""),
     ) -> ParsedDocument:
-        if not configured_secret or not hmac.compare_digest(
-            x_internal_shared_secret, configured_secret
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
-            )
+        authenticate(x_internal_shared_secret)
         try:
             return await parser_service.parse(request)
         except httpx.HTTPError as exc:
@@ -208,14 +221,26 @@ def create_app(
         request: QueryEmbeddingRequest,
         x_internal_shared_secret: str = Header(default=""),
     ) -> QueryEmbeddingResponse:
-        if not configured_secret or not hmac.compare_digest(
-            x_internal_shared_secret, configured_secret
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid internal credentials"
-            )
+        authenticate(x_internal_shared_secret)
         try:
             return await asyncio.to_thread(parser_service.embed_query, request)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            ) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+
+    @app.post("/internal/v1/embeddings/batch", response_model=BatchEmbeddingResponse)
+    async def batch_embedding_endpoint(
+        request: BatchEmbeddingRequest,
+        x_internal_shared_secret: str = Header(default=""),
+    ) -> BatchEmbeddingResponse:
+        authenticate(x_internal_shared_secret)
+        try:
+            return await asyncio.to_thread(parser_service.embed_batch, request)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

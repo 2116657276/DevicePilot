@@ -19,12 +19,16 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/audit"
 	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
 type fixture struct {
+	turns      *mcp.TurnRegistry
+	chunkID    uuid.UUID
+	chunkHash  string
 	server     http.Handler
 	store      *memory.Store
 	actor      identity.User
@@ -50,8 +54,9 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatalf("new knowledge tools: %v", err)
 	}
+	turns := &mcp.TurnRegistry{}
 	handler, err := mcp.NewServer(mcp.Options{
-		Tools: tools,
+		Tools: tools, Turns: turns,
 		Authenticate: func(_ context.Context, token string) (identity.User, error) {
 			if token == "test-token" {
 				return actor, nil
@@ -72,7 +77,7 @@ func newFixture(t *testing.T) fixture {
 		Actor: actor, SourceID: "mcp-fixture", Title: "MCP fixture", Publisher: "Fixture publisher",
 		CanonicalURL: "https://example.test/mcp-fixture", RetrievedAt: now, Revision: "v1", License: "CC BY",
 		AllowedUse: "index and cite", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Creality"},
-		ApplicableModels: []string{"Ender-3 V2"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic,
+		ApplicableModels: []string{"Ender-3 V2"}, ApplicableFirmwareFamilies: []string{"marlin"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic,
 		ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
 	})
 	if err != nil {
@@ -102,7 +107,7 @@ func newFixture(t *testing.T) fixture {
 	if err := store.CreateDevice(context.Background(), dev, audit.Entry{ID: uuid.New(), ActorID: actor.ID, ActorRole: actor.Role, ObjectType: "device", ObjectID: dev.ID, Action: "create", DataVersion: "v1", CreatedAt: now}); err != nil {
 		t.Fatalf("create device: %v", err)
 	}
-	return fixture{server: handler, store: store, actor: actor, otherActor: otherActor, revisionID: registered.Revision.ID, deviceID: dev.ID, now: now}
+	return fixture{turns: turns, chunkID: chunk.ID, chunkHash: chunk.ContentHash, server: handler, store: store, actor: actor, otherActor: otherActor, revisionID: registered.Revision.ID, deviceID: dev.ID, now: now}
 }
 
 func TestServerRejectsMissingOrInvalidExternalEgressAuthorization(t *testing.T) {
@@ -518,4 +523,126 @@ func assertToolError(t *testing.T, recorder *httptest.ResponseRecorder, expected
 func hashBytes(value []byte) string {
 	sum := sha256.Sum256(value)
 	return hex.EncodeToString(sum[:])
+}
+
+type turnTestRunner func(context.Context, application.AgentRunRequest) (application.AgentResult, error)
+
+func (f turnTestRunner) Run(ctx context.Context, req application.AgentRunRequest) (application.AgentResult, error) {
+	return f(ctx, req)
+}
+
+func TestMCPDiagnosticTurnRestrictsSearchAndSection(t *testing.T) {
+	f := newFixture(t)
+	policy := application.EvidencePolicy{
+		Brand: "Creality", Model: "Ender-3 V2", FirmwareFamily: "marlin",
+		KnowledgeLayer: "exact_model", ScopeMode: application.EvidenceScopeModeScopeRevision,
+		Selectors: []application.EvidenceSelector{{SourceID: "another-source", Revision: "v2"}, {SourceID: "mcp-fixture", Revision: "v1"}},
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	input := application.AgentRunRequest{
+		RunID: uuid.New(), Actor: f.actor,
+		Session: diagnosis.Session{ID: uuid.New(), DeviceID: f.deviceID},
+		Device:  device.Device{ID: f.deviceID}, Evidence: &policy, Deadline: deadline, SessionToken: "test-token",
+	}
+	call := func(token, name string, arguments map[string]any, egress bool) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": arguments}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/internal/mcp", strings.NewReader(string(body)))
+		req.Header.Set("Authorization", "Bearer "+token)
+		if egress {
+			req.Header.Set("X-DevicePilot-External-Egress", "approved-sources")
+			req.Header.Set("X-Internal-Shared-Secret", "external-secret")
+		}
+		response := httptest.NewRecorder()
+		f.server.ServeHTTP(response, req)
+		return response
+	}
+	search := f.commonArguments()
+	search["query"], search["brand"], search["model"], search["top_k"] = "temperature", "Creality", "Ender-3 V2", 5
+	section := f.commonArguments()
+	section["revision_id"], section["section"] = f.revisionID.String(), "Thermal Protection"
+	var token string
+	run := f.turns.Wrap(turnTestRunner(func(_ context.Context, req application.AgentRunRequest) (application.AgentResult, error) {
+		token = req.SessionToken
+		if token == "" || token == input.SessionToken {
+			t.Fatal("Pi must only receive a turn credential")
+		}
+		for name, args := range map[string]map[string]any{"search_knowledge": search, "get_document_section": section} {
+			response := call(token, name, args, true)
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), f.chunkID.String()) {
+				t.Fatalf("%s did not return scoped public catalog evidence: %s", name, response.Body)
+			}
+		}
+		search["firmware_family"] = "klipper"
+		assertToolError(t, call(token, "search_knowledge", search, true), "empty_result")
+		delete(search, "firmware_family")
+		deviceArgs := f.commonArguments()
+		deviceArgs["device_id"] = uuid.NewString()
+		assertToolError(t, call(token, "get_device_context", deviceArgs, true), "forbidden")
+		if response := call(token, "search_knowledge", search, false); response.Code != http.StatusUnauthorized {
+			t.Fatalf("turn accepted a request without the bound egress mode: %d", response.Code)
+		}
+		return application.AgentResult{}, nil
+	}))
+	if _, err := run.Run(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+	if response := call(token, "search_knowledge", search, true); response.Code != http.StatusUnauthorized {
+		t.Fatalf("finished turn remained active: %d", response.Code)
+	}
+
+	policy.ScopeMode = application.EvidenceScopeModeStrictChunk
+	policy.Selectors = []application.EvidenceSelector{{
+		SourceID: "mcp-fixture", Revision: "v1", ChunkID: f.chunkID.String(), ChunkSHA256: strings.Repeat("a", 64),
+	}}
+	run = f.turns.Wrap(turnTestRunner(func(_ context.Context, req application.AgentRunRequest) (application.AgentResult, error) {
+		assertToolError(t, call(req.SessionToken, "search_knowledge", search, true), "empty_result")
+		assertToolError(t, call(req.SessionToken, "get_document_section", section, true), "not_found")
+		return application.AgentResult{}, nil
+	}))
+	if _, err := run.Run(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMCPDiagnosticTurnCancellationAndIsolation(t *testing.T) {
+	f := newFixture(t)
+	input := application.AgentRunRequest{
+		RunID: uuid.New(), Actor: f.actor, Session: diagnosis.Session{ID: uuid.New(), DeviceID: f.deviceID},
+		Device: device.Device{ID: f.deviceID}, Evidence: &application.EvidencePolicy{}, Deadline: time.Now().Add(10 * time.Second),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	authenticate := func(token string) int {
+		req := httptest.NewRequest(http.MethodPost, "/internal/mcp", strings.NewReader(
+			`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-DevicePilot-External-Egress", "approved-sources")
+		req.Header.Set("X-Internal-Shared-Secret", "external-secret")
+		response := httptest.NewRecorder()
+		f.server.ServeHTTP(response, req)
+		return response.Code
+	}
+	run := f.turns.Wrap(turnTestRunner(func(_ context.Context, first application.AgentRunRequest) (application.AgentResult, error) {
+		other := input
+		other.RunID, other.Actor = uuid.New(), f.otherActor
+		second := f.turns.Wrap(turnTestRunner(func(_ context.Context, second application.AgentRunRequest) (application.AgentResult, error) {
+			if first.SessionToken == second.SessionToken || authenticate(first.SessionToken) != http.StatusOK {
+				t.Fatal("concurrent turns did not get independent tokens")
+			}
+			cancel()
+			if authenticate(first.SessionToken) != http.StatusUnauthorized || authenticate(second.SessionToken) != http.StatusOK {
+				t.Fatal("cancelling a run did not isolate its token")
+			}
+			return application.AgentResult{}, nil
+		}))
+		return second.Run(context.Background(), other)
+	}))
+	if _, err := run.Run(ctx, input); err != nil {
+		t.Fatal(err)
+	}
 }

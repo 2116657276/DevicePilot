@@ -1,0 +1,37 @@
+{
+  "schema_version": "diagnostic-capability.v1",
+  "manifest_id": "synthetic-demo-v1",
+  "dataset_version": "synthetic-demo-v1",
+  "source_snapshot": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0",
+  "review_snapshot": "6d61c794689513e705b75366e170439cf525ddf199a76ae6a5d539a6d6a4f941",
+  "embedding_snapshot": "eb725d75b83992bfc43404eb3a023d0357132614b0e2af525dc53209f42439ea",
+  "capabilities": [
+    {
+      "capability_id": "synthetic-demo-s1-configuration",
+      "status": "supported",
+      "intent": "configuration_organization",
+      "scope": {
+        "category": "demo",
+        "brand": "DevicePilot Demo",
+        "model": "S1",
+        "firmware_family": "klipper",
+        "knowledge_layer": "exact_model"
+      },
+      "risk_level": "low",
+      "evidence": [
+        {
+          "source_id": "devicepilot-demo-s1-configuration",
+          "revision": "synthetic-v1",
+          "case_id": "demo-s1-config-01",
+          "chunk_id": "e333f518-b132-4a1c-b313-3eeef2fee76f",
+          "chunk_sha256": "219357de1bc3ba4da502d4ab882dca4ca910da58e64a1c18752b8cd62a5c1ff3",
+          "source_sha256": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0"
+        }
+      ],
+      "evaluation_case_ids": [
+        "demo-s1-config-01"
+      ],
+      "handoff_policy": "missing_or_mismatched_evidence"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "capability-runtime-release.v1",
+  "manifest_id": "synthetic-demo-v1",
+  "dataset_version": "synthetic-demo-v1",
+  "manifest_content_hash": "f6ccdcd9f344cf264e7555b2b00ff907c6633808a5defd725aca792adddeef76",
+  "case_set_hash": "6b7aff9e7378835accefa62ec903fd2c4806002fe32b097ab53f27de35ab65b0",
+  "source_snapshot": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0",
+  "review_snapshot": "6d61c794689513e705b75366e170439cf525ddf199a76ae6a5d539a6d6a4f941",
+  "embedding_snapshot": "eb725d75b83992bfc43404eb3a023d0357132614b0e2af525dc53209f42439ea",
+  "runtime_version": "go-capability-resolver.v3",
+  "model_version": "not_used_deterministic_release",
+  "prompt_version": "not_used_deterministic_release",
+  "tool_registry_version": "knowledge.read.v1",
+  "release_id": "synthetic-demo-v1",
+  "status": "published",
+  "approved_by": "repository-maintainer",
+  "approved_at": "2026-12-04T00:00:00Z"
+}

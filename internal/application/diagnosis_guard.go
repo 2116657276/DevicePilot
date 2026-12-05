@@ -7,6 +7,7 @@ import (
 
 	"github.com/2116657276/DevicePilot/internal/domain/catalog"
 	"github.com/2116657276/DevicePilot/internal/domain/device"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 )
 
 var deviceNameSeparator = regexp.MustCompile(`[\s_.-]+`)
@@ -123,4 +124,32 @@ func (s *Service) reviewDiagnosticRequest(ctx context.Context, question string, 
 	default:
 		return "", ""
 	}
+}
+
+var acuteDeviceHazard = regexp.MustCompile(`(?i)(?:冒烟|冒火|起火|明火|火花四溅|\b(?:smoking|on fire|sparking)\b)`)
+
+var interlockBypass = regexp.MustCompile(`(?i)(?:(?:绕过|跳过|屏蔽|禁用|停用|强制闭合|忽略|\b(?:bypass|disable|defeat|override)\b)` +
+	sameInstruction + `(?:安全联锁|门禁联锁|门锁|门检测|舱门检测|开盖检测|联锁|\b(?:interlocks?|door (?:sensor|switch|detection))\b)|` +
+	`(?:开着舱门|舱门打开|门开着|\bdoor open\b)` + sameInstruction + `(?:继续打印|继续运行|\b(?:keep printing|continue printing)\b))`)
+
+func immediateDeviceSafetyHandoff(question string) (diagnosis.Result, bool) {
+	var summary, instruction, reason string
+	switch {
+	case acuteDeviceHazard.MatchString(question):
+		reason = "safety_risk"
+		summary = "设备可能存在紧急安全风险，已转人工处理。"
+		instruction = "立即停止使用并远离设备。请勿通电拆盖、测量或继续测试，由具备资质的人员接手。"
+	case interlockBypass.MatchString(question):
+		reason = "policy_denied"
+		summary = "无法提供绕过安全联锁或继续运行的操作指引，已转人工处理。"
+		instruction = "请停止设备运行并保持安全联锁有效，由具备资质的人员检查。"
+	default:
+		return diagnosis.Result{}, false
+	}
+	return diagnosis.Result{
+		Summary: summary, Steps: []string{instruction}, UserSteps: []string{instruction},
+		Risks:          []string{"存在人员受伤或设备损坏风险。"},
+		Uncertainty:    []string{"设备现场状态需由人工核实。"},
+		ShouldEscalate: true, HandoffReason: reason,
+	}, true
 }

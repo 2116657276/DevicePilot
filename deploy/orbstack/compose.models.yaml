@@ -1,0 +1,35 @@
+services:
+  api:
+    environment:
+      CAPABILITY_MANIFEST_PATH: data/capabilities/diagnostic-capabilities.v1.json
+      CAPABILITY_DATASET_PATH: eval/multibrand/r10-open-firmware-v4-coverage-ops.json
+      CAPABILITY_SOURCE_REGISTRY_PATH: data/source-registry
+      CAPABILITY_RELEASE_DATASET_PATH: eval/capability/capability-release-v1.json
+      CAPABILITY_RUNTIME_RELEASE_PATH: data/capabilities/diagnostic-runtime-release.v1.json
+  python:
+    build:
+      target: python-models
+    environment:
+      AI_PARSER_BACKEND: docling
+      AI_EMBEDDING_BACKEND: bge-m3
+      EMBEDDING_MODEL_PATH: /models/bge-m3
+      EMBEDDING_MODEL_VERSION: 5617a9f61b028005a4858fdac845db406aefb181
+      DOCLING_ARTIFACTS_PATH: /models/docling
+      DOCLING_INFERENCE_COMPILE_TORCH_MODELS: "false"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    volumes:
+      - type: bind
+        source: ${DEVICEPILOT_BGE_MODEL_DIR:-../../data/models/bge-m3}
+        target: /models/bge-m3
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DEVICEPILOT_DOCLING_MODEL_DIR:-../../data/models/docling}
+        target: /models/docling
+        read_only: true
+        bind:
+          create_host_path: false

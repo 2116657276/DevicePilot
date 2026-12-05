@@ -189,8 +189,8 @@ start_ai() {
   clear_stale_pid ai
   if ! managed_running ai; then
     (
-      cd "$DEVICEPILOT_ROOT/services/ai"
-      exec nohup uv run uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
+      trap '' HUP
+      devicepilot_run_ai uvicorn app.main:app --host 127.0.0.1 --port "${AI_HTTP_ADDR##*:}"
     ) >"$(log_file ai)" 2>&1 < /dev/null &
     echo "$!" > "$(pid_file ai)"
   fi

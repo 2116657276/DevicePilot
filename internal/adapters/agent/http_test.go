@@ -726,3 +726,43 @@ func TestPiHTTPRunnerSerializesClarificationFollowUp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPiHTTPRunnerPreservesTimeoutAndEvidenceHandoffReasons(t *testing.T) {
+	for _, reason := range []string{"runtime_timeout", "mcp_timeout", "no_evidence"} {
+		t.Run(reason, func(t *testing.T) {
+			runID, sessionID := uuid.New(), uuid.New()
+			request := application.AgentRunRequest{
+				RunID: runID, Session: diagnosis.Session{ID: sessionID}, Device: device.Device{ID: uuid.New(), Brand: "Voron", Model: "V2.4"},
+				Actor: identityForTest(uuid.New()), Question: "Fixture timeout", Deadline: time.Now().Add(time.Minute), SessionToken: "test-session",
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				response := validPiResultResponse(runID, sessionID, uuid.New(), uuid.New())
+				response["route"] = "handoff"
+				diagnostic := response["diagnostic"].(map[string]any)
+				diagnostic["citations"] = []any{}
+				diagnostic["shouldEscalate"], diagnostic["handoffReason"] = true, reason
+				response["toolSummaries"] = []any{}
+				response["safetyDecision"] = map[string]any{"decision": "handoff", "reasonCodes": []string{reason}, "policyVersion": "device-safety.v1"}
+				response["usage"].(map[string]any)["toolCalls"] = 0
+				if reason != "no_evidence" {
+					response["usage"].(map[string]any)["cancellationReason"] = reason
+				}
+				setResultHash(response)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(response)
+			}))
+			defer server.Close()
+			runner, err := NewPiHTTPRunner(HTTPRunnerOptions{BaseURL: server.URL, SharedSecret: "test-internal"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := runner.Run(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.Result.ShouldEscalate || result.Result.HandoffReason != reason || len(result.Result.Citations) != 0 {
+				t.Fatalf("lost controlled handoff reason: %+v", result.Result)
+			}
+		})
+	}
+}

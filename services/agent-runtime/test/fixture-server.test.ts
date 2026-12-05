@@ -30,7 +30,7 @@ const envelope = {
     source_url: "https://example.test/manual",
     license: "CC-BY-4.0",
     knowledge_layer: "exact_model",
-    applicable_firmware_families: ["marlin"],
+    applicable_firmware_families: ["prusa_buddy"],
     applicable_firmware_versions: [],
   }],
 };
@@ -94,12 +94,16 @@ describe("R7 Pi fixture runtime", () => {
     expect(client.close).toHaveBeenCalledOnce();
   });
 
-  it("constrains v3 fixture retrieval to the evidence policy revision", async () => {
+  it("keeps the explicitly bound chunk and proposes a draft for its registered Prusa device", async () => {
     const client = {
       ready: vi.fn(async () => undefined),
       call: vi.fn(async (name: string, _args: Record<string, unknown>, options: { beforeDispatch?: () => void }) => {
         options.beforeDispatch?.();
-        return name === "search_knowledge" ? envelope : { schema_version: "knowledge.read.v1", items: [], citations: [] };
+        return name === "search_knowledge" ? {
+          ...envelope,
+          items: [{ excerpt: "Unbound document fragment" }, ...envelope.items],
+          citations: [{ ...envelope.citations[0], chunk_id: "10000000-0000-4000-8000-000000000099" }, ...envelope.citations],
+        } : { schema_version: "knowledge.read.v1", items: [], citations: [] };
       }),
       close: vi.fn(async () => undefined),
     };
@@ -112,15 +116,20 @@ describe("R7 Pi fixture runtime", () => {
       headers: { "content-type": "application/json", "x-internal-shared-secret": "shared", "x-agent-session-token": "opaque-session-token" },
       body: JSON.stringify({
         ...requestBody,
+        question: "Prusa CORE ONE 的错误码范围是什么？请生成工单草稿。",
+        device: { ...requestBody.device, brand: "Prusa", model: "COREONE" },
         schemaVersion: "agent.request.v3",
-        context: { turn: 1, confirmedFacts: [], confirmedIntent: "configuration_organization", confirmedFirmwareFamily: "klipper", capabilityId: "capability-1", capabilityStatus: "supported", outstandingQuestions: [] },
-        evidencePolicy: { capabilityId: "capability-1", manifestId: "manifest-1", brand: "Creality", model: "Ender-3 V2", firmwareFamily: "marlin", knowledgeLayer: "exact_model", requiredCitationCount: 1, selectors: [{ sourceId: "fixture-source", revision: "fixture-r1", chunkId: "10000000-0000-4000-8000-000000000003", chunkSha256: "a".repeat(64) }] },
+        context: { turn: 1, confirmedFacts: [], confirmedIntent: "buddy_error_code_scope", confirmedFirmwareFamily: "prusa_buddy", capabilityId: "capability-1", capabilityStatus: "supported", outstandingQuestions: [] },
+        evidencePolicy: { capabilityId: "capability-1", manifestId: "manifest-1", brand: "Prusa", model: "COREONE", firmwareFamily: "prusa_buddy", knowledgeLayer: "exact_model", requiredCitationCount: 1, selectors: [{ sourceId: "fixture-source", revision: "fixture-r1", chunkId: "10000000-0000-4000-8000-000000000003", chunkSha256: "a".repeat(64) }] },
       }),
     }));
     const result = await response.json() as Record<string, any>;
     expect(response.status).toBe(200);
     expect(result.schemaVersion).toBe("agent.result.v3");
-    expect(client.call).toHaveBeenCalledWith("search_knowledge", expect.objectContaining({ brand: "Creality", model: "Ender-3 V2", firmware_family: "marlin", source_id: "fixture-source", revision: "fixture-r1", require_direct_evidence: true }), expect.anything());
+    expect(result.route).toBe("single");
+    expect(result.diagnostic.draftDescription).toContain("技术人员复核");
+    expect(result.diagnostic.citations.map((value: { chunkId: string }) => value.chunkId)).toEqual([envelope.citations[0]?.chunk_id]);
+    expect(client.call).toHaveBeenCalledWith("search_knowledge", expect.objectContaining({ brand: "Prusa", model: "COREONE", firmware_family: "prusa_buddy", source_id: "fixture-source", revision: "fixture-r1", chunk_id: envelope.citations[0]?.chunk_id, top_k: 1 }), expect.anything());
   });
 
   it("does not count a tool call rejected before the MCP transport dispatch boundary", async () => {

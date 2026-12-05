@@ -1,6 +1,6 @@
 # 本机运行与维护手册
 
-这份手册面向维护者和评测执行者。第一次体验项目请先读 [本机使用指南](user-guide.md)；日常启动只需要 make up、make status 和 make down。本项目使用本机原生进程，不使用 Docker。
+这份手册面向维护者和评测执行者。第一次体验项目请先读 [本机使用指南](user-guide.md)；日常启动只需要 `make up`、`make status` 和 `make down`（默认采用本机原生进程，不自动启动容器；需要独立隔离环境时请使用 [仓库首页的 OrbStack 隔离运行入口](../README.md#orbstack-隔离运行)）。
 
 阅读协议时不要把版本号理解成全局发布号：公开客户端使用 `/v1`；当前在线 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Runtime 的 v2 解码仅保留给旧契约测试；Python 只提供 `/internal/v1/documents/parse`、`/internal/v1/embeddings`；Pi 的知识访问使用 `knowledge.read.v1`。这些契约独立演进，完整定义见 [API 契约](api-contract.md)。
 
@@ -23,11 +23,11 @@
 
 ## 第一次准备
 
-安装 Go 1.26.6、Python 3.12、uv、Node.js 26/npm、PostgreSQL（带 pgvector）、MinIO、mc 和 curl。复制本机配置并准备 Python 依赖、Pi Runtime 依赖、固定漏洞扫描工具与离线模型：
+安装 Go 1.26.11、Python 3.12、uv、Node.js 26/npm、PostgreSQL（带 pgvector）、MinIO、mc 和 curl。复制本机配置并准备 Python 依赖、Pi Runtime 依赖、固定漏洞扫描工具与离线模型：
 
 ~~~bash
 cp .env.example .env
-cd services/ai && uv sync --locked
+cd services/ai && uv sync --locked --extra models
 cd ../agent-runtime && npm ci
 cd ../..
 make install-govulncheck
@@ -51,7 +51,11 @@ Go 是业务事实、资料状态、权限、审计与工单写入的唯一控�
 已完成审核的本地文件可通过既有 Go 流程登记：
 
 ~~~bash
-scripts/devicepilot.sh ingest +  --manifest data/source-registry/example.json +  --file data/raw/public/example.txt +  --actor-id "管理员 UUID" +  --content-type text/plain
+scripts/devicepilot.sh ingest \
+  --manifest data/source-registry/example.json \
+  --file data/raw/public/example.txt \
+  --actor-id "管理员 UUID" \
+  --content-type text/plain
 ~~~
 
 该流程计算并校验哈希，将原件写入 MinIO，再以 PostgreSQL 事务登记 revision、审计和 River 任务。失败 revision 只能用既有 retry/revoke 接口处理。用户资料、内部案例、RRF 和未经批准的资料默认不得外发给 DeepSeek。
@@ -115,9 +119,7 @@ make portfolio-quality-real   # 可选；治理或凭据不满足时应如实输
 ## 文档职责
 
 - 用户操作： [本机使用指南](user-guide.md)
-- 当前阶段与限制： [路线图](roadmap.md) 和 [进度审计](progress-audit.md)
-- 当前待处理事项： [当前开发计划](development-plan.md)
+- 版本、结果与适用范围见 [版本与实测结果](progress-audit.md)。
 - 评测规则： [测试与评测计划](evaluation.md)
-- 历史执行与验收资料： [历史执行入口](next-phase.md)
 
 历史报告、来源 manifest、迁移和验收文档均为追溯证据，不应删除或以当前指标覆盖。

@@ -34,8 +34,8 @@ deps-up:
 check: check-structure check-capabilities check-capability-release check-node-version check-go check-go-race check-go-vuln check-openapi check-migrations check-forbidden-deps check-multibrand-dataset check-open-firmware-dataset check-python check-agent-runtime check-frontend
 
 check-structure:
-	@test -f AGENTS.md
-	@for doc in ARCHITECTURE.md ROADMAP.md PROGRESS-AUDIT.md ACCEPTANCE-PHASE1.md ACCEPTANCE-R1.md R1-REAL-INGESTION.md NEXT-PHASE.md API-CONTRACT.md DATABASE.md AGENT-DESIGN.md AGENT-RAG-EVOLUTION.md CAPABILITY-RELEASE.md DEVELOPMENT-PLAN.md WORKFLOW-AND-APPROVAL.md SECURITY-AND-AUDIT.md OBSERVABILITY.md EVALUATION.md USER-GUIDE.md RUNBOOK.md PROVENANCE.md DATA-SOURCES.md R5-AGENT-EVALUATION.md R7-MULTIBRAND-ACTIVATION.md R10-OPEN-FIRMWARE.md R10-V3-AI-REVIEW.md R10-V4-COVERAGE-OPS.md R10-REVIEW-AND-CANDIDATES.md R10-HUMAN-REVIEW-GUIDE.md CURRENT-PRIORITIES.md REPOSITORY-LAYOUT.md; do \
+	@test -z "$$(find . \( -path ./.git -o -path ./apps/web/node_modules -o -path ./services/ai/.venv -o -path ./raw-materials -o -path ./data/models \) -prune -o -type f -name AGENTS.md -print)"
+	@for doc in ARCHITECTURE.md ROADMAP.md PROGRESS-AUDIT.md ACCEPTANCE-PHASE1.md ACCEPTANCE-R1.md R1-REAL-INGESTION.md API-CONTRACT.md DATABASE.md AGENT-DESIGN.md AGENT-RAG-EVOLUTION.md CAPABILITY-RELEASE.md WORKFLOW-AND-APPROVAL.md SECURITY-AND-AUDIT.md OBSERVABILITY.md EVALUATION.md USER-GUIDE.md RUNBOOK.md PROVENANCE.md DATA-SOURCES.md R5-AGENT-EVALUATION.md R7-MULTIBRAND-ACTIVATION.md R10-OPEN-FIRMWARE.md R10-V3-AI-REVIEW.md R10-V4-COVERAGE-OPS.md R10-REVIEW-AND-CANDIDATES.md R10-HUMAN-REVIEW-GUIDE.md REPOSITORY-LAYOUT.md; do \
 		lower=$$(printf '%s' "$$doc" | tr '[:upper:]' '[:lower:]'); \
 		if test ! -f "docs/$$doc" && test ! -f "docs/$$lower"; then echo "missing documentation file: docs/$$doc (or docs/$$lower)" >&2; exit 1; fi; \
 	done

@@ -169,6 +169,9 @@ func (r *HTTPRunner) Run(ctx context.Context, request application.AgentRunReques
 	if err != nil {
 		return application.AgentResult{}, err
 	}
+	if value.Draft != nil && r.model != "local-fixed-response" {
+		return application.AgentResult{}, fmt.Errorf("%w: draft candidate requires the local fixture", domain.ErrConflict)
+	}
 	value.Provider = r.provider
 	value.Model = r.model
 	if value.SchemaVersion == "" {

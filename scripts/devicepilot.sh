@@ -47,8 +47,7 @@ case "$command" in
     ;;
   ai)
     ai_port="${AI_HTTP_ADDR##*:}"
-    cd "$DEVICEPILOT_ROOT/services/ai"
-    exec uv run uvicorn app.main:app --host 127.0.0.1 --port "$ai_port"
+    devicepilot_run_ai uvicorn app.main:app --host 127.0.0.1 --port "$ai_port"
     ;;
   worker)
     if [[ -z "${WORKER_ACTOR_ID:-}" ]]; then
@@ -125,7 +124,7 @@ case "$command" in
   prepare-model)
     cd "$DEVICEPILOT_ROOT/services/ai"
     model_dir="${EMBEDDING_MODEL_PATH:-$DEVICEPILOT_ROOT/data/models/bge-m3}"
-    exec uv run python -m app.embeddings.prepare \
+    exec uv run --locked --extra models python -m app.embeddings.prepare \
       --target "$model_dir" \
       --revision "${BGE_M3_REVISION:-}"
     ;;

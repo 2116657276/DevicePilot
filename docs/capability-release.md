@@ -4,7 +4,7 @@
 
 ## 2026-08-20 验收复核与整改结果
 
-首版能力发布链路曾经“结构可运行、语义未验收”：它只比较 manifest/dataset 标识，证据门只数 citation，R10 exact-count 规则也不能作为通用扩展校验。问题和方案已记录在 [R11-A 设计](superpowers/specs/2026-08-20-r11-a-capability-safety-closure-design.md) 与 [实施计划](superpowers/plans/2026-08-20-r11-a-capability-safety-closure.md)，现已完成整改。
+首版能力发布链路曾经“结构可运行、语义未验收”：它只比较 manifest/dataset 标识，证据门只数 citation，R10 exact-count 规则也不能作为通用扩展校验。相应边界与验收门禁记录在 [ADR 0012](adr/0012-r11-a-capability-safety-closure.md)，现已完成整改。
 
 当前 release gate 会校验 manifest 内容哈希、R10 source/review/embedding 快照、approved source 的 revision/license/allowed use/适用品牌型号固件/knowledge layer、runtime/model/prompt/tool registry 版本、case-set hash，以及 3 条 supported + 57 条非支持 R10 样例。API 启动加载同一 manifest、R10 数据集、source registry、release case-set 和 runtime release 声明；任何版本漂移、待审核来源、范围不匹配、candidate/revoked 状态或 evidence policy 越界都失败关闭。所有 R10 `coverage_gap` 继续保持边界域与 handoff。历史基线的 `ValidateAgainstR10` 仍保留 exact-count 语义；活动发布使用 `ValidateAgainstR10ActiveRelease`，在保留全部 R10 supported 覆盖的前提下，允许已绑定独立评测 case、经过来源治理的新能力作为 candidate 扩展进入本地门禁，不能因此改变已发布 manifest。
 
@@ -65,6 +65,6 @@ P1 candidate 的 runtime 声明只能在人工复核来源适用范围、风险�
 
 ## 开发环境与已知风险
 
-仓库根目录的 `.nvmrc` 固定 Node 26；两个 Node package 与 lockfile 根元数据也声明 `node: 26.x`。本机若使用其他主版本，`make check-node-version` 直接失败；不能把 engine warning 当作通过。前端依赖的 high-severity audit 结果和大 bundle 警告仍由 `make check` 保留并在工程评审中跟踪；本阶段不执行未经回归的自动升级或拆包。
+仓库根目录的 `.nvmrc` 固定 Node 26；两个 Node package 与 lockfile 根元数据也声明 `node: 26.x`。本机若使用其他主版本，`make check-node-version` 直接失败；不能把 engine warning 当作通过。前端依赖的 high-severity audit 结果和大 bundle 警告仍由 `make check` 保留在未关闭质量风险中；本阶段不执行未经回归的自动升级或拆包。
 
 文档门禁同时接受主线文档的标准大写展示名和 Git 在大小写敏感文件系统中的小写路径；它只验证一份文件存在，不复制或删除历史文档。这样 macOS 工作副本与 Linux/CI checkout 使用同一组内容，避免大小写差异造成假失败。

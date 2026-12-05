@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 
-# Lightweight release gate. It scans committed metadata and source text only;
-# ignored raw materials, model weights and the local .env are not release data.
+# Check the staged release paths and the files a public clone will need.
 
 set -euo pipefail
 
@@ -20,7 +19,36 @@ fi
 
 ruby <<'RUBY'
 require "json"
+require "open3"
+require "pathname"
+require "set"
 require "uri"
+
+listing, status = Open3.capture2("git", "ls-files", "--cached", "-z")
+abort "release scan: could not read Git index" unless status.success?
+tracked = listing.split("\0").to_set
+private_dirs = %r{(?:\A|/)(?:\.agents|\.codex|\.local)(?:/|\z)|\A(?:docs/superpowers|data/local|data/models|raw-materials|eval/reports/generated)/}i
+internal_docs = %r{(?:\A|/)(?:AGENTS|TASK|REVIEW|(?:resume|interview|engineering-review|architecture-simplification-review)(?:[-_].*)?)\.md\z|\Adocs/(?:current-priorities|development-plan|next-phase)\.md\z}i
+credentials = %r{(?:\A|/)(?:\.env(?!\.example\z)[^/]*|id_(?:rsa|ed25519)|[^/]+\.(?:pem|key|p12))\z}i
+private_dir_guides = %w[data/models/README.md raw-materials/README.md]
+tracked.each do |path|
+  if (path.match?(private_dirs) && !private_dir_guides.include?(path)) || path.match?(internal_docs) || path.match?(credentials)
+    abort "release scan: internal or private path in Git index: #{path}"
+  end
+end
+
+broken_links = []
+tracked.grep(/\.md\z/i).each do |path|
+  markdown = File.read(path).gsub(/^ {0,3}(?:`{3,}|~{3,})[^\n]*\n.*?^ {0,3}(?:`{3,}|~{3,})[^\n]*$/m, "")
+  markdown.scan(/\[[^\]\n]*\]\(\s*<?([^\s)>]+)>?(?:\s+["'][^\n]*["'])?\s*\)/).each do |(link)|
+    next if link.match?(%r{\A(?:[a-z][a-z0-9+.-]*:|/|#)}i)
+    relative = URI::DEFAULT_PARSER.unescape(link.split(/[?#]/, 2).first)
+    target = Pathname(File.join(File.dirname(path), relative)).cleanpath.to_s
+    next if tracked.include?(target) || tracked.any? { |entry| entry.start_with?("#{target}/") }
+    broken_links << "#{path} → #{link}"
+  end
+end
+abort "release scan: links outside the public Git index:\n#{broken_links.join("\n")}" unless broken_links.empty?
 
 policy_file = "data/source-registry/official-upstreams.json"
 if File.file?(policy_file)
@@ -70,7 +98,9 @@ files.each do |file|
 end
 RUBY
 
-if rg -n --hidden \
+if rg -l --hidden \
+  -g '!.git' \
+  -g '!.git/**' \
   -g '!.env' \
   -g '!apps/web/node_modules/**' \
   -g '!apps/web/dist/**' \
@@ -88,6 +118,23 @@ if rg -n --hidden \
   exit 1
 fi
 
+if rg -l -I --hidden \
+  -g '!.git' \
+  -g '!.git/**' \
+  -g '!.env' \
+  -g '!apps/web/node_modules/**' \
+  -g '!apps/web/dist/**' \
+  -g '!data/models/**' \
+  -g '!raw-materials/**' \
+  -g '!eval/reports/generated/**' \
+  -g '!services/ai/.venv/**' \
+  -g '!**/__pycache__/**' \
+  -e '/(Users|home)/[[:alnum:]_.-]+/' \
+  .; then
+  printf '%s\n' 'release scan: personal absolute path found in public tree' >&2
+  exit 1
+fi
+
 if [[ -f .env ]]; then
   permissions="$(stat -c '%a' .env 2>/dev/null || stat -f '%Lp' .env 2>/dev/null || true)"
   case "$permissions" in
@@ -96,4 +143,4 @@ if [[ -f .env ]]; then
   esac
 fi
 
-printf '%s\n' 'release scan: passed source manifest, license metadata, and secret checks'
+printf '%s\n' 'release scan: passed public paths and links, source manifests, license metadata, and secret checks'

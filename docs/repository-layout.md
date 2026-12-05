@@ -127,8 +127,7 @@ eval/
 │   └── r10-open-firmware-v1-bound.json # R10 真实 source/revision/chunk 绑定
 └── reports/
 
-docs/current-priorities.md     # 当前优先级与阶段入口
-docs/development-plan.md       # 2026-08 历史计划与验收条件
+docs/progress-audit.md         # 发布版本与实验结果
 docs/r10-open-firmware.md      # R10 历史资料边界与评测记录
 docs/evaluations/              # 实验 1–3 与 2026-08 历史脱敏报告
 deploy/orbstack/               # 基础 Compose 与 eval、chaos、ablation 覆盖文件
@@ -177,7 +176,7 @@ R7 多品牌技术底座的目录检查入口为 `cmd/eval-multibrand`/`make mul
 | 来源登记 | `data/source-registry/` | 是 | 保留 approved、pending 和历史 revision，撤销通过状态表达 |
 | 原始资料 | `data/raw/`、`raw-materials/`、MinIO | 否 | 按许可证和保留策略处理，不能用 Git 清理替代审核 |
 | 模型缓存 | `data/models/bge-m3/` | 否 | 由 `prepare-model` 重建；不得上传 MinIO 或报告 |
-| 评测数据和摘要 | `eval/retrieval/`、`eval/agent/`、`eval/reports/README.md`、`docs/r5-agent-evaluation.md`、`docs/evaluation.md`、`docs/development-plan.md` | 是 | 冻结数据集、报告格式和当前优先级保留 |
+| 评测数据和摘要 | `eval/retrieval/`、`eval/agent/`、`eval/reports/README.md`、`docs/r5-agent-evaluation.md`、`docs/evaluation.md`、`docs/progress-audit.md` | 是 | 冻结数据集、报告格式和实验结果 |
 | 生成报告 | `eval/reports/generated/` | 否 | 只保留当前认可报告，旧 run 先在进度文档记录后再清理 |
 | 本地生成物 | `__pycache__/`、`.pytest_cache/`、`.ruff_cache/`、日志 | 否 | 使用 `make clean-python` 或按范围删除，不影响源码和锁文件 |
 

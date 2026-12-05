@@ -125,6 +125,10 @@ func TestDirectEvidenceGateMechanicalMaintenance(t *testing.T) {
 		Title: "Voron V2.4 maintenance", Section: "Mechanical system",
 		Excerpt: "Inspect belt tension and pulleys for wear. Lubricate the carriage and rail at regular intervals.",
 	}
+	periodic := knowledge.SearchHit{
+		Title: "Voron maintenance documentation", Section: "Periodic Checks",
+		Excerpt: "Periodically check belt tension. Belts will stretch during their break in period.",
+	}
 	index := knowledge.SearchHit{Title: "Maintenance table of contents", Section: "Navigation", Excerpt: "Belt tension, pulleys, linear rails, lubricant and consumables."}
 	for _, tc := range []struct {
 		query string
@@ -134,6 +138,8 @@ func TestDirectEvidenceGateMechanicalMaintenance(t *testing.T) {
 		{"motion calibration belt tension", maintenance, "supported"},
 		{"belt check", maintenance, "supported"},
 		{"mechanical check", maintenance, "supported"},
+		{"固件是 Klipper，请说明运动校准与定期机械检查要点。", periodic, "supported"},
+		{"固件是 Klipper，请说明运动校准与定期机械检查要点。", index, "handoff"},
 		{"belt check", index, "handoff"},
 		{"extruder fault check", maintenance, "handoff"},
 		{"temperature error check belt", maintenance, "handoff"},

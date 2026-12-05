@@ -1,6 +1,6 @@
 # Agentic RAG 架构取舍
 
-本文解释为什么项目选择“能力范围 + 证据优先 + 受控单 Agent”，而不是把历史实施步骤当作当前待办。当前执行顺序见 [开发计划](development-plan.md)；已接受的约束见 [ADR 0011](adr/0011-capability-aware-evidence-first-agentic-rag.md)、[ADR 0012](adr/0012-r11-a-capability-safety-closure.md) 和 [ADR 0013](adr/0013-portfolio-quality-and-outcome-loop.md)。
+本文解释为什么项目选择“能力范围 + 证据优先 + 受控单 Agent”，而不是把历史实施步骤当作当前待办。实现约束见 [ADR 0011](adr/0011-capability-aware-evidence-first-agentic-rag.md)、[ADR 0012](adr/0012-r11-a-capability-safety-closure.md) 和 [ADR 0013](adr/0013-portfolio-quality-and-outcome-loop.md)。
 
 ## 最终选择
 
@@ -38,7 +38,7 @@ Team 只在以下条件全部满足时才可作为新的实验立项：
 
 ## 目前与后续
 
-R11/R12/R13 已完成能力门、有限会话、evidence packet、immutable release、8 条冻结旅程、脱敏 report provenance、结果反馈和管理员聚合。下一步优先打磨前端主旅程与少量高价值验证；覆盖扩展和 Team 都是条件性分支。详细阶段、退出条件与命令见 [开发计划](development-plan.md)。
+R11/R12/R13 已完成能力门、有限会话、evidence packet、immutable release、8 条冻结旅程、脱敏 report provenance、结果反馈和管理员聚合。现有能力范围和验证入口见 [能力发布](capability-release.md) 与 [评测规范](evaluation.md)。
 
 ## 架构研究来源
 

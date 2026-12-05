@@ -53,7 +53,7 @@ services:
       retries: 30
 
   init-bucket:
-    image: devicepilot-orbstack-go:local
+    image: ${COMPOSE_PROJECT_NAME:-devicepilot-orbstack}-go:local
     pull_policy: never
     command: [/usr/local/bin/init-bucket]
     depends_on:
@@ -62,7 +62,7 @@ services:
     environment: *go-objects
 
   migrate:
-    image: devicepilot-orbstack-go:local
+    image: ${COMPOSE_PROJECT_NAME:-devicepilot-orbstack}-go:local
     build: *go-build
     command: [/usr/local/bin/migrate]
     environment: *go-environment
@@ -71,18 +71,23 @@ services:
         condition: service_healthy
 
   api:
-    image: devicepilot-orbstack-go:local
+    image: ${COMPOSE_PROJECT_NAME:-devicepilot-orbstack}-go:local
     pull_policy: never
     environment:
       <<: [*go-environment, *go-objects]
       DEVICEPILOT_ORBSTACK_FIXTURE: "true"
+      CAPABILITY_MANIFEST_PATH: data/demo/capabilities.json
+      CAPABILITY_DATASET_PATH: data/demo/dataset.json
+      CAPABILITY_SOURCE_REGISTRY_PATH: data/demo/source-registry
+      CAPABILITY_RELEASE_DATASET_PATH: data/demo/release-cases.json
+      CAPABILITY_RUNTIME_RELEASE_PATH: data/demo/runtime-release.json
       HTTP_ADDR: 127.0.0.1:18080
       AGENT_ENABLED: "true"
       PI_AGENT_SERVICE_URL: http://127.0.0.1:18110
       DEEPSEEK_MODEL: local-fixed-response
       MCP_ENABLED: "true"
     ports:
-      - "127.0.0.1:18200:8080"
+      - "127.0.0.1:${DEVICEPILOT_WEB_PORT:-18200}:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -119,7 +124,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/orbstack/Dockerfile
-      target: python-fixture
+      target: python-lite
     environment:
       AI_PARSER_BACKEND: disabled
       AI_EMBEDDING_BACKEND: disabled
@@ -132,7 +137,7 @@ services:
       retries: 30
 
   worker:
-    image: devicepilot-orbstack-go:local
+    image: ${COMPOSE_PROJECT_NAME:-devicepilot-orbstack}-go:local
     pull_policy: never
     command: [/usr/local/bin/worker]
     environment:
@@ -149,6 +154,8 @@ services:
       context: ../..
       dockerfile: deploy/orbstack/Dockerfile
       target: web
+      args:
+        VITE_DEMO_MODE: "${VITE_DEMO_MODE:-false}"
     network_mode: service:api
     depends_on:
       api:

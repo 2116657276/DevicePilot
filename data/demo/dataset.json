@@ -1,0 +1,30 @@
+{
+  "dataset_version": "synthetic-demo-v1",
+  "source_snapshot": "35e6e2f374e65bf63d68b50995b8c92c166d950bbe816cfc03bf676f63f6b4d0",
+  "review_snapshot": "6d61c794689513e705b75366e170439cf525ddf199a76ae6a5d539a6d6a4f941",
+  "embedding_snapshot": "eb725d75b83992bfc43404eb3a023d0357132614b0e2af525dc53209f42439ea",
+  "cases": [
+    {
+      "case_id": "demo-s1-config-01",
+      "category": "demo",
+      "brand": "DevicePilot Demo",
+      "model": "S1",
+      "firmware_family": "klipper",
+      "layer": "exact_model",
+      "question": "克利珀 配置结构",
+      "decision": "supported",
+      "expected_source_ids": [
+        "devicepilot-demo-s1-configuration"
+      ],
+      "expected_revisions": [
+        "synthetic-v1"
+      ],
+      "expected_chunk_ids": [
+        "e333f518-b132-4a1c-b313-3eeef2fee76f"
+      ],
+      "expected_chunk_hashes": [
+        "219357de1bc3ba4da502d4ab882dca4ca910da58e64a1c18752b8cd62a5c1ff3"
+      ]
+    }
+  ]
+}

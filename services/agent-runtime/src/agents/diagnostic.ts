@@ -200,6 +200,8 @@ export async function runSingleAgent(options: RunOptions): Promise<AgentResult> 
         missingInformation: output.missingInformation,
         shouldEscalate: output.shouldEscalate,
         handoffReason: output.handoffReason,
+        ...(options.request.schemaVersion === "agent.request.v3" && !output.shouldEscalate && output.draftDescription
+          ? { draftDescription: output.draftDescription } : {}),
         citations,
       },
       contributions: [],

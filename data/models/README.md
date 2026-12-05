@@ -13,3 +13,5 @@ scripts/devicepilot.sh prepare-model
 当前验收固定 snapshot：`5617a9f61b028005a4858fdac845db406aefb181`。服务至少需要 `config.json`、`modules.json`、`1_Pooling/config.json`、tokenizer 文件和 `pytorch_model.bin`（或等价的完整权重文件）；不要只检查 `refs/main`、`.no_exist` 或缓存目录大小。最终判断以 `prepare-model` 的离线加载和 1024 维向量校验为准。
 
 项目根目录的 `scripts/devicepilot-env.sh` 会在 BGE-M3 目录存在时自动导出 `EMBEDDING_MODEL_PATH`，并把 `HF_HOME` 指向 Docling 缓存。如果要迁移到另一台机器，只复制完整的本机缓存并再次执行校验；不要把模型放入 `raw-materials/`、MinIO 业务 bucket 或公开 Git 仓库。
+
+Compose 默认关闭两个模型。完整配置使用 `DEVICEPILOT_ORBSTACK_MODELS=1`，从 `data/models/bge-m3/` 和 `data/models/docling/` 只读挂载离线资源。已经具备完整 Docling artifacts 的环境可直接通过 `DEVICEPILOT_DOCLING_MODEL_DIR` 指定资源目录，通过 `DEVICEPILOT_BGE_MODEL_DIR` 指定 BGE-M3 snapshot。Docling artifacts 目录应包含布局模型以及预下载的 OCR、表格识别等组件，具体配置见 [模型叠加配置](../../deploy/orbstack/compose.models.yaml)。

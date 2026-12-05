@@ -75,7 +75,7 @@
 ## 4. 复现命令
 
 ```bash
-cd /Users/zhoujianlin/GoLandProjects/DevicePilot
+cd /path/to/DevicePilot
 env_file=data/local/orbstack/.env
 
 # 1. 重建并启动混沌评测栈（10s JobTimeout / 15s RescueStuckJobsAfter）

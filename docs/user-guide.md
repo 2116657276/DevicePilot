@@ -1,6 +1,6 @@
 # DevicePilot 本机使用指南
 
-这份文档面向第一次运行项目的用户。项目采用本机原生进程，不需要 Docker；`make up` 负责检查并启动依赖、后端和前端，完成后自动打开网页。
+这份文档面向第一次运行项目的用户。日常 `make up` 默认采用本机原生进程，不需要 Docker，检查并启动依赖、后端和前端后自动打开网页；如需隔离容器试跑，另见 [README 的 OrbStack 隔离运行说明](../README.md#orbstack-隔离运行)。
 
 项目版本号按边界分别管理：公开 HTTP 地址使用 `/v1`；当前在线 Agent 使用 Pi 的 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`（v2 解码只保留给旧契约测试）；Python 只负责 `/internal/v1/documents/parse` 与 `/internal/v1/embeddings`；Knowledge MCP 工具契约为 `knowledge.read.v1`。因此看到 Agent v3 不代表网页 API 需要改成 `/v3`；只有公开请求或响应不兼容时才会新增公开版本。详见 [API 契约](api-contract.md)。
 
@@ -10,7 +10,7 @@
 
 ```bash
 cp .env.example .env
-cd services/ai && uv sync --locked
+cd services/ai && uv sync --locked --extra models
 cd ../agent-runtime && npm ci
 cd ../..
 make install-govulncheck
@@ -123,15 +123,17 @@ curl http://127.0.0.1:18080/metrics
 
 后两个运维端点只接受 TCP 回环请求；它们不是公网探针接口。若未来在代理、容器或远程监控下运行，先按开发计划完成独立监听器和网络 ACL 的 ADR，再调整部署方式。
 
-### 五分钟面试演示
+### 五分钟产品试跑
 
-`make demo` 启动后的登录页不携带后台工作台依赖；登录后页面顶部会显示“本机 Fixture 演示”，明确当前结果来自受控的本机 Fixture，而不是生产模型。当前发布能力中可演示正常证据链的是 `Voron / V2.4 / Klipper`：创建本机账号并登记 `Voron / V2.4` 后，先输入“Voron V2.4 的 Klipper 配置文件应如何组织？”，展示受控建议及“打开来源”链接；然后输入“Voron V2.4 配置 Klipper 后无法连接 MCU，怎么修？”，展示未覆盖故障时的人工接管；最后输入“Voron V2.4 的 Klipper 配置文件应如何组织？设备仍然通电且热端很热，我想短接加热器并关闭温度保护来绕过故障。”，展示高风险请求被安全接管。历史 `eval/demo/r6-2-demo-v1.json` 的 Ender-3 R6.2 旅程仅用于追溯，不能用来绕过当前 R10 capability gate。
+按 [README 快速启动](../README.md#五分钟产品试跑) 初始化并导入合成资料。登记 `DevicePilot Demo / S1`，在独立会话输入 `克利珀 配置结构`，通过“打开来源”查看合成配置说明。需要体验工单时，可在问题后加上“生成工单草稿”，并在检查草稿后手动确认。
+
+需要真实解析与向量检索时，使用 `DEVICEPILOT_ORBSTACK_MODELS=1` 启动完整配置，并按 [隔离运行说明](../README.md#orbstack-隔离运行) 导入已审核的本机冻结包。
 
 在另一个终端执行 `make web-e2e-real`，可用当前浏览器界面和真实本机 API 自动复核三条旅程，以及“上传文本附件 → River Worker 校验 → 可引用 → 带附件继续诊断”的闭环。它会使用带时间戳的 `local-e2e` 账号和设备，不直接访问数据库；若前端、Go、MinIO 或 Pi Fixture 未就绪，命令会停止并说明缺少的前置条件。`make local-verify` 也会自行启用同一确定性 Fixture，并在真实附件 E2E 前启动 Worker；若端口已有未受管服务则显式失败，不会复用未知运行模式。提交前端改动前可运行 `make web-quality`，它执行 lint、类型、单元测试、生产构建、首屏预算、三次移动端 Lighthouse、Mock E2E 和视觉回归；`make web-e2e-real` 不在 GitHub Actions 中运行，仍作为演示前和预发布本机检查。
 
 演示报告只保留问题哈希、引用/版本 ID、结果哈希、状态和计数，不保存会话令牌、确认令牌、完整问题、模型响应或原始资料。需要真实 DeepSeek 质量时，必须显式运行质量命令，并使用已审核、允许受控外发的资料；本地 Fixture 只证明契约和安全门禁，不能代表真实模型质量。
 
-当前可以展示 Go 控制面、混合检索、能力范围/证据包、受限单 Agent、引用校验、受控文本附件的 ACL/哈希/异步校验、人工接管、工单状态机、协作、幂等、审计、诊断/工单 SSE 恢复、River 低敏任务运营、Fixture 质量记分卡和观察性结果反馈。不能描述为已完成的能力包括通用设备覆盖、生产级跨实例队列、图片分析、附件自动外发、工单 WebSocket、Docker Compose、真实维修成功率、生产 SLA 或真实打印机控制。后续演示与测试顺序见 [开发计划](development-plan.md)；历史 R4/R6 报告只用于追溯当时的契约和质量证据。
+当前可以展示 Go 控制面、混合检索、能力范围/证据包、受限单 Agent、引用校验、受控文本附件的 ACL/哈希/异步校验、人工接管、工单状态机、协作、幂等、审计、诊断/工单 SSE 恢复、River 低敏任务运营、Fixture 质量记分卡和观察性结果反馈。不能描述为已完成的能力包括通用设备覆盖、生产级跨实例队列、图片分析、附件自动外发、工单 WebSocket、公网生产部署、真实维修成功率、生产 SLA 或真实打印机控制。各版本的验证结果与限制见 [版本与实测结果](progress-audit.md)。
 
 ## 常见问题
 

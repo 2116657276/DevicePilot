@@ -3,7 +3,7 @@
 - 状态：已接受，P0—P2 实施完成并通过核心语义门禁；Node/audit/bundle/tool 风险递延
 - 日期：2026-08-20
 - 关联：ADR 0011（能力范围感知、证据优先的 Agentic RAG）、ADR 0010（Pi Runtime）
-- 实施计划：[R11-A Capability Safety Closure](../superpowers/plans/2026-08-20-r11-a-capability-safety-closure.md)
+- 验收与运行入口：[能力切片发布与评测](../capability-release.md)
 
 ## 背景
 

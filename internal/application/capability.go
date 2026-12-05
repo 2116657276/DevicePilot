@@ -203,6 +203,7 @@ func firmwareMentions(question string) []string {
 		{marker: "prusa buddy", value: "prusa_buddy"},
 		{marker: "buddy", value: "prusa_buddy"},
 		{marker: "klipper", value: "klipper"},
+		{marker: "克利珀", value: "klipper"},
 		{marker: "marlin", value: "marlin"},
 		{marker: "reprapfirmware", value: "reprapfirmware"},
 		{marker: "reprap firmware", value: "reprapfirmware"},

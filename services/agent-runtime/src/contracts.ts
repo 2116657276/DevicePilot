@@ -121,6 +121,7 @@ export const StrictModelOutputSchema = z.strictObject({
   risks: textList,
   uncertainty: textList,
   missingInformation: textList,
+  draftDescription: nonBlank(400).optional(),
   citationIndexes: z.array(z.int().nonnegative()).max(20),
   shouldEscalate: z.boolean(),
   handoffReason: z.string().trim().min(1).max(120).nullable(),
@@ -166,6 +167,7 @@ const diagnostic = z.strictObject({
   shouldEscalate: z.boolean(),
   handoffReason: z.string().trim().min(1).max(120).nullable(),
   citations: z.array(citation).max(20),
+  draftDescription: nonBlank(400).optional(),
 }).superRefine((value, context) => {
   if (value.citations.length === 0 && !value.shouldEscalate) {
     context.addIssue({ code: "custom", message: "a result without citations must escalate" });

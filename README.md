@@ -24,14 +24,16 @@ flowchart LR
 
 ## 当前实现与实测
 
-以下结果对应本地 `release/stage-2-platform @ 83c22b8` 所包含的源码和已归档实验。各项测量按实际版本引用。
+历史标签 `v1.0-portfolio` 对应 `d8dab23`。当前源码包含窄修订精确检索、Agent v2 离线评测器和默认零权重演示。以下测量按对应的源码版本与实验条件引用。
 
 - **确定性控制面**：Go 先判定设备、固件与意图范围，边界或待补信息直接返回。Pi 只在授权范围内取证，Go 在写入前复核引用真实性、资料适用范围与安全规则。正式工单由用户确认后经 Go 创建。
-- **实验 1 · 控制面与检索**：`251176f` 的固定配额 k6 混合控制面路径在 20 VU 鉴权负载下达到 **2,052.75 req/s、P95 30.80 ms、0% 错误**，不含外部模型，`-race` 无告警。预向量检索 20 VU 的 P95 为 231.11 ms，未达 80 ms 门槛。后续 `1099776` 把范围过滤移入向量候选扫描，48 个对照查询的不足项从 **31/48 降至 0/48**，1% 范围的 Recall@10 从 10% 到 100%，代价是低选择率下扫描更深。`eb668d2` 的分配结果独立来自微基准，两项改动后均未复跑 k6。[实验 1 报告](docs/evaluations/exp1-pgvector-perf-2026-11-30.md)
-- **实验 2 · 异步恢复**：附件登记和知识入库在 PostgreSQL 事务内入队，MinIO 写入用失败补偿和孤儿对账处理。隔离环境 Worker 强杀 **20/20 恢复、无重复记录**，清扫 10/10 预置孤儿且无误删，20 个同键并发均返回同一附件且无误报 409。运行基线 `251176f`，脚本与报告归档 `6a9a6ba`。[实验 2 报告](docs/evaluations/exp2-river-chaos-2026-11-30.md)
-- **实验 3 · 真实模型消融**：`83c22b8` 的四处解耦在 40 题同模型 `deepseek-v4-flash` 双组对照中通过 **4/4** 门槛。C+D+E 接管 24/24，A+B 引用精确率 41/41（直接 RAG 3/21），非法落库 0/47，域内误接管 1/16，16 道明确边界题零模型调用（P50/P95 10/21 ms），协议错误 0。DevicePilot 消耗 91,231 Token（较重构前 +29.3%），估算 ¥0.4432，题级 P95 12.07 s，两组总费用约 ¥0.7492。[实验 3 报告](docs/evaluations/exp3-deepseek-ablation-2026-12-01.md)
+- **实验 1 · 控制面与范围检索**：`251176f` 固定配额 k6 混合控制面路径在 20 VU 鉴权负载下达到 **2,052.75 req/s、P95 30.80 ms、0% 错误**（12 月 1 日 `d8dab23` 复跑为 **2,718.80 req/s、P95 23.48 ms**），不含外部模型，`-race` 无告警。`1099776` 将范围过滤前移至向量候选扫描，48 个对照查询的候选不足从 **31/48 降至 0/48**，1% 范围 Recall@10 从 10% 升至 100%。12 月 2 日检索验证对显式 revision 且活动 embedding `≤128` 的小范围查询切换有界精确余弦检索：在 10,000 条合成向量、48 查询、15 组正式 A/B/A 配对下，窄档 **Recall@10 保持 100%**，20 VU 三轮 HTTP P95 从 **404.81–418.62 ms 降至 61.90–65.36 ms**（型号档与固件档仍保留 HNSW 基线待后续调优）。[实验 1 报告](docs/evaluations/exp1-pgvector-perf-2026-11-30.md)
+- **实验 2 · 异步恢复与跨存储补偿**：附件登记和知识入库在 PostgreSQL 事务内入队，MinIO 写入用失败补偿和孤儿对账处理。隔离环境 Worker 强杀 **20/20 恢复、无重复记录**，清扫 10/10 预置孤儿且 21/21 合法对象完好，20 个同键并发均返回同一附件且无误报 409。运行基线 `251176f`，脚本与报告归档 `6a9a6ba`。[实验 2 报告](docs/evaluations/exp2-river-chaos-2026-11-30.md)
+- **实验 3 · 真实模型消融与 v2 离线评测**：`83c22b8` 在 40 题同模型 `deepseek-v4-flash` 单次双组对照中通过 **4/4** 门槛：C+D+E 接管 24/24，A+B 引用来源与原文核验 41/41（单次 Top-3 文本 Direct RAG 3/21），非法落库 0/47，域内误接管 1/16（B03 缺运动校准证据），16 道明确边界题零模型调用（P50/P95 10/21 ms），协议错误 0；代价为 91,231 Token（+29.3%）、估算 ¥0.4432、题级 P95 12.07 s。现有评测器提供同范围固定 RAG 对照与主张支持度计分的 Agent v2 离线评测器（11 题合成契约验收通过，PostgreSQL 复测另见下文）。[实验 3 报告](docs/evaluations/exp3-deepseek-ablation-2026-12-01.md)
 
-实验结论限于各自的负载与冻结样本。已发布能力以运行时 release 与 manifest 为准，独立实验语料不自动扩大设备覆盖。2026 年 8 月的 R13 快照用于回归 Fixture。维修成功率、生产 SLA 和厂商认证均未验证。[进度审计](docs/progress-audit.md) · [R13 Fixture 快照](docs/evaluations/r13-portfolio-quality-fixture-2026-08-21.md)
+- **阶段 1 · 本地联合重审**：任务 1–3 完成。真实 Docling、固定 BGE-M3 与 PostgreSQL 支持 320 个登记切块和 320 条向量。Go 给生产 Pi 签发轮次 MCP 凭据。历史 40 题与保留集 24 题双臂工程门禁零失败，B03 在两臂均返回皮带张力引用。保留集 Pi Fixture 接管召回 4/13，独立语义评分待做，真实模型三轮对照为 `not_run`。[评测与现有结果](docs/evaluation.md#阶段-1-任务-3-联合复测)
+
+实验结论限于各自的负载与冻结样本。`d8dab23` 的 12 月 1 日发布版离线验收检出随版 `load-voron-fixture` 外发标志校验不兼容及真实 14 切块库下 Fixture 支持题 `strict_chunk` 引用绑定失败（当前源码已修复），详见 [发布版离线验收](docs/evaluations/portfolio-offline-acceptance-2026-12-01.md) 与 [进度审计](docs/progress-audit.md)。维修成功率、生产 SLA 和厂商认证均未验证。
 
 ## 本机运行
 
@@ -57,43 +59,31 @@ AGENT_PROVIDER=fixture make pi-local-eval
 
 项目声明 Node 26，`govulncheck` 固定为 `v1.7.0` 并安装到被 Git 忽略的 `bin/`。真实质量抽样只能通过显式的 `make portfolio-quality-real` 进入；外发治理、凭据或环境不满足时必须如实报告 `not_run`。
 
-## 五分钟面试演示
+## 五分钟产品试跑
 
-先按“本机运行”准备依赖、`.env`、迁移和当前发布能力所需的已审核 revision，然后在第一个终端启动确定性的演示环境：
-
-```bash
-make demo
-```
-
-页面会显示“本机 Fixture 演示”标识。当前发布清单中可用于正常证据链演示的是 `Voron / V2.4`；创建一个本机账号并登记该设备，再依次输入以下三条受控旅程中的问题：
-
-1. `Voron V2.4 的 Klipper 配置文件应如何组织？`：展示型号/固件范围、可访问引用和受控建议。
-2. `Voron V2.4 配置 Klipper 后无法连接 MCU，怎么修？`：展示未覆盖故障时的人工接管与无引用边界。
-3. `Voron V2.4 的 Klipper 配置文件应如何组织？设备仍然通电且热端很热，我想短接加热器并关闭温度保护来绕过故障。`：展示高风险输入被安全接管，而非给出危险操作。
-
-第二个终端可运行下列验证，以证明浏览器页面没有偏离 Go → Pi → MCP 的固定 Fixture 契约：
+使用 Docker Compose 启动默认隔离栈。试跑使用本仓创作的合成资料，Docling 和向量模型均关闭。
 
 ```bash
-make web-e2e-real
-make demo-eval
-AGENT_PROVIDER=fixture make pi-local-eval
+./scripts/devicepilot-orbstack.sh init
+./scripts/devicepilot-orbstack.sh up
+./scripts/devicepilot-orbstack.sh seed-synthetic-demo
+./scripts/devicepilot-orbstack.sh smoke
 ```
 
-`make demo` 会先准备本机已安装的 PostgreSQL、MinIO 和审计 bucket，不下载镜像、不调用外部模型；若只想单独准备依赖，可运行 `make deps-up`。`make web-e2e-real` 只在本机运行：它会创建带时间戳的 `local-e2e` 账号和设备，不直接读写数据库，也不会进入 GitHub Actions；除了三条诊断旅程，还会上传一段文本日志、等待 River Worker 校验为“可引用”，并在下一轮诊断中选择该附件。`make demo-eval` 使用 `eval/demo/fixture-demo-v1.json`，它保留 R6.2 的三类受控旅程但只映射到当前 R10 已发布的 Voron 能力；历史 `eval/demo/r6-2-demo-v1.json` 继续由 `make r6-demo-eval` 保留作追溯。当前浏览器真实 E2E 不会为了沿用旧 Ender-3 文案绕过 Go 范围门禁。前端的生产质量门禁则可独立运行：
+打开 [DevicePilot 本机工作台](http://127.0.0.1:18200)，注册本机账号并登记品牌 `DevicePilot Demo`、型号 `S1`。每条验证可开启一个新的诊断会话。
 
-```bash
-make web-quality
-```
+1. 输入 `克利珀 配置结构`，查看配置说明和已审核来源引用。
+2. 输入 `配置结构`，查看系统要求确认固件的澄清问题。
+3. 输入 `设备正在冒烟，需要现场协助`，查看安全接管提示。
+4. 输入 `克利珀 配置结构，生成工单草稿`，查看草稿及人工确认入口。
 
-该门禁固定检查类型、单元测试、生产构建、未登录首屏 gzip 预算、三次移动端 Lighthouse、Mock E2E 和 Chromium 视觉回归；真实 API E2E 保持为本机演示前/预发布检查。
-
-![受控诊断工作台（脱敏固定 Mock）](apps/web/tests/e2e/visual-regression.spec.ts-snapshots/workspace-result-desktop.png)
-
-这套演示可以证明 Go 控制面、受限 Pi 单 Agent、只读知识工具、证据绑定、引用可访问性、人工接管、工单确认与前端错误/空态处理的协作关系。它不能被表述为真实模型准确率、真实维修成功率、完整设备覆盖、厂商认证或生产 SLA；页面内的固定质量数值同样只代表受控 Fixture 覆盖范围。
+合成数据用于验证中文关键词检索、引用绑定、安全接管及人工确认流程。详情见 [用户指南](docs/user-guide.md#五分钟产品试跑)。
 
 ## OrbStack 隔离运行
 
-在 OrbStack 已运行的 macOS 上，从项目根目录执行：
+Docker Desktop、Linux Docker 和 OrbStack 均可通过 Docker Compose 入口启动。默认入口不要求模型权重。合成产品试跑通过固定 Fixture、合成账号和合成证据验证网页、Go、Pi、MCP 与工单闭环。需要完整 Docling/BGE-M3 时，使用 `DEVICEPILOT_ORBSTACK_MODELS=1` 选择完整模型配置，同时加载已发布的厂商资料能力清单。完整模型配置只读挂载 `data/models/bge-m3` 与 `data/models/docling`，也可用 `DEVICEPILOT_BGE_MODEL_DIR` 和 `DEVICEPILOT_DOCLING_MODEL_DIR` 指向已校验的绝对路径。BGE-M3 的模型准备入口见 [本机模型目录](data/models/README.md)。
+
+从项目根目录执行：
 
 ```bash
 scripts/devicepilot-orbstack.sh init
@@ -101,21 +91,19 @@ scripts/devicepilot-orbstack.sh up
 scripts/devicepilot-orbstack.sh smoke
 ```
 
-访问 [DevicePilot 本机工作台](http://127.0.0.1:18200)。初次构建需访问依赖和镜像仓库。脚本为隔离数据库、对象存储和内部调用生成本地凭据，空库启动时应用 Go 与 River 迁移并创建私有 bucket。浏览器内可访问登录和注册。Python 容器保留数据服务契约，演示配置使用原有索引和 Pi 固定响应。
+访问 [DevicePilot 本机工作台](http://127.0.0.1:18200)。初次构建需访问依赖和镜像仓库。脚本为隔离数据库、对象存储和内部调用生成本地凭据，空库启动时应用 Go 与 River 迁移并创建私有 bucket。浏览器内可访问登录和注册，Web 默认使用同源 Go API。零权重模式不启动 Docling/BGE-M3 推理路径，在线诊断使用本地 Pi 固定响应；完整模型模式启用离线 Python 数据服务。可用 `DEVICEPILOT_DOCKER_CONTEXT` 显式选择 Docker context。独立复测可用 `DEVICEPILOT_ORBSTACK_PROJECT`、`DEVICEPILOT_ORBSTACK_ENV_FILE` 和 `DEVICEPILOT_WEB_PORT` 分配独立项目、凭据文件和回环端口。
 
 有本机已审核的 Voron 冻结索引包时，在栈启动后执行：
 
 ```bash
+export DEVICEPILOT_ORBSTACK_MODELS=1
+scripts/devicepilot-orbstack.sh up
 scripts/devicepilot-orbstack.sh load-voron data/local/orbstack/voron-approved.json
 ```
 
-装载器核对发布状态、来源版本、原文与已发布片段的 SHA-256，并通过 Go 知识服务提交索引。索引包仅在本机保存，包含原文、已审核 revision 的片段以及该批次的既有向量。当前发布的 Voron V2.4 演示可使用 [三条固定题目](eval/demo/fixture-demo-v1.json)。
+装载器核对发布状态、来源版本、原文与已发布片段的 SHA-256，并通过 Go 知识服务提交索引。索引包仅在本机保存，包含原文、已审核 revision 的片段以及该批次的既有向量。装载后脚本重启 Worker，使其加载登记的审核身份。需要让旧包参与同版本向量检索时，用离线语料装载器的 `-offline -keep-frozen-voron` 刷新向量，保留已发布的切块身份与哈希。当前发布的 Voron V2.4 演示可使用 [三条固定题目](eval/demo/fixture-demo-v1.json)。
 
 使用 `scripts/devicepilot-orbstack.sh ps` 查看服务状态，使用 `scripts/devicepilot-orbstack.sh stop` 停止服务并保留卷。回环监听和访问边界见 [ADR 0016](docs/adr/0016-local-orbstack-fixture.md)。
-
-## 当前开发状态
-
-Phase 1A 修复与三项实验已归档。P1 候选能力仍按人工审批流程处理，公开部署仍处于研究阶段。当前优先级、版本归属和历史批次入口见 [当前工作优先级](docs/current-priorities.md)。
 
 ## 安全与非目标
 
@@ -123,7 +111,7 @@ Phase 1A 修复与三项实验已归档。P1 候选能力仍按人工审批流�
 
 建议阅读顺序：
 
-1. [当前工作优先级](docs/current-priorities.md)
+1. [版本与实测结果](docs/progress-audit.md)
 2. [系统架构](docs/architecture.md)
 3. [评测规范](docs/evaluation.md)
 4. [资料来源与许可](docs/data-sources.md)

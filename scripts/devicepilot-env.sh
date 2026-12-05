@@ -81,3 +81,11 @@ if [[ -z "${INTERNAL_SHARED_SECRET:-}" || "$INTERNAL_SHARED_SECRET" == "generate
   printf '%s\n' 'INTERNAL_SHARED_SECRET is missing from the local .env' >&2
   return 1 2>/dev/null || exit 1
 fi
+
+devicepilot_run_ai() {
+  if [[ "${AI_PARSER_BACKEND:-disabled}" != disabled || "${AI_EMBEDDING_BACKEND:-disabled}" != disabled ]]; then
+    set -- --extra models "$@"
+  fi
+  cd "$DEVICEPILOT_ROOT/services/ai"
+  exec uv run --locked "$@"
+}

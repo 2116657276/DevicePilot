@@ -128,6 +128,13 @@ type KnowledgeCommitCommand struct {
 	Audit          audit.Entry
 }
 
+func (c KnowledgeCommitCommand) ValidateParsedAgainst(revision knowledge.DocumentRevision) error {
+	if c.IndexBatchID == knowledge.KeywordOnlyIndexBatch {
+		return c.Parsed.ValidateKeywordOnlyAgainst(revision)
+	}
+	return c.Parsed.ValidateAgainst(revision)
+}
+
 type KnowledgeService struct {
 	store         KnowledgeStore
 	objects       ObjectStore
@@ -440,6 +447,16 @@ func (s *KnowledgeService) ProcessRevision(ctx context.Context, actor identity.U
 }
 
 func (s *KnowledgeService) CommitParsedRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument) error {
+	return s.commitParsedRevision(ctx, actor, revisionID, parsed, false)
+}
+
+// CommitKeywordOnlyRevision persists an explicitly vector-free index.
+// The normal parser path continues to require a complete embedding batch.
+func (s *KnowledgeService) CommitKeywordOnlyRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument) error {
+	return s.commitParsedRevision(ctx, actor, revisionID, parsed, true)
+}
+
+func (s *KnowledgeService) commitParsedRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument, keywordOnly bool) error {
 	if !canManageKnowledge(actor) || revisionID == uuid.Nil {
 		return domain.ErrForbidden
 	}
@@ -453,11 +470,22 @@ func (s *KnowledgeService) CommitParsedRevision(ctx context.Context, actor ident
 		_ = s.store.FailKnowledgeRevision(ctx, actor, revisionID, knowledge.RevisionFailed, qualityFailure(parsed.Quality), now, entry)
 		return domain.ErrConflict
 	}
-	if err := parsed.ValidateShape(); err != nil {
+	validate := parsed.ValidateShape
+	if keywordOnly {
+		validate = parsed.ValidateKeywordOnlyShape
+	}
+	if err := validate(); err != nil {
 		s.failRevision(ctx, actor, revisionID, "invalid parser result")
 		return err
 	}
-	batchID := strings.TrimSpace(parsed.Embeddings[0].BatchID)
+	batchID := knowledge.KeywordOnlyIndexBatch
+	if !keywordOnly {
+		batchID = strings.TrimSpace(parsed.Embeddings[0].BatchID)
+		if batchID == knowledge.KeywordOnlyIndexBatch {
+			s.failRevision(ctx, actor, revisionID, "reserved keyword index batch")
+			return domain.ErrValidation
+		}
+	}
 	if batchID == "" {
 		s.failRevision(ctx, actor, revisionID, "embedding batch is missing")
 		return domain.ErrValidation
@@ -508,7 +536,25 @@ func (s *KnowledgeService) Search(ctx context.Context, actor identity.User, quer
 	if err := s.prepareQueryEmbedding(ctx, &query, originalText); err != nil {
 		return nil, err
 	}
-	return s.store.SearchKnowledge(ctx, actor, query)
+	return s.searchPrepared(ctx, actor, query)
+}
+
+func (s *KnowledgeService) searchPrepared(ctx context.Context, actor identity.User, query knowledge.SearchQuery) ([]knowledge.SearchHit, error) {
+	policy, scoped := knowledgeEvidencePolicy(ctx)
+	if scoped && !policy.restrictKnowledgeQuery(&query) {
+		return nil, nil
+	}
+	hits, err := s.store.SearchKnowledge(ctx, actor, query)
+	if err != nil || !scoped {
+		return hits, err
+	}
+	allowed := make([]knowledge.SearchHit, 0, len(hits))
+	for _, hit := range hits {
+		if policy.AllowsKnowledgeHit(hit) {
+			allowed = append(allowed, hit)
+		}
+	}
+	return allowed, nil
 }
 
 func (s *KnowledgeService) prepareQueryEmbedding(ctx context.Context, query *knowledge.SearchQuery, text string) error {

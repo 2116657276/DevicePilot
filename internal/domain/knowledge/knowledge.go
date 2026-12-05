@@ -210,8 +210,16 @@ type QueryEmbedding struct {
 	Normalized   bool
 }
 
+type SearchSourceBinding struct {
+	SourceID    string `json:"source_id"`
+	Revision    string `json:"revision"`
+	ChunkID     string `json:"chunk_id"`
+	ChunkSHA256 string `json:"chunk_sha256"`
+}
+
 type SearchQuery struct {
-	Text string
+	SourceBindings []SearchSourceBinding `json:"-"`
+	Text           string
 	// SemanticText and KeywordText are internal retrieval channels. Text keeps
 	// the audited, controlled query; SemanticText preserves the user's original
 	// wording for embedding, while KeywordText avoids CJK tokenization turning
@@ -227,6 +235,7 @@ type SearchQuery struct {
 	Section               string
 	Page                  *int
 	RevisionID            uuid.UUID
+	ChunkID               uuid.UUID
 	ProductModelID        uuid.UUID
 	KnowledgeLayer        KnowledgeLayer
 	FirmwareFamily        string
@@ -276,6 +285,7 @@ type SearchHit struct {
 	Language                   string
 	ApplicableBrands           []string
 	ApplicableModels           []string
+	ChunkApplicableModels      []string
 	ApplicableFirmwareFamilies []string
 	ApplicableFirmwareVersions []string
 	ParserVersion              string
@@ -389,7 +399,7 @@ func (e QueryEmbedding) Validate() error {
 }
 
 func (q SearchQuery) Validate() error {
-	if strings.TrimSpace(q.Text) == "" && strings.TrimSpace(q.Section) == "" && len(q.Embedding) == 0 {
+	if strings.TrimSpace(q.Text) == "" && strings.TrimSpace(q.Section) == "" && q.ChunkID == uuid.Nil && len(q.Embedding) == 0 {
 		return domain.ErrValidation
 	}
 	if len([]rune(q.Text)) > 6000 || len([]rune(q.Brand)) > 200 || len([]rune(q.Model)) > 200 || len([]rune(q.FaultCode)) > 120 || len([]rune(q.DocumentType)) > 100 || len([]rune(q.Language)) > 20 || len([]rune(q.Revision)) > 160 || len([]rune(q.Section)) > 400 || len([]rune(q.FirmwareFamily)) > 80 {
@@ -463,6 +473,23 @@ func (p ParsedDocument) ValidateAgainst(revision DocumentRevision) error {
 
 func (p ParsedDocument) ValidateShape() error {
 	if p.RevisionID == uuid.Nil || !validSHA256(p.ContentSHA256) || strings.TrimSpace(p.ParserVersion) == "" || len(p.Chunks) == 0 || len(p.Embeddings) != len(p.Chunks) {
+		return domain.ErrValidation
+	}
+	return p.validateShape()
+}
+
+const KeywordOnlyIndexBatch = "keyword-only"
+
+func (p ParsedDocument) ValidateKeywordOnlyAgainst(revision DocumentRevision) error {
+	if p.RevisionID != revision.ID || p.ContentSHA256 != revision.ContentSHA256 {
+		return domain.ErrValidation
+	}
+	return p.ValidateKeywordOnlyShape()
+}
+
+// ValidateKeywordOnlyShape checks a parsed index that intentionally has no vectors.
+func (p ParsedDocument) ValidateKeywordOnlyShape() error {
+	if p.RevisionID == uuid.Nil || !validSHA256(p.ContentSHA256) || strings.TrimSpace(p.ParserVersion) == "" || len(p.Chunks) == 0 || len(p.Embeddings) != 0 {
 		return domain.ErrValidation
 	}
 	return p.validateShape()

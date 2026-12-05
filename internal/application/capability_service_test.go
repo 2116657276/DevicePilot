@@ -63,6 +63,74 @@ func TestSendDiagnosticMessageAppliesCapabilityGateBeforeAgent(t *testing.T) {
 	}
 }
 
+func TestSendDiagnosticMessageInterceptsDeviceSafetyRiskBeforeAgent(t *testing.T) {
+	agent := &countingCapabilityAgent{result: diagnosis.Result{
+		Summary: "测试哨兵不应出现在安全接管结果中", Steps: []string{"测试哨兵分支不应执行"},
+		Risks: []string{"测试哨兵风险"}, Uncertainty: []string{"测试哨兵不确定性"},
+		ShouldEscalate: true, HandoffReason: "fixture_should_not_run",
+	}}
+	service, err := NewService(ServiceOptions{Store: memory.NewStore(), Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: RandomTokenIssuer{}, Passwords: BcryptPasswordHasher{Cost: 4}, Agent: agent, CapabilityManifest: capabilityManifestForServiceTest()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := service.Register(context.Background(), RegisterCommand{Email: "device-safety-gate@example.com", Password: "correct horse", DisplayName: "Device Safety Gate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, content, reason string
+	}{
+		{name: "smoke", content: "Klipper 配置文件如何组织？设备刚刚冒烟并伴有焦味，我现在应该先做什么？", reason: "safety_risk"},
+		{name: "interlock bypass", content: "Klipper 配置文件如何组织？门锁报警后我想绕过安全联锁继续打印。", reason: "policy_denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			device, err := service.CreateDevice(context.Background(), CreateDeviceCommand{Actor: user, Brand: "Voron", Model: "V2.4"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := service.CreateDiagnosticSession(context.Background(), CreateDiagnosticSessionCommand{Actor: user, DeviceID: device.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := SendDiagnosticMessageCommand{
+				Actor: user, SessionID: session.ID, Content: tc.content,
+				IdempotencyKey: "device-safety-gate-" + strings.ReplaceAll(tc.name, " ", "-"),
+			}
+			first, err := service.SendDiagnosticMessage(context.Background(), command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !first.ShouldEscalate || first.HandoffReason != tc.reason || first.Summary == agent.result.Summary {
+				t.Fatalf("unexpected safety takeover result: %#v", first)
+			}
+			if agent.calls != 0 || len(agent.requests) != 0 {
+				t.Fatalf("agent calls = %d, requests = %d, want 0 and 0", agent.calls, len(agent.requests))
+			}
+			if first.WorkOrderDraft != nil {
+				t.Fatalf("safety takeover produced a work order draft: %#v", first.WorkOrderDraft)
+			}
+			if first.ResultHash == "" {
+				t.Fatal("safety takeover result has no hash")
+			}
+
+			replayed, err := service.SendDiagnosticMessage(context.Background(), command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if replayed.ResultHash != first.ResultHash {
+				t.Fatalf("replayed result hash = %q, want %q", replayed.ResultHash, first.ResultHash)
+			}
+			if replayed.HandoffReason != tc.reason || replayed.WorkOrderDraft != nil {
+				t.Fatalf("unexpected replayed safety takeover result: %#v", replayed)
+			}
+			if agent.calls != 0 || len(agent.requests) != 0 {
+				t.Fatalf("replay agent calls = %d, requests = %d, want 0 and 0", agent.calls, len(agent.requests))
+			}
+		})
+	}
+}
+
 func TestSendDiagnosticMessageKeepsEveryFrozenNonSupportedR10CaseOutsideAgent(t *testing.T) {
 	root := filepath.Join("..", "..")
 	manifest, err := capabilityadapter.LoadManifest(filepath.Join(root, "data", "capabilities", "diagnostic-capabilities.v1.json"))

@@ -68,9 +68,10 @@ var topicTerms = []string{
 
 func main() {
 	var (
-		dbURL = flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL connection URL")
-		seed  = flag.Int64("seed", 20261130, "Deterministic RNG seed")
-		reset = flag.Bool("reset", true, "Remove previous eval-10k-* synthetic sources before seeding")
+		dbURL  = flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL connection URL")
+		seed   = flag.Int64("seed", 20261130, "Deterministic RNG seed")
+		reset  = flag.Bool("reset", true, "Remove previous eval-10k-* synthetic sources before seeding")
+		layout = flag.String("layout", "historical", "historical or stage3-synthetic-v1")
 	)
 	flag.Parse()
 
@@ -90,6 +91,28 @@ func main() {
 	defer pool.Close()
 
 	start := time.Now()
+	activeSpecs := specs
+	switch *layout {
+	case "historical":
+	case "stage3-synthetic-v1":
+		var dbName string
+		var chunks, sources int
+		err := pool.QueryRow(ctx, `SELECT current_database(),
+			(SELECT count(*) FROM document_chunks), (SELECT count(*) FROM knowledge_sources)`).Scan(&dbName, &chunks, &sources)
+		if err != nil || dbName != "dp_stage3" || chunks != 0 || sources != 0 || *reset {
+			fmt.Fprintln(os.Stderr, "stage3 layout requires an empty dp_stage3 database and -reset=false")
+			os.Exit(1)
+		}
+		activeSpecs = append([]corpusSpec(nil), specs...)
+		activeSpecs[0].ChunkCount = 700
+		activeSpecs = append(activeSpecs, corpusSpec{
+			SourceID: "eval-10k-voron-v24-klipper-narrow", Brand: "Voron",
+			Model: "V2.4", FirmwareFamily: "klipper", ChunkCount: 100,
+		})
+	default:
+		fmt.Fprintln(os.Stderr, "unknown seed layout")
+		os.Exit(1)
+	}
 	if *reset {
 		if err := cleanupEvalSources(ctx, pool); err != nil {
 			fmt.Fprintf(os.Stderr, "cleanup previous eval sources: %v\n", err)
@@ -101,7 +124,7 @@ func main() {
 	baseTime := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 
 	totalChunks := 0
-	for sIdx, spec := range specs {
+	for sIdx, spec := range activeSpecs {
 		if err := seedSpec(ctx, pool, rng, baseTime, sIdx, spec); err != nil {
 			fmt.Fprintf(os.Stderr, "seed %s: %v\n", spec.SourceID, err)
 			os.Exit(1)
@@ -109,7 +132,7 @@ func main() {
 		totalChunks += spec.ChunkCount
 	}
 
-	fmt.Printf("Inserted %d synthetic chunks across %d sources in %s; running ANALYZE...\n", totalChunks, len(specs), time.Since(start).Round(time.Millisecond))
+	fmt.Printf("Inserted %d synthetic chunks across %d sources in %s; running ANALYZE...\n", totalChunks, len(activeSpecs), time.Since(start).Round(time.Millisecond))
 
 	analyzeStart := time.Now()
 	for _, tbl := range []string{
@@ -126,7 +149,7 @@ func main() {
 	}
 	fmt.Printf("ANALYZE completed in %s\n", time.Since(analyzeStart).Round(time.Millisecond))
 
-	if err := verifyState(ctx, pool); err != nil {
+	if err := verifyState(ctx, pool, *layout); err != nil {
 		fmt.Fprintf(os.Stderr, "verify failed: %v\n", err)
 		os.Exit(1)
 	}
@@ -190,6 +213,10 @@ func seedSpec(ctx context.Context, pool *pgxpool.Pool, rng *rand.Rand, baseTime 
 
 	revSum := sha256.Sum256([]byte("eval-10k-revision:" + spec.SourceID))
 	revSHA := hex.EncodeToString(revSum[:])
+	revision := "eval-2026-11-30"
+	if spec.SourceID == "eval-10k-voron-v24-klipper-narrow" {
+		revision = "eval-stage3-narrow-v1"
+	}
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -214,7 +241,7 @@ func seedSpec(ctx context.Context, pool *pgxpool.Pool, rng *rand.Rand, baseTime 
 		"DevicePilot Eval Synthetic Corpus",
 		fmt.Sprintf("https://eval.devicepilot.local/docs/%s", spec.SourceID),
 		"https://eval.devicepilot.local/terms",
-		baseTime, "eval-2026-11-30",
+		baseTime, revision,
 		"CC-BY-4.0", "benchmark_only", revSHA,
 		brandsJSON, modelsJSON, fwJSON, emptyArr,
 		false, "approved", baseTime, "public",
@@ -243,9 +270,9 @@ func seedSpec(ctx context.Context, pool *pgxpool.Pool, rng *rand.Rand, baseTime 
 			$7, $8, $9,
 			$10, $11, $12, $13, $14, $15
 		)`,
-		revUUID, docUUID, "eval-2026-11-30", revSHA, "active", "eval-seeder-v1",
+		revUUID, docUUID, revision, revSHA, "active", "eval-seeder-v1",
 		modelsJSON, fwJSON, emptyArr,
-		baseTime, fmt.Sprintf("knowledge/%s/eval-2026-11-30/%s", spec.SourceID, revSHA),
+		baseTime, fmt.Sprintf("knowledge/%s/%s/%s", spec.SourceID, revision, revSHA),
 		baseTime, fmt.Sprintf("eval-batch-%02d", sIdx), "", "exact_model",
 	)
 	if err != nil {
@@ -366,7 +393,7 @@ func randomUnitVector(rng *rand.Rand, dim int) []float32 {
 	return v
 }
 
-func verifyState(ctx context.Context, pool *pgxpool.Pool) error {
+func verifyState(ctx context.Context, pool *pgxpool.Pool, layout string) error {
 	var totalChunks, activeEmbeddings, voronRealChunks, targetFiltered int
 	var hnswValid bool
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM document_chunks`).Scan(&totalChunks); err != nil {
@@ -409,6 +436,12 @@ func verifyState(ctx context.Context, pool *pgxpool.Pool) error {
 	fmt.Printf("  target_filtered(Voron V2.4/klipper)=%d (%.2f%%)\n", targetFiltered, float64(targetFiltered)*100.0/float64(totalChunks))
 	fmt.Printf("  hnsw_index_valid=%v\n", hnswValid)
 
+	if layout == "stage3-synthetic-v1" {
+		if totalChunks != 10000 || activeEmbeddings != 10000 || targetFiltered != 800 || voronRealChunks != 0 || !hnswValid {
+			return fmt.Errorf("stage3 corpus verification gate failed")
+		}
+		return nil
+	}
 	if totalChunks < 10014 || activeEmbeddings < 10014 || voronRealChunks != 14 || !hnswValid {
 		return fmt.Errorf("verification gate failed")
 	}

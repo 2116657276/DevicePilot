@@ -49,7 +49,7 @@ const (
 	minioBucket      = "devicepilot-fixture"
 	workerContainer  = "devicepilot-orbstack-worker-1"
 	mockParserAddr   = "0.0.0.0:18199"
-	defaultOutPath   = "/Users/zhoujianlin/Desktop/简历/03-实测证据库/DevicePilot/artifacts/exp2/river-chaos-results.json"
+	defaultOutPath   = "eval/reports/generated/river-chaos/river-chaos-results.json"
 	voronModelID     = "00000000-0000-0000-0000-000000000501"
 	sigkillCountEach = 10
 )

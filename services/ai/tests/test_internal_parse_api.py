@@ -290,3 +290,33 @@ def test_default_service_rejects_bge_without_prepared_local_model(
 
     with pytest.raises(ValueError, match="EMBEDDING_MODEL_PATH is required"):
         build_default_service()
+
+
+@pytest.mark.asyncio
+async def test_internal_embedding_batch_requires_auth_and_preserves_input_order() -> None:
+    class OrderedEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            return [[float(index == len(text)) for index in range(1024)] for text in texts]
+
+    app = create_app(
+        shared_secret="expected", service=DocumentParserService(embedder=OrderedEmbedder())
+    )
+    payload = {"schemaVersion": "text.embed.batch.v1", "texts": ["one", "second"]}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        path = "/internal/v1/embeddings/batch"
+        denied = await client.post(path, json=payload)
+        headers = {"X-Internal-Shared-Secret": "expected"}
+        result = await client.post(path, json=payload, headers=headers)
+        oversized = await client.post(
+            path, json={**payload, "texts": ["text"] * 17}, headers=headers
+        )
+        blank = await client.post(path, json={**payload, "texts": [" "]}, headers=headers)
+
+    assert denied.status_code == 401
+    assert oversized.status_code == blank.status_code == 422
+    assert result.status_code == 200
+    body = result.json()
+    assert body["schemaVersion"] == "text.embed.batch.v1"
+    assert [item["vector"].index(1.0) for item in body["embeddings"]] == [3, 6]

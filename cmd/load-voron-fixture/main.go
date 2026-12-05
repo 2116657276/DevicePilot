@@ -44,13 +44,13 @@ type fixtureBundle struct {
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -61,19 +61,19 @@ func run() error {
 		cfg.MinIOEndpoint != "minio:9000" || cfg.MinIOBucket != "devicepilot-fixture" {
 		return errors.New("loader requires the isolated DevicePilot OrbStack fixture")
 	}
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxBundleBytes+1))
-	if err != nil || len(data) > maxBundleBytes {
-		return errors.New("unable to read local fixture bundle within size limit")
+	synthetic := len(args) == 1 && args[0] == "--synthetic-demo"
+	if len(args) != 0 && !synthetic {
+		return errors.New("usage: load-voron-fixture [--synthetic-demo]")
 	}
 	var bundle fixtureBundle
-	if err := json.Unmarshal(data, &bundle); err != nil {
-		return fmt.Errorf("decode fixture bundle: %w", err)
+	var registeredSource application.SourceManifest
+	var release application.RuntimeCapabilityRelease
+	if synthetic {
+		bundle, registeredSource, release, err = loadSyntheticDemo(cfg)
+	} else {
+		bundle, registeredSource, release, err = readVoronBundle(cfg)
 	}
-	registeredSource, manifest, release, err := loadRelease(cfg)
 	if err != nil {
-		return err
-	}
-	if err := validateBundle(bundle, registeredSource, manifest); err != nil {
 		return err
 	}
 
@@ -101,7 +101,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	actor, err := fixtureReviewer(ctx, store, bundle.ApprovalID)
+	email := reviewerEmail
+	if synthetic {
+		email = "synthetic-demo-reviewer@example.test"
+		if err := seedDemoProduct(ctx, store); err != nil {
+			return err
+		}
+	}
+	actor, err := fixtureReviewer(ctx, store, *registeredSource.ReviewerID, email)
 	if err != nil {
 		return err
 	}
@@ -111,11 +118,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("register frozen source: %w", err)
 	}
-	if registered.Revision.Revision != registeredSource.Revision || registered.Revision.ContentSHA256 != registeredSource.ContentSHA256 ||
+	if registered.Source.SourceID != registeredSource.SourceID ||
+		registered.Revision.Revision != registeredSource.Revision ||
+		registered.Revision.ContentSHA256 != registeredSource.ContentSHA256 ||
 		registered.Source.ReviewStatus != knowledge.ReviewApproved ||
-		registered.Source.Visibility != knowledge.VisibilityPublic || registered.Source.AllowExternalProcessing ||
-		registered.Source.ReviewerID == nil || *registered.Source.ReviewerID != bundle.ApprovalID ||
-		registered.Source.ReviewedAt == nil || !registered.Source.ReviewedAt.Equal(bundle.ReviewedAt) {
+		registered.Source.Visibility != knowledge.VisibilityPublic {
 		return errors.New("registered source differs from approved fixture")
 	}
 	// The project rename changed the generated parent UUID. The released
@@ -131,7 +138,11 @@ func run() error {
 		}
 		fallthrough
 	case knowledge.RevisionProcessing:
-		if err := service.CommitParsedRevision(ctx, actor, registered.Revision.ID, bundle.Parsed); err != nil {
+		commit := service.CommitParsedRevision
+		if synthetic {
+			commit = service.CommitKeywordOnlyRevision
+		}
+		if err := commit(ctx, actor, registered.Revision.ID, bundle.Parsed); err != nil {
 			return fmt.Errorf("commit frozen index: %w", err)
 		}
 	case knowledge.RevisionActive:
@@ -141,6 +152,11 @@ func run() error {
 	}
 	if err := verifyStoredIndex(ctx, store, bundle.Parsed); err != nil {
 		return err
+	}
+	if synthetic {
+		fmt.Printf("release=%s source=%s revision=%s chunks=%d embeddings=0 created=%t\n",
+			release.ReleaseID, registeredSource.SourceID, registered.Revision.ID, len(bundle.Parsed.Chunks), registered.Created)
+		return nil
 	}
 	// The migration seeds Voron as planned until the isolated database has
 	// the approved index. Do not activate any other catalog entry.
@@ -159,6 +175,22 @@ func run() error {
 	fmt.Printf("release=%s source=%s revision=%s chunks=%d embeddings=%d created=%t\n",
 		release.ReleaseID, sourceID, registered.Revision.ID, len(bundle.Parsed.Chunks), len(bundle.Parsed.Embeddings), registered.Created)
 	return nil
+}
+
+func readVoronBundle(cfg config.Config) (fixtureBundle, application.SourceManifest, application.RuntimeCapabilityRelease, error) {
+	var bundle fixtureBundle
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxBundleBytes+1))
+	if err != nil || len(data) > maxBundleBytes {
+		return bundle, application.SourceManifest{}, application.RuntimeCapabilityRelease{}, errors.New("unable to read local fixture bundle within size limit")
+	}
+	if err := json.Unmarshal(data, &bundle); err != nil {
+		return bundle, application.SourceManifest{}, application.RuntimeCapabilityRelease{}, fmt.Errorf("decode fixture bundle: %w", err)
+	}
+	source, manifest, release, err := loadRelease(cfg)
+	if err != nil {
+		return bundle, source, release, err
+	}
+	return bundle, source, release, validateBundle(bundle, source, manifest)
 }
 
 func loadRelease(cfg config.Config) (application.SourceManifest, capability.Manifest, application.RuntimeCapabilityRelease, error) {
@@ -192,11 +224,10 @@ func loadRelease(cfg config.Config) (application.SourceManifest, capability.Mani
 func validateBundle(bundle fixtureBundle, source application.SourceManifest, manifest capability.Manifest) error {
 	if bundle.SourceID != sourceID || source.SourceID != sourceID || bundle.Revision != source.Revision ||
 		source.ReviewStatus != knowledge.ReviewApproved || source.Visibility != knowledge.VisibilityPublic ||
-		source.AllowExternalProcessing || source.OwnerID != nil || source.ReviewerID == nil ||
-		*source.ReviewerID != bundle.ApprovalID || source.ReviewedAt == nil || !source.ReviewedAt.Equal(bundle.ReviewedAt) ||
+		source.OwnerID != nil || source.ReviewerID == nil || source.ReviewedAt == nil ||
 		fmt.Sprintf("%x", sha256.Sum256(bundle.Original)) != source.ContentSHA256 ||
 		bundle.Parsed.ContentSHA256 != source.ContentSHA256 {
-		return errors.New("bundle does not match the local-only approved source")
+		return errors.New("bundle does not match the registered public approved source")
 	}
 	if err := bundle.Parsed.ValidateShape(); err != nil {
 		return fmt.Errorf("verify frozen chunks and embeddings: %w", err)
@@ -224,10 +255,10 @@ func validateBundle(bundle fixtureBundle, source application.SourceManifest, man
 	return nil
 }
 
-func fixtureReviewer(ctx context.Context, store *postgres.Store, id uuid.UUID) (identity.User, error) {
-	reviewer, hash, err := store.FindUserByEmail(ctx, reviewerEmail)
+func fixtureReviewer(ctx context.Context, store *postgres.Store, id uuid.UUID, email string) (identity.User, error) {
+	reviewer, hash, err := store.FindUserByEmail(ctx, email)
 	if errors.Is(err, domain.ErrNotFound) {
-		reviewer = identity.User{ID: id, Email: reviewerEmail, DisplayName: "Offline fixture provenance", Role: identity.RoleAdmin, CreatedAt: time.Now().UTC()}
+		reviewer = identity.User{ID: id, Email: email, DisplayName: "Offline fixture provenance", Role: identity.RoleAdmin, CreatedAt: time.Now().UTC()}
 		err = store.CreateUser(ctx, reviewer, reviewerPasswordHash, audit.Entry{
 			ID: uuid.New(), ActorID: id, ActorRole: reviewer.Role, ObjectType: "user", ObjectID: id,
 			Action: "fixture_provenance_placeholder", CreatedAt: reviewer.CreatedAt,

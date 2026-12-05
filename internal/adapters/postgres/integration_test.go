@@ -746,6 +746,118 @@ func TestPostgresKnowledgeHybridSearchIntegration(t *testing.T) {
 	if filtered, err := service.Search(ctx, actor, knowledge.SearchQuery{Text: "temperature", Revision: "v2", Limit: 5}); err != nil || len(filtered) != 0 {
 		t.Fatalf("revoked revision leaked into search: %#v", filtered)
 	}
+
+	t.Run("revision scoped vector boundaries", func(t *testing.T) {
+		vectorQuery := knowledge.SearchQuery{Embedding: queryVector, EmbeddingModel: "BAAI/bge-m3", EmbeddingModelVersion: "model-v1", Limit: 10}
+		for _, tc := range []struct {
+			name   string
+			actor  identity.User
+			id     uuid.UUID
+			model  string
+			firm   string
+			egress bool
+			want   int
+		}{
+			{name: "unknown revision", actor: actor, id: uuid.New()},
+			{name: "fewer than k", actor: actor, id: publicV1.Revision.ID, want: 2},
+			{name: "wrong model", actor: actor, id: publicV1.Revision.ID, model: "wrong"},
+			{name: "wrong firmware", actor: actor, id: external.Revision.ID, firm: knowledge.FirmwareMarlin},
+			{name: "revoked", actor: actor, id: publicV2.Revision.ID},
+			{name: "pending", actor: actor, id: pending.Revision.ID},
+			{name: "private owner", actor: privateOwner, id: private.Revision.ID, want: 1},
+			{name: "private non-owner", actor: actor, id: private.Revision.ID},
+			{name: "egress denied", actor: actor, id: publicV1.Revision.ID, egress: true},
+			{name: "egress allowed", actor: actor, id: external.Revision.ID, egress: true, want: 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				query := vectorQuery
+				query.RevisionID, query.Model, query.FirmwareFamily, query.ExternalEgressOnly = tc.id, tc.model, tc.firm, tc.egress
+				got, err := service.Search(ctx, tc.actor, query)
+				if err != nil || len(got) != tc.want {
+					t.Fatalf("got %d hits, want %d: %v", len(got), tc.want, err)
+				}
+				for _, hit := range got {
+					if hit.RevisionID != tc.id || hit.EmbeddingModelVersion != "model-v1" {
+						t.Fatalf("out of scope hit: %+v", hit)
+					}
+				}
+			})
+		}
+		chunks := make([]hybridFixtureChunk, 128)
+		for index := range chunks {
+			chunks[index] = hybridFixtureChunk{Title: "Equal distance", Section: "Scope", Content: "Equal distance chunk " + strconv.Itoa(index), Page: index + 1, Vector: queryVector, ModelVersion: "model-v1"}
+		}
+		source := registerHybridFixture(t, ctx, service, actor, hybridFixtureSource{
+			SourceID: prefix + "-revision-threshold", Title: "Revision threshold", Revision: "v1", DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved,
+			ApplicableBrand: "Marlin", ApplicableModel: "Reference-1",
+		}, chunks)
+		vectorQuery.RevisionID = source.Revision.ID
+		for _, total := range []int{128, 129} {
+			got, err := service.Search(ctx, actor, vectorQuery)
+			if err != nil || len(got) != vectorQuery.Limit {
+				t.Fatalf("%d embeddings returned %d hits: %v", total, len(got), err)
+			}
+			seen := map[uuid.UUID]bool{}
+			for index, hit := range got {
+				if seen[hit.ChunkID] || hit.RevisionID != source.Revision.ID || (total == 128 && hit.ChunkIndex != index) {
+					t.Fatalf("%d embeddings, unexpected hit %d: %+v", total, index, hit)
+				}
+				seen[hit.ChunkID] = true
+			}
+			if total == 128 {
+				_, err = store.Pool.Exec(ctx, `INSERT INTO document_embeddings (chunk_id, model, model_version, dimensions, embedding, batch_id, normalized, is_active, created_at)
+					SELECT chunk_id, model, model_version, dimensions, embedding, 'integration-duplicate', normalized, is_active, created_at
+					FROM document_embeddings WHERE chunk_id = $1`, got[0].ChunkID)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+	t.Run("catalog tool with active Voron fixture", func(t *testing.T) {
+		modelID := uuid.New()
+		model := "V2.4 Eval " + modelID.String()
+		if _, err := store.Pool.Exec(ctx, `INSERT INTO product_models (id, category, brand, family, model, firmware_family, coverage_level, status, created_at)
+			VALUES ($1, '3d_printer', 'Voron', 'V2', $2, 'klipper', 'limited', 'active', $3)`, modelID, model, now); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := store.Pool.Exec(ctx, `DELETE FROM knowledge_revision_models WHERE product_model_id = $1`, modelID); err != nil {
+				t.Error(err)
+			}
+			if _, err := store.Pool.Exec(ctx, `DELETE FROM product_models WHERE id = $1`, modelID); err != nil {
+				t.Error(err)
+			}
+		}()
+		voron := registerHybridFixture(t, ctx, service, actor, hybridFixtureSource{
+			SourceID: prefix + "-voron", Title: "Voron fixture", Revision: "stage3-tool-v1", DocumentType: "manual", Language: "en",
+			Visibility: knowledge.VisibilityPublic, ReviewStatus: knowledge.ReviewApproved, ApplicableBrand: "Voron", ApplicableModel: model, ApplicableFirmwareFamily: knowledge.FirmwareKlipper,
+		}, []hybridFixtureChunk{{Title: "Bed mesh", Section: "Calibration", Content: "bed mesh calibration fixture", Page: 1, Vector: queryVector, ModelVersion: "model-v1"}})
+		if _, err := store.Pool.Exec(ctx, `INSERT INTO knowledge_revision_models (revision_id, product_model_id, scope_level, created_at)
+			VALUES ($1, $2, 'exact_model', $3)`, voron.Revision.ID, modelID, now); err != nil {
+			t.Fatal(err)
+		}
+		search, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
+			Store: knowledgeStore, Objects: memory.NewObjectStore(), Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, QueryEmbedder: hybridQueryEmbedder{queryVector},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tools, err := application.NewKnowledgeTools(store, search, store, platform.RealClock{}, platform.RandomIDs{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hits, err := tools.SearchKnowledgeWithFirmware(ctx, actor, "bed mesh calibration", "Voron", model, knowledge.FirmwareKlipper, "manual", "stage3-tool-v1", "", 1)
+		if err != nil || len(hits) != 1 || hits[0].RevisionID != voron.Revision.ID || hits[0].EmbeddingModelVersion != "model-v1" {
+			t.Fatalf("active Voron tool search: %+v, %v", hits, err)
+		}
+	})
+}
+
+type hybridQueryEmbedder struct{ vector []float32 }
+
+func (e hybridQueryEmbedder) EmbedQuery(context.Context, string) (knowledge.QueryEmbedding, error) {
+	return knowledge.QueryEmbedding{Model: "BAAI/bge-m3", ModelVersion: "model-v1", Dimensions: len(e.vector), Normalized: true, Vector: e.vector}, nil
 }
 
 func TestPostgresExternalEgressRequiresCatalogPublicApprovedScope(t *testing.T) {

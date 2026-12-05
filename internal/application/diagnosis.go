@@ -107,9 +107,19 @@ func (s *Service) GetDiagnosticSessionHistory(ctx context.Context, actor identit
 		history.Messages[index].Result = RedactDiagnosticResult(history.Messages[index].Result)
 	}
 	if history.CurrentDraft != nil {
-		draft := *history.CurrentDraft
-		draft.OneTimeConfirmationToken = ""
-		history.CurrentDraft = &draft
+		// The immutable message records the original proposal. Read the
+		// current work order before advertising it as pending confirmation.
+		order, err := s.workOrderStore.GetWorkOrder(ctx, actor, history.CurrentDraft.DraftID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return DiagnosticSessionHistory{}, err
+		}
+		if err != nil || order.Status != workorder.StatusDraft {
+			history.CurrentDraft = nil
+		} else {
+			draft := *history.CurrentDraft
+			draft.OneTimeConfirmationToken = ""
+			history.CurrentDraft = &draft
+		}
 	}
 	return history, nil
 }
@@ -221,7 +231,11 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	startedAt := now
 	var capabilityResolution *CapabilityResolution
 	var evidencePolicy *EvidencePolicy
-	if s.capabilityManifest != nil {
+	safetyResult, immediateHandoff := immediateDeviceSafetyHandoff(content)
+	if immediateHandoff && s.capabilityManifest != nil {
+		resolved := resolution(s.capabilityManifest.ManifestID, capability.StatusBoundary, safetyResult.Summary, nil, nil)
+		capabilityResolution = &resolved
+	} else if s.capabilityManifest != nil {
 		resolved := ResolveCapabilityWithContext(*s.capabilityManifest, dev, CapabilityDecisionContext{Question: content, Turn: conversationContext.Turn, ConfirmedFacts: conversationContext.ConfirmedFacts, ConfirmedIntent: conversationContext.ConfirmedIntent, ConfirmedFirmwareFamily: conversationContext.ConfirmedFirmwareFamily})
 		capabilityResolution = &resolved
 		if resolved.Summary.Status == capability.StatusSupported && resolved.Capability != nil {
@@ -244,7 +258,9 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	var agentResult AgentResult
 	var agentErr error
 	var runtimeDuration time.Duration
-	if capabilityResolution != nil && capabilityResolution.Summary.Status != capability.StatusSupported {
+	if immediateHandoff {
+		agentResult = AgentResult{Result: safetyResult, Provider: "device-safety", Model: "rules", Runtime: "go", SchemaVersion: "agent.result.v2", Route: "handoff", OrchestrationVersion: "capability-gate.v1", SafetyPolicyVersion: "device-safety.v1"}
+	} else if capabilityResolution != nil && capabilityResolution.Summary.Status != capability.StatusSupported {
 		gateRoute := "single"
 		if capabilityResolution.Summary.Status == capability.StatusBoundary {
 			gateRoute = "handoff"
