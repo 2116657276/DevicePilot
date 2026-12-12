@@ -62,7 +62,7 @@ func (a *blockingDiagnosticAgent) Run(ctx context.Context, _ application.AgentRu
 	}
 }
 
-func TestHTTPDiagnosticConcurrencyLimitIsActorBound(t *testing.T) {
+func TestHTTPDiagnosticConcurrencyLimitedPerActorAndAcrossActors(t *testing.T) {
 	blockingAgent := &blockingDiagnosticAgent{started: make(chan struct{}, 3), release: make(chan struct{})}
 	store := memory.NewStore()
 	app, err := application.NewService(application.ServiceOptions{Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{}, Passwords: application.BcryptPasswordHasher{Cost: 4}, Agent: blockingAgent})
@@ -91,6 +91,9 @@ func TestHTTPDiagnosticConcurrencyLimitIsActorBound(t *testing.T) {
 	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blockingAgent.release) }) }
+	defer release()
 
 	responses := make(chan *http.Response, 2)
 	var group sync.WaitGroup
@@ -116,7 +119,35 @@ func TestHTTPDiagnosticConcurrencyLimitIsActorBound(t *testing.T) {
 	if got := blockingAgent.calls.Load(); got != 2 {
 		t.Fatalf("third diagnostic reached agent, calls = %d", got)
 	}
-	close(blockingAgent.release)
+
+	other, err := app.Register(context.Background(), application.RegisterCommand{Email: "other-limit@example.com", Password: "correct horse", DisplayName: "Other Actor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherLogin, err := app.Login(context.Background(), application.LoginCommand{Email: other.Email, Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDevice, err := app.CreateDevice(context.Background(), application.CreateDeviceCommand{Actor: other, Brand: "Creality", Model: "Ender-3 V2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSession, err := app.CreateDiagnosticSession(context.Background(), application.CreateDiagnosticSessionCommand{Actor: other, DeviceID: otherDevice.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overloaded := doJSONWithHeaders(t, server.Client(), http.MethodPost, server.URL+"/v1/diagnostic-sessions/"+otherSession.ID.String()+"/messages", otherLogin.SessionToken, map[string]any{"content": "温度异常"}, map[string]string{"Idempotency-Key": "diagnostic-limit-other"})
+	if overloaded.StatusCode != http.StatusTooManyRequests || overloaded.Header.Get("Retry-After") != "1" {
+		t.Fatalf("cross-actor overload status = %d, body = %s", overloaded.StatusCode, readBody(overloaded))
+	}
+	overloaded.Body.Close()
+	lookup := doJSONWithHeaders(t, server.Client(), http.MethodGet, server.URL+"/v1/devices", otherLogin.SessionToken, nil, nil)
+	if lookup.StatusCode != http.StatusOK {
+		t.Fatalf("list devices during diagnostic overload = %d, body = %s", lookup.StatusCode, readBody(lookup))
+	}
+	lookup.Body.Close()
+	t.Log("third diagnostic for another actor received 429 while authenticated device listing returned 200")
+	release()
 	group.Wait()
 	close(responses)
 	for response := range responses {

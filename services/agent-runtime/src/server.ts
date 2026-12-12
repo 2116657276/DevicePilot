@@ -43,6 +43,7 @@ export function runtimeExecutionTimeoutMs(configuredMs: number, remainingMs: num
 }
 
 export function createRuntimeHandler(dependencies: RuntimeDependencies) {
+  let activeRuns = 0;
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/healthz") {
@@ -91,6 +92,9 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
     const deadlineMs = Date.parse(validated.data.deadline);
     const remainingMs = deadlineMs - Date.now();
     if (remainingMs <= 0) return json(422, { error: "deadline_expired" });
+    if (activeRuns >= dependencies.config.maxConcurrentRuns) {
+      return json(503, { error: "runtime_overloaded" }, { "retry-after": "1" });
+    }
     const timeoutMs = runtimeExecutionTimeoutMs(dependencies.config.runTimeoutMs, remainingMs);
     const budget = new RunBudget(timeoutMs);
     const controller = new AbortController();
@@ -103,6 +107,7 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
     let latestStats: RuntimeExecutionStats = {
       modelCalls: 0, toolTurns: 0, cachedToolCalls: 0, deferredToolCalls: 0, inputTokens: 0, outputTokens: 0,
     };
+    activeRuns++;
     try {
       const operation = (async () => {
         const model = await dependencies.modelFactory({ request: validated.data, sessionToken, budget, signal: controller.signal });
@@ -110,7 +115,11 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
           request: validated.data, model, timeoutMs, budget, signal: controller.signal,
           onRuntimeStats: (stats) => { latestStats = { ...stats }; },
         });
-      })();
+      })().finally(() => {
+        // A response timeout can win even while model setup or execution
+        // is still unwinding. Keep the slot until the operation settles.
+        activeRuns--;
+      });
       const deadline = new Promise<Awaited<ReturnType<typeof runSingleAgent>>>((resolve) => {
         abortDeadline = () => resolve(runtimeTimeoutResult(validated.data, startedAt, {
           ...latestStats,
@@ -124,7 +133,6 @@ export function createRuntimeHandler(dependencies: RuntimeDependencies) {
         }
       });
       const result = await Promise.race([operation, deadline]);
-      void operation.catch(() => undefined);
       return json(200, result);
     } catch {
       return json(503, { error: "runtime_unavailable" });
@@ -143,10 +151,10 @@ function authorized(request: Request, expected: string): boolean {
   return timingSafeEqual(actualHash, expectedHash);
 }
 
-function json(status: number, value: unknown): Response {
+function json(status: number, value: unknown, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(value), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
   });
 }
 

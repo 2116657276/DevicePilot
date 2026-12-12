@@ -20,6 +20,8 @@ services:
       CAPABILITY_RUNTIME_RELEASE_PATH: data/capabilities/diagnostic-runtime-release-eval-v1.json
       DIAGNOSTIC_RATE_LIMIT_PER_MINUTE: "1000"
       DIAGNOSTIC_CONCURRENCY_PER_ACTOR: "50"
+      DIAGNOSTIC_MAX_CONCURRENT: "50"
+      MCP_CALLBACK_MAX_CONCURRENT: "50"
     volumes:
       - ../../data/capabilities/diagnostic-capabilities-eval-v1.json:/app/data/capabilities/diagnostic-capabilities-eval-v1.json:ro
       - ../../data/capabilities/diagnostic-runtime-release-eval-v1.json:/app/data/capabilities/diagnostic-runtime-release-eval-v1.json:ro
@@ -29,6 +31,7 @@ services:
     command: ["node", "dist/server.js"]
     environment:
       AGENT_PROVIDER: deepseek
+      AGENT_MAX_CONCURRENT_RUNS: "50"
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?fill data/local/orbstack/.env.deepseek}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
       AGENT_RUN_TIMEOUT_MS: "30000"

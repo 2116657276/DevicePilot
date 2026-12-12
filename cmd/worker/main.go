@@ -55,7 +55,7 @@ func main() {
 		logger.Warn("object storage orchestration disabled", "reason", "MinIO endpoint, access key, and secret key are required")
 	}
 	if objectStore != nil && cfg.WorkerActorID != uuid.Nil && cfg.AIServiceURL != "" && cfg.InternalSharedSecret != "" {
-		parser, parserErr := ai.NewDocumentParser(ai.DocumentParserOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: cfg.WorkerJobTimeout})
+		parser, parserErr := ai.NewDocumentParser(ai.DocumentParserOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: cfg.WorkerJobTimeout - min(5*time.Second, cfg.WorkerJobTimeout/10)})
 		actor, actorErr := store.FindUserByID(ctx, cfg.WorkerActorID)
 		knowledgeService, serviceErr := application.NewKnowledgeService(application.KnowledgeServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}})
 		if objectErr == nil && parserErr == nil && actorErr == nil && serviceErr == nil {
@@ -104,7 +104,7 @@ func main() {
 
 	signalCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	logger.Info("worker starting", "max_workers", cfg.RiverMaxWorkers, "job_timeout", cfg.WorkerJobTimeout, "rescue_stuck_jobs_after", cfg.WorkerRescueStuckJobsAfter, "max_attempts", cfg.WorkerMaxAttempts)
+	logger.Info("worker starting", "default_workers", cfg.RiverMaxWorkers, "knowledge_parse_workers", 1, "job_timeout", cfg.WorkerJobTimeout, "rescue_stuck_jobs_after", cfg.WorkerRescueStuckJobsAfter, "max_attempts", cfg.WorkerMaxAttempts)
 	if err := queue.Start(signalCtx); err != nil {
 		logger.Error("worker stopped during startup", "error", err)
 		os.Exit(1)

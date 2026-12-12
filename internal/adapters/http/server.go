@@ -26,6 +26,7 @@ type Server struct {
 	registrationLimiter       *loginRateLimiter
 	diagnosticLimiter         *loginRateLimiter
 	diagnosticConcurrency     *actorConcurrencyLimiter
+	diagnosticSlots           chan struct{}
 	knowledgeUploadMaxBytes   int64
 	knowledgeManifestMaxBytes int64
 	attachmentMaxBytes        int64
@@ -36,6 +37,7 @@ type ServerOptions struct {
 	RegistrationRateLimitPerMinute int
 	DiagnosticRateLimitPerMinute   int
 	DiagnosticConcurrencyPerActor  int
+	DiagnosticMaxConcurrent        int
 	KnowledgeUploadMaxBytes        int64
 	KnowledgeManifestMaxBytes      int64
 	QualityReports                 *application.QualityReportService
@@ -75,12 +77,16 @@ func NewServerWithOptions(app *application.Service, knowledge *application.Knowl
 	if attachmentMaxBytes <= 0 {
 		attachmentMaxBytes = defaultAttachmentMaxBytes
 	}
+	if options.DiagnosticMaxConcurrent <= 0 {
+		options.DiagnosticMaxConcurrent = 2
+	}
 	metrics := newServerMetrics()
 	app.SetAgentRunObserver(metrics)
 	server := &Server{
 		app: app, knowledge: knowledge, attachments: options.Attachments, tasks: options.Tasks, quality: options.QualityReports, releaseProvenance: options.CapabilityReleaseProvenance, logger: logger, metrics: metrics,
 		loginLimiter: newLoginRateLimiter(options.LoginRateLimitPerMinute), registrationLimiter: newRateLimiter(options.RegistrationRateLimitPerMinute, 5),
 		diagnosticLimiter: newRateLimiter(options.DiagnosticRateLimitPerMinute, 10), diagnosticConcurrency: newActorConcurrencyLimiter(options.DiagnosticConcurrencyPerActor),
+		diagnosticSlots:         make(chan struct{}, options.DiagnosticMaxConcurrent),
 		knowledgeUploadMaxBytes: knowledgeUploadMaxBytes, knowledgeManifestMaxBytes: knowledgeManifestMaxBytes, attachmentMaxBytes: attachmentMaxBytes,
 	}
 	router := chi.NewRouter()

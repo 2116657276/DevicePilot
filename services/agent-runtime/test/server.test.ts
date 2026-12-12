@@ -44,6 +44,7 @@ function dependencies(): RuntimeDependencies {
       deepseekModel: "deepseek-chat",
       runTimeoutMs: 30_000,
       maxRequestBytes: 64 * 1024,
+      maxConcurrentRuns: 2,
     },
     modelFactory: async () => model,
     readiness: async () => undefined,
@@ -268,6 +269,39 @@ describe("runtime HTTP boundary", () => {
       diagnostic: expect.objectContaining({ handoffReason: "runtime_timeout" }),
       usage: expect.objectContaining({ cancellationReason: "runtime_timeout" }),
     }));
+  });
+
+  it("keeps capacity occupied after deadline until model setup settles", async () => {
+    const dependency = dependencies();
+    dependency.config.maxConcurrentRuns = 1;
+    dependency.config.runTimeoutMs = 20;
+    const originalFactory = dependency.modelFactory;
+    const { promise, reject } = Promise.withResolvers<ModelRuntime>();
+    let calls = 0;
+    dependency.modelFactory = (context) => ++calls === 1 ? promise : originalFactory(context);
+    const handle = createRuntimeHandler(dependency);
+    const run = () => handle(new Request("http://runtime/internal/v2/agent/run", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-internal-shared-secret": "shared-secret",
+        "x-agent-session-token": "opaque-session-token",
+      },
+      body: JSON.stringify(requestBody),
+    }));
+    const timedOut = await run();
+    expect((await timedOut.json()).diagnostic.handoffReason).toBe("runtime_timeout");
+    const overloaded = await run();
+    expect(overloaded.status).toBe(503);
+    expect(overloaded.headers.get("retry-after")).toBe("1");
+    expect(await overloaded.json()).toEqual({ error: "runtime_overloaded" });
+    expect(calls).toBe(1);
+    expect((await handle(new Request("http://runtime/healthz"))).status).toBe(200);
+    reject(new Error("model setup stopped"));
+    // Allow the retained model operation and its finally handler to settle.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((await run()).status).toBe(200);
+    expect(calls).toBe(2);
   });
 
   it("preserves live runtime statistics when the HTTP hard deadline wins", async () => {

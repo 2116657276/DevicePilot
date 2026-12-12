@@ -11,6 +11,8 @@ services:
       DATABASE_MIN_CONNS: "8"
       DIAGNOSTIC_RATE_LIMIT_PER_MINUTE: "1000"
       DIAGNOSTIC_CONCURRENCY_PER_ACTOR: "50"
+      DIAGNOSTIC_MAX_CONCURRENT: "50"
+      MCP_CALLBACK_MAX_CONCURRENT: "50"
       PPROF_ADDR: "127.0.0.1:18060"
     ports:
       - "127.0.0.1:18060:18060"
@@ -26,3 +28,5 @@ services:
   pi:
     cpus: "1.0"
     mem_limit: 512m
+    environment:
+      AGENT_MAX_CONCURRENT_RUNS: "50"

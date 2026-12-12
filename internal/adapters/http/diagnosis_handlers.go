@@ -147,6 +147,14 @@ func (s *Server) sendDiagnosticMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		attachmentIDs = append(attachmentIDs, attachmentID)
 	}
+	// Keep admission separate from MCP and hold the slot through persistence.
+	select {
+	case s.diagnosticSlots <- struct{}{}:
+		defer func() { <-s.diagnosticSlots }()
+	default:
+		writeRateLimited(w, r, time.Second, "当前诊断任务已满，请稍后重试")
+		return
+	}
 	value, err := s.app.SendDiagnosticMessage(r.Context(), application.SendDiagnosticMessageCommand{Actor: actor, SessionID: sessionID, Content: request.Content, AttachmentIDs: attachmentIDs, IdempotencyKey: r.Header.Get("Idempotency-Key"), SessionToken: bearerToken(r)})
 	if err != nil {
 		if errors.Is(err, domain.ErrIdempotencyInProgress) {

@@ -54,6 +54,8 @@ type Options struct {
 	ServerVersion            string
 	InternalSharedSecret     string
 	ActorConcurrencyPerActor int
+	MaxConcurrent            int
+	CallbackMaxConcurrent    int
 }
 
 type Server struct {
@@ -65,6 +67,9 @@ type Server struct {
 	serverVersion        string
 	internalSharedSecret string
 	actorConcurrency     *actorConcurrencyLimiter
+	callbackConcurrency  *actorConcurrencyLimiter
+	requestSlots         chan struct{}
+	callbackSlots        chan struct{}
 }
 
 func NewServer(options Options) (*Server, error) {
@@ -76,6 +81,12 @@ func NewServer(options Options) (*Server, error) {
 	}
 	if strings.TrimSpace(options.ServerVersion) == "" {
 		options.ServerVersion = KnowledgeSchemaVersion
+	}
+	if options.MaxConcurrent <= 0 {
+		options.MaxConcurrent = 2
+	}
+	if options.CallbackMaxConcurrent <= 0 {
+		options.CallbackMaxConcurrent = 2
 	}
 	origins := make(map[string]struct{}, len(options.AllowedOrigins))
 	for _, origin := range options.AllowedOrigins {
@@ -93,6 +104,9 @@ func NewServer(options Options) (*Server, error) {
 		serverVersion:        options.ServerVersion,
 		internalSharedSecret: strings.TrimSpace(options.InternalSharedSecret),
 		actorConcurrency:     newActorConcurrencyLimiter(options.ActorConcurrencyPerActor),
+		callbackConcurrency:  newActorConcurrencyLimiter(options.ActorConcurrencyPerActor),
+		requestSlots:         make(chan struct{}, options.MaxConcurrent),
+		callbackSlots:        make(chan struct{}, options.CallbackMaxConcurrent),
 	}, nil
 }
 
@@ -147,12 +161,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !s.actorConcurrency.Acquire(actor.ID) {
+	// An authorized active turn has its own capacity, including per-actor
+	// accounting, so ordinary MCP calls cannot starve a diagnostic callback.
+	concurrency, slots := s.actorConcurrency, s.requestSlots
+	if active.Context != nil {
+		concurrency, slots = s.callbackConcurrency, s.callbackSlots
+	}
+	if !concurrency.Acquire(actor.ID) {
 		w.Header().Set("Retry-After", "1")
 		writeHTTPError(w, http.StatusTooManyRequests, "rate_limited", "too many concurrent MCP requests for this actor")
 		return
 	}
-	defer s.actorConcurrency.Release(actor.ID)
+	defer concurrency.Release(actor.ID)
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		w.Header().Set("Retry-After", "1")
+		writeHTTPError(w, http.StatusTooManyRequests, "rate_limited", "too many concurrent MCP requests")
+		return
+	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
 	if err != nil {

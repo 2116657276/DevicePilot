@@ -143,7 +143,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, KnowledgeUploadMaxBytes: cfg.KnowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: cfg.KnowledgeManifestMaxBytes, AttachmentMaxBytes: cfg.AttachmentMaxBytes, Attachments: attachmentService, Tasks: taskService, QualityReports: qualityService, CapabilityReleaseProvenance: releaseProvenance}, knowledgeMCP)
+	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, DiagnosticMaxConcurrent: cfg.DiagnosticMaxConcurrent, KnowledgeUploadMaxBytes: cfg.KnowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: cfg.KnowledgeManifestMaxBytes, AttachmentMaxBytes: cfg.AttachmentMaxBytes, Attachments: attachmentService, Tasks: taskService, QualityReports: qualityService, CapabilityReleaseProvenance: releaseProvenance}, knowledgeMCP)
 	if err != nil {
 		logger.Error("build http server", "error", err)
 		os.Exit(1)
@@ -235,5 +235,5 @@ func buildKnowledgeMCP(cfg config.Config, knowledgeStore *postgres.Store, app *a
 	if err != nil {
 		return nil, err
 	}
-	return mcp.NewServer(mcp.Options{Tools: tools, Turns: turns, Authenticate: app.Authenticate, AllowedOrigins: cfg.MCPAllowedOrigins, ServerVersion: mcp.KnowledgeSchemaVersion, InternalSharedSecret: cfg.InternalSharedSecret, ActorConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor})
+	return mcp.NewServer(mcp.Options{Tools: tools, Turns: turns, Authenticate: app.Authenticate, AllowedOrigins: cfg.MCPAllowedOrigins, ServerVersion: mcp.KnowledgeSchemaVersion, InternalSharedSecret: cfg.InternalSharedSecret, ActorConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, MaxConcurrent: cfg.MCPMaxConcurrent, CallbackMaxConcurrent: cfg.MCPCallbackMaxConcurrent})
 }

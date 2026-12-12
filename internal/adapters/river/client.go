@@ -21,6 +21,9 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain"
 )
 
+// QueueKnowledgeParse carries document parsing and embedding jobs.
+const QueueKnowledgeParse = "knowledge_parse"
+
 type Options struct {
 	Pool                 *pgxpool.Pool
 	Handler              application.KnowledgeRevisionJobHandler
@@ -42,7 +45,7 @@ func New(options Options) (*Client, error) {
 		return nil, fmt.Errorf("%w: incomplete river dependencies", domain.ErrValidation)
 	}
 	if options.MaxWorkers <= 0 {
-		options.MaxWorkers = 4
+		options.MaxWorkers = 2
 	}
 	if options.MaxWorkers > 1000 {
 		return nil, fmt.Errorf("%w: river worker count is too large", domain.ErrValidation)
@@ -71,6 +74,7 @@ func New(options Options) (*Client, error) {
 	riverqueue.AddWorker(workers, &AttachmentWorker{Handler: options.AttachmentHandler})
 	queueConfig := map[string]riverqueue.QueueConfig{
 		riverqueue.QueueDefault: {MaxWorkers: options.MaxWorkers},
+		QueueKnowledgeParse:     {MaxWorkers: 1},
 	}
 	client, err := riverqueue.NewClient(riverpgxv5.New(options.Pool), &riverqueue.Config{
 		Logger:               options.Logger,
@@ -120,7 +124,7 @@ func (c *Client) EnqueueKnowledgeRevisionParse(ctx context.Context, args applica
 	if err := args.Validate(); err != nil {
 		return application.EnqueuedTask{}, err
 	}
-	result, err := c.client.Insert(ctx, args, &riverqueue.InsertOpts{UniqueOpts: riverqueue.UniqueOpts{ByArgs: true}})
+	result, err := c.client.Insert(ctx, args, &riverqueue.InsertOpts{Queue: QueueKnowledgeParse, UniqueOpts: riverqueue.UniqueOpts{ByArgs: true}})
 	if err != nil {
 		return application.EnqueuedTask{}, err
 	}
@@ -137,7 +141,7 @@ func (c *Client) EnqueueKnowledgeRevisionParseTx(ctx context.Context, tx pgx.Tx,
 	if err := args.Validate(); err != nil {
 		return application.EnqueuedTask{}, err
 	}
-	result, err := c.client.InsertTx(ctx, tx, args, &riverqueue.InsertOpts{UniqueOpts: riverqueue.UniqueOpts{ByArgs: true}})
+	result, err := c.client.InsertTx(ctx, tx, args, &riverqueue.InsertOpts{Queue: QueueKnowledgeParse, UniqueOpts: riverqueue.UniqueOpts{ByArgs: true}})
 	if err != nil {
 		return application.EnqueuedTask{}, err
 	}

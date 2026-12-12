@@ -14,7 +14,7 @@ import {
 import { KnowledgeMcpClient, McpCallError, type McpRequestOptions } from "./mcp-client.js";
 import { compactKnowledgeEnvelope, extractEvidence } from "./model-runtime.js";
 import { startRuntimeServer, type RuntimeDependencies } from "./server.js";
-import { assertSafeInternalSharedSecret, type RuntimeConfig } from "./config.js";
+import { agentMaxConcurrentRuns, assertSafeInternalSharedSecret, type RuntimeConfig } from "./config.js";
 import { isLoopbackHost, type KnowledgeToolName } from "./security.js";
 
 interface FixtureKnowledgeClient {
@@ -38,6 +38,7 @@ const fixtureEnvironment = z.object({
   INTERNAL_SHARED_SECRET: z.string().trim().min(1),
   MCP_ENDPOINT: z.string().trim().min(1),
   AGENT_RUN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(30_000),
+  AGENT_MAX_CONCURRENT_RUNS: agentMaxConcurrentRuns,
   AGENT_MAX_REQUEST_BYTES: z.coerce.number().int().min(1_024).max(1_048_576).default(65_536),
 });
 
@@ -59,6 +60,7 @@ export function loadR7FixtureConfig(environment: Record<string, string | undefin
     deepseekModel: "r7-fixture",
     runTimeoutMs: parsed.AGENT_RUN_TIMEOUT_MS,
     maxRequestBytes: parsed.AGENT_MAX_REQUEST_BYTES,
+    maxConcurrentRuns: parsed.AGENT_MAX_CONCURRENT_RUNS,
   };
 }
 

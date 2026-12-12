@@ -4,6 +4,14 @@
 
 阅读协议时不要把版本号理解成全局发布号：公开客户端使用 `/v1`；当前在线 Pi 使用 `agent.request.v3` / `agent.result.v3` 和 `/internal/v3/agent/run`；Runtime 的 v2 解码仅保留给旧契约测试；Python 只提供 `/internal/v1/documents/parse`、`/internal/v1/embeddings`；Pi 的知识访问使用 `knowledge.read.v1`。这些契约独立演进，完整定义见 [API 契约](api-contract.md)。
 
+## River 队列切换
+
+关闭旧 API 和入队脚本，并等待旧 Worker 停止领取任务，在途任务完成或退出。执行正常迁移入口，将旧解析任务从 `default` 移到 `knowledge_parse`。迁移 23 保留 ID、状态、尝试次数、计划时间和唯一键。随后启动同一版本的 API 和单个 Worker，确认两条队列都在消费。回退时同样先停入队和 Worker，再按迁移 23 的 Down 段将解析任务移回 `default`，随后启动旧二进制。
+
+`RIVER_MAX_WORKERS` 控制 `default` 附件队列的并发，默认 2。`knowledge_parse` 每个 Worker 进程运行 1 份解析任务。低内存配置使用单个 Worker 和单个 Python 进程。Worker 收到 SIGTERM 后停止领取，给在途任务 30 秒软停窗口，Compose 等待最多 45 秒。解析 HTTP 超时比 job 超时少最多 5 秒，给状态写回留时间。服务过载或超时由 River 重试，输入超限取消该任务。
+
+`DIAGNOSTIC_MAX_CONCURRENT`、`AGENT_MAX_CONCURRENT_RUNS`、`MCP_MAX_CONCURRENT` 和 `MCP_CALLBACK_MAX_CONCURRENT` 默认各为 2，分别约束 Go 诊断、Pi 执行、普通 MCP 请求和经过授权的诊断回调。Go 和 MCP 额度满时返回 429，Pi 返回 503，响应均含 `Retry-After: 1`。额度为进程内上限。解析占用 Python 执行槽时，在线向量请求仍使用 Python 的有界等候和 Go 的文本检索回退。
+
 ## 常用命令
 
 | 命令 | 用途 | 是否调用外部模型或写入资料 |

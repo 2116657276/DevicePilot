@@ -41,11 +41,6 @@ func main() {
 	if migrationsPath == "" {
 		migrationsPath = "db/migrations"
 	}
-	if err := goose.Up(database, migrationsPath); err != nil {
-		logger.Error("apply migrations", "path", migrationsPath, "error", err)
-		os.Exit(1)
-	}
-
 	ctx := context.Background()
 	riverPool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -66,5 +61,11 @@ func main() {
 		logger.Error("apply river migrations", "error", err)
 		os.Exit(1)
 	}
+	// Application migrations may move existing River job rows.
+	if err := goose.Up(database, migrationsPath); err != nil {
+		logger.Error("apply migrations", "path", migrationsPath, "error", err)
+		os.Exit(1)
+	}
+
 	fmt.Fprintln(os.Stdout, "application and River migrations applied")
 }

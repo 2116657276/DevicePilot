@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/2116657276/DevicePilot/internal/application"
 
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
@@ -71,4 +74,48 @@ func TestNewServerRejectsMissingDependencies(t *testing.T) {
 	if _, err := NewServer(Options{Authenticate: func(context.Context, string) (identity.User, error) { return identity.User{}, domain.ErrUnauthorized }}); err == nil {
 		t.Fatal("expected missing tools dependency to be rejected")
 	}
+}
+
+func TestMCPActiveTurnRetainsCapacityUnderOrdinaryOverload(t *testing.T) {
+	actor := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
+	turns := &TurnRegistry{}
+	deadline := time.Now().Add(time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	token := turnTokenPrefix + "test-active"
+	turns.turns.Store(token, turn{Context: ctx, request: application.AgentRunRequest{
+		Actor: actor, Deadline: deadline, Evidence: &application.EvidencePolicy{},
+	}})
+	server := &Server{
+		turns: turns, internalSharedSecret: "test-only",
+		authenticate:     func(context.Context, string) (identity.User, error) { return actor, nil },
+		actorConcurrency: newActorConcurrencyLimiter(1), requestSlots: make(chan struct{}, 1),
+		callbackConcurrency: newActorConcurrencyLimiter(1), callbackSlots: make(chan struct{}, 1),
+	}
+	server.requestSlots <- struct{}{}
+	request := func(token string, internal bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		if internal {
+			req.Header.Set("X-DevicePilot-External-Egress", "approved-sources")
+			req.Header.Set("X-Internal-Shared-Secret", "test-only")
+		}
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, req)
+		return recorder
+	}
+	if result := request("ordinary", false); result.Code != 429 || result.Header().Get("Retry-After") != "1" {
+		t.Fatalf("ordinary MCP overload: HTTP %d, %s", result.Code, result.Body.String())
+	}
+	if result := request(token, true); result.Code != 200 {
+		t.Fatalf("active turn callback: HTTP %d, %s", result.Code, result.Body.String())
+	}
+	if result := request(token, false); result.Code != 401 {
+		t.Fatalf("unverified callback: HTTP %d, %s", result.Code, result.Body.String())
+	}
+	server.callbackSlots <- struct{}{}
+	if result := request(token, true); result.Code != 429 {
+		t.Fatalf("callback own limit: HTTP %d, %s", result.Code, result.Body.String())
+	}
+	t.Log("ordinary lane full: MCP 429; authenticated same-actor callback: 200; unverified callback: 401; callback own limit: 429")
 }

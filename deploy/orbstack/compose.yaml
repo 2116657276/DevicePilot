@@ -140,6 +140,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME:-devicepilot-orbstack}-go:local
     pull_policy: never
     command: [/usr/local/bin/worker]
+    stop_grace_period: 45s
     environment:
       <<: [*go-environment, *go-objects]
       WORKER_ACTOR_ID: a6094f4c-654b-4dba-afaf-ce26dc3761d5
