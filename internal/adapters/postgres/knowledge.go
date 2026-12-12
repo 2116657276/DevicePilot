@@ -1145,10 +1145,4 @@ func nullableTime(value *time.Time) any {
 	return value.UTC()
 }
 
-func acquireIdempotencyLock(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, action, idempotencyKey string) error {
-	lockKey := fmt.Sprintf("%s:%s:%s", actorID, action, idempotencyKey)
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey)
-	return err
-}
-
 var _ application.KnowledgeStore = (*Store)(nil)

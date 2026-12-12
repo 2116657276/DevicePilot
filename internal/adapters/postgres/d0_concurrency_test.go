@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain"
@@ -37,7 +39,7 @@ func newConcurrencyFixture(t *testing.T) (context.Context, *Store, identity.User
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
-	store, err := New(ctx, connection.String(), 4, 0)
+	store, err := New(ctx, connection.String(), 22, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +55,8 @@ func newConcurrencyFixture(t *testing.T) (context.Context, *Store, identity.User
 			"DELETE FROM idempotency_records WHERE actor_id = $1",
 			"DELETE FROM audit_logs WHERE actor_id = $1",
 			"DELETE FROM work_order_events WHERE actor_id = $1",
+			"DELETE FROM work_order_comments WHERE work_order_id IN (SELECT id FROM work_orders WHERE owner_id = $1)",
+			"DELETE FROM work_order_repairs WHERE work_order_id IN (SELECT id FROM work_orders WHERE owner_id = $1)",
 			"DELETE FROM work_orders WHERE owner_id = $1",
 			"DELETE FROM agent_runs WHERE actor_id = $1",
 			"DELETE FROM diagnostic_messages WHERE actor_id = $1",
@@ -280,7 +284,64 @@ func (a concurrencyAgent) Run(ctx context.Context, _ application.AgentRunRequest
 	}
 }
 
+// Hold the business row until every contender is waiting in PostgreSQL, either
+// on that row or on the idempotency lock taken by a request ahead of it.
+func holdWorkOrderRow(t *testing.T, ctx context.Context, store *Store, id uuid.UUID) pgx.Tx {
+	t.Helper()
+	barrier, err := store.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = barrier.Rollback(context.Background()) })
+	if _, err := barrier.Exec(ctx, "SELECT id FROM work_orders WHERE id = $1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	return barrier
+}
+
+func releaseWorkOrderContenders(t *testing.T, ctx context.Context, store *Store, barrier pgx.Tx, applicationName string, attempts int) {
+	t.Helper()
+	for {
+		var blocked, rowLocks int
+		err := store.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE query LIKE '%FOR UPDATE OF wo%')
+			FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, applicationName).Scan(&blocked, &rowLocks)
+		if err != nil {
+			t.Fatalf("observe concurrent lock barrier: %v", err)
+		}
+		if blocked == attempts {
+			t.Logf("blocked=%d row_lock_queries=%d", blocked, rowLocks)
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("wanted %d database contenders, observed %d: %v", attempts, blocked, ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := barrier.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPostgresSameKeyConcurrentDraftConfirmReplays(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		attempts int
+		wantErr  error
+	}{
+		{name: "same_intent_2", attempts: 2},
+		{name: "same_intent_20", attempts: 20},
+		{name: "changed_digest", attempts: 2, wantErr: domain.ErrIdempotencyConflict},
+		{name: "different_key", attempts: 2, wantErr: domain.ErrAlreadyConsumed},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			testConcurrentConfirmation(t, scenario.attempts, scenario.wantErr)
+		})
+	}
+}
+
+func testConcurrentConfirmation(t *testing.T, attempts int, wantErr error) {
+	t.Helper()
 	ctx, store, actor, deviceID, now, applicationName := newConcurrencyFixture(t)
 	id := uuid.New()
 	const token = "synthetic-confirmation-token"
@@ -293,14 +354,7 @@ func TestPostgresSameKeyConcurrentDraftConfirmReplays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	barrier, err := store.Pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer barrier.Rollback(context.Background())
-	if _, err := barrier.Exec(ctx, "SELECT id FROM work_orders WHERE id = $1 FOR UPDATE", id); err != nil {
-		t.Fatal(err)
-	}
+	barrier := holdWorkOrderRow(t, ctx, store, id)
 	command := application.ConfirmDraftCommand{
 		Actor: actor, WorkOrderID: id, DraftHash: "draft-hash", ConfirmationToken: token,
 		IdempotencyKey: "same-confirm-key", RequestHash: hashBytes([]byte("same intent")), Now: now,
@@ -308,53 +362,66 @@ func TestPostgresSameKeyConcurrentDraftConfirmReplays(t *testing.T) {
 	}
 
 	type result struct {
-		order  workorder.WorkOrder
-		replay bool
-		err    error
+		command application.ConfirmDraftCommand
+		order   workorder.WorkOrder
+		replay  bool
+		err     error
 	}
-	responses := make(chan result, 2)
-	for range 2 {
+	responses := make(chan result, attempts)
+	for i := range attempts {
 		attempt := command
 		attempt.Audit.ID = uuid.New()
+		switch wantErr {
+		case domain.ErrIdempotencyConflict:
+			attempt.RequestHash = hashBytes(fmt.Appendf(nil, "intent %d", i))
+		case domain.ErrAlreadyConsumed:
+			attempt.IdempotencyKey = fmt.Sprintf("distinct-confirm-key-%d", i)
+		}
 		go func() {
 			order, replay, err := store.ConfirmDraft(ctx, attempt)
-			responses <- result{order, replay, err}
+			responses <- result{attempt, order, replay, err}
 		}()
 	}
-	var blocked, rowLockQueries int
-	for {
-		err := store.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE query LIKE '%FOR UPDATE OF wo%')
-			FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'`, applicationName).Scan(&blocked, &rowLockQueries)
-		if err != nil {
-			t.Fatalf("observe concurrent lock barrier: %v", err)
-		}
-		if blocked == 2 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("both confirmation requests did not reach the lock barrier")
-		case <-time.After(10 * time.Millisecond):
+	releaseWorkOrderContenders(t, ctx, store, barrier, applicationName, attempts)
+	var winner result
+	var originals, replays, rejected int
+	details := make([]result, 0, attempts)
+	for range attempts {
+		outcome := <-responses
+		details = append(details, outcome)
+		switch {
+		case outcome.err != nil:
+			if wantErr == nil || !errors.Is(outcome.err, wantErr) {
+				t.Fatalf("unexpected confirm error: %v", outcome.err)
+			}
+			rejected++
+		case outcome.replay:
+			replays++
+		default:
+			originals++
+			winner = outcome
 		}
 	}
-	if err := barrier.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	first, second := <-responses, <-responses
-	order, replay, replayErr := store.ConfirmDraft(ctx, command)
-	var events, audits, records int
+	order, replay, replayErr := store.ConfirmDraft(ctx, winner.command)
+	var events, audits, records, formalOrders int
 	if err := store.Pool.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM work_order_events WHERE work_order_id = $1),
+		(SELECT count(*) FROM work_order_events WHERE work_order_id = $1 AND type = 'work_order_created'),
 		(SELECT count(*) FROM audit_logs WHERE object_id = $1),
-		(SELECT count(*) FROM idempotency_records WHERE object_id = $1)`, id).Scan(&events, &audits, &records); err != nil {
+		(SELECT count(*) FROM idempotency_records WHERE object_id = $1),
+		(SELECT count(*) FROM work_orders WHERE owner_id = $2 AND number = $3 AND status = 'submitted' AND confirmation_consumed_at IS NOT NULL)`,
+		id, actor.ID, order.Number).Scan(&events, &audits, &records, &formalOrders); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("blocked=%d row_lock_queries=%d errors=(%v,%v) subsequent_replay=%t subsequent_error=%v events=%d audits=%d idempotency=%d",
-		blocked, rowLockQueries, first.err, second.err, replay, replayErr, events, audits, records)
-	if first.err != nil || second.err != nil || first.replay == second.replay ||
+	t.Logf("attempts=%d originals=%d replays=%d rejected=%d rejection=%v subsequent_replay=%t subsequent_error=%v formal_orders=%d events=%d audits=%d idempotency=%d",
+		attempts, originals, replays, rejected, wantErr, replay, replayErr, formalOrders, events, audits, records)
+	if originals != 1 || wantErr == nil && replays != attempts-1 || wantErr != nil && rejected != attempts-1 ||
 		replayErr != nil || !replay || order.ID != id || order.Number == "" ||
-		first.order.ID != id || second.order.ID != id || first.order.Number != order.Number || second.order.Number != order.Number ||
-		events != 1 || audits != 1 || records != 1 {
-		t.Fatal("same-key concurrent confirmations must return a single work order with one set of side effects")
+		formalOrders != 1 || events != 1 || audits != 1 || records != 1 {
+		t.Fatal("expected a single confirmation and one set of side effects")
+	}
+	for _, outcome := range details {
+		if outcome.err == nil && (outcome.order.ID != id || outcome.order.Number != order.Number) {
+			t.Fatalf("confirmation returned a different order or number: id=%s number=%q", outcome.order.ID, outcome.order.Number)
+		}
 	}
 }

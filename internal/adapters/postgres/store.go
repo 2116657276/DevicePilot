@@ -148,6 +148,12 @@ func scanWorkOrder(row rowScanner) (workorder.WorkOrder, error) {
 	return value, nil
 }
 
+func acquireIdempotencyLock(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, action, idempotencyKey string) error {
+	lockKey := fmt.Sprintf("%s:%s:%s", actorID, action, idempotencyKey)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey)
+	return err
+}
+
 func checkIdempotencyWorkOrder(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, action, key, requestHash string) (workorder.WorkOrder, bool, error) {
 	var existingHash string
 	var response []byte

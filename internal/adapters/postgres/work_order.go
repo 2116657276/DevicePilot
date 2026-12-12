@@ -162,13 +162,29 @@ func workOrderFilterSQL(actor identity.User, query application.WorkOrderListQuer
 	return conditions, args
 }
 
+// Serialize first writes in the same idempotency namespace, including
+// requests for different order IDs. The replay lookup runs after the lock
+// and sees commits made by the previous holder.
+func (s *Store) beginWorkOrderMutation(ctx context.Context, actorID uuid.UUID, action, key string) (pgx.Tx, error) {
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+	if err := acquireIdempotencyLock(ctx, tx, actorID, action, key); err != nil {
+		rollback(ctx, tx)
+		return nil, err
+	}
+	return tx, nil
+}
+
 func (s *Store) ConfirmDraft(ctx context.Context, command application.ConfirmDraftCommand) (workorder.WorkOrder, bool, error) {
-	tx, err := s.Pool.Begin(ctx)
+	const action = "work_order_confirm"
+	tx, err := s.beginWorkOrderMutation(ctx, command.Actor.ID, action, command.IdempotencyKey)
 	if err != nil {
 		return workorder.WorkOrder{}, false, err
 	}
 	defer rollback(ctx, tx)
-	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, "work_order_confirm", command.IdempotencyKey, command.RequestHash)
+	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, action, command.IdempotencyKey, command.RequestHash)
 	if err != nil || replay {
 		return value, replay, err
 	}
@@ -215,7 +231,7 @@ func (s *Store) ConfirmDraft(ctx context.Context, command application.ConfirmDra
 		return workorder.WorkOrder{}, false, err
 	}
 	response, _ := json.Marshal(value)
-	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), command.Actor.ID, "work_order_confirm", value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), command.Actor.ID, action, value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
 		return workorder.WorkOrder{}, false, translateDBError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -225,12 +241,13 @@ func (s *Store) ConfirmDraft(ctx context.Context, command application.ConfirmDra
 }
 
 func (s *Store) TransitionWorkOrder(ctx context.Context, command application.TransitionCommand) (workorder.WorkOrder, bool, error) {
-	tx, err := s.Pool.Begin(ctx)
+	const action = "work_order_transition"
+	tx, err := s.beginWorkOrderMutation(ctx, command.Actor.ID, action, command.IdempotencyKey)
 	if err != nil {
 		return workorder.WorkOrder{}, false, err
 	}
 	defer rollback(ctx, tx)
-	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, "work_order_transition", command.IdempotencyKey, command.RequestHash)
+	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, action, command.IdempotencyKey, command.RequestHash)
 	if err != nil || replay {
 		return value, replay, err
 	}
@@ -264,7 +281,7 @@ func (s *Store) TransitionWorkOrder(ctx context.Context, command application.Tra
 		return workorder.WorkOrder{}, false, err
 	}
 	response, _ := json.Marshal(value)
-	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), command.Actor.ID, "work_order_transition", value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), command.Actor.ID, action, value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
 		return workorder.WorkOrder{}, false, translateDBError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -346,12 +363,13 @@ func (s *Store) ListWorkOrderCollaborators(ctx context.Context, actor identity.U
 }
 
 func (s *Store) AssignWorkOrder(ctx context.Context, command application.AssignWorkOrderCommand) (workorder.WorkOrder, bool, error) {
-	tx, err := s.Pool.Begin(ctx)
+	const action = "work_order_assign"
+	tx, err := s.beginWorkOrderMutation(ctx, command.Actor.ID, action, command.IdempotencyKey)
 	if err != nil {
 		return workorder.WorkOrder{}, false, err
 	}
 	defer rollback(ctx, tx)
-	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, "work_order_assign", command.IdempotencyKey, command.RequestHash)
+	value, replay, err := checkIdempotencyWorkOrder(ctx, tx, command.Actor.ID, action, command.IdempotencyKey, command.RequestHash)
 	if err != nil || replay {
 		return value, replay, err
 	}
@@ -405,7 +423,7 @@ func (s *Store) AssignWorkOrder(ctx context.Context, command application.AssignW
 	if err != nil {
 		return workorder.WorkOrder{}, false, err
 	}
-	if err := insertIdempotency(ctx, tx, command.Actor.ID, "work_order_assign", value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
+	if err := insertIdempotency(ctx, tx, command.Actor.ID, action, value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
 		return workorder.WorkOrder{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -456,12 +474,13 @@ func (s *Store) ListWorkOrderComments(ctx context.Context, actor identity.User, 
 }
 
 func (s *Store) CreateWorkOrderComment(ctx context.Context, command application.CreateWorkOrderCommentCommand) (workorder.Comment, bool, error) {
-	tx, err := s.Pool.Begin(ctx)
+	const action = "work_order_comment"
+	tx, err := s.beginWorkOrderMutation(ctx, command.Actor.ID, action, command.IdempotencyKey)
 	if err != nil {
 		return workorder.Comment{}, false, err
 	}
 	defer rollback(ctx, tx)
-	response, replay, err := checkIdempotencyJSON(ctx, tx, command.Actor.ID, "work_order_comment", command.IdempotencyKey, command.RequestHash)
+	response, replay, err := checkIdempotencyJSON(ctx, tx, command.Actor.ID, action, command.IdempotencyKey, command.RequestHash)
 	if err != nil {
 		return workorder.Comment{}, false, err
 	}
@@ -495,7 +514,7 @@ func (s *Store) CreateWorkOrderComment(ctx context.Context, command application.
 	if err != nil {
 		return workorder.Comment{}, false, err
 	}
-	if err := insertIdempotency(ctx, tx, command.Actor.ID, "work_order_comment", value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
+	if err := insertIdempotency(ctx, tx, command.Actor.ID, action, value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
 		return workorder.Comment{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -531,12 +550,13 @@ func (s *Store) GetWorkOrderRepairResult(ctx context.Context, actor identity.Use
 }
 
 func (s *Store) SaveWorkOrderRepairResult(ctx context.Context, command application.SaveWorkOrderRepairResultCommand) (workorder.RepairResult, bool, error) {
-	tx, err := s.Pool.Begin(ctx)
+	const action = "work_order_repair_result"
+	tx, err := s.beginWorkOrderMutation(ctx, command.Actor.ID, action, command.IdempotencyKey)
 	if err != nil {
 		return workorder.RepairResult{}, false, err
 	}
 	defer rollback(ctx, tx)
-	response, replay, err := checkIdempotencyJSON(ctx, tx, command.Actor.ID, "work_order_repair_result", command.IdempotencyKey, command.RequestHash)
+	response, replay, err := checkIdempotencyJSON(ctx, tx, command.Actor.ID, action, command.IdempotencyKey, command.RequestHash)
 	if err != nil {
 		return workorder.RepairResult{}, false, err
 	}
@@ -575,7 +595,7 @@ func (s *Store) SaveWorkOrderRepairResult(ctx context.Context, command applicati
 	if err != nil {
 		return workorder.RepairResult{}, false, err
 	}
-	if err := insertIdempotency(ctx, tx, command.Actor.ID, "work_order_repair_result", value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
+	if err := insertIdempotency(ctx, tx, command.Actor.ID, action, value.ID, command.IdempotencyKey, command.RequestHash, response, command.Now); err != nil {
 		return workorder.RepairResult{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
