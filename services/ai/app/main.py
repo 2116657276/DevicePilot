@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import hashlib
 import hmac
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, Header, HTTPException, Request, status
 
 from app.embeddings.service import BGEM3Embedder, EmbeddingProvider
 from app.parsing.contracts import (
@@ -23,6 +25,27 @@ from app.parsing.contracts import (
     QueryEmbeddingResponse,
 )
 from app.parsing.service import DoclingLibraryBackend, DoclingParser, ParserBackend, parse_document
+from app.runtime import ModelJobs, run_model_work
+
+
+async def cancel_on_disconnect[T](request: Request, operation: Awaitable[T]) -> T:
+    async def wait_disconnect() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    task = asyncio.ensure_future(operation)
+    disconnect = asyncio.create_task(wait_disconnect())
+    try:
+        await asyncio.wait({task, disconnect}, return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            return task.result()
+        disconnect.result()
+        raise HTTPException(status_code=499, detail="client disconnected")
+    finally:
+        disconnect.cancel()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, disconnect, return_exceptions=True)
 
 
 class ObjectFetcher(Protocol):
@@ -64,21 +87,21 @@ class HttpObjectFetcher:
             httpx.AsyncClient(
                 timeout=self._timeout, follow_redirects=False, trust_env=False
             ) as client,
-            client.stream("GET", object_url) as response,
+            client.stream("GET", object_url, headers={"Accept-Encoding": "identity"}) as response,
         ):
             if response.status_code != status.HTTP_200_OK:
                 raise RuntimeError(f"object fetch returned HTTP {response.status_code}")
             content_length = response.headers.get("content-length")
             if content_length and int(content_length) > self._max_bytes:
                 raise ValueError("object exceeds parser size limit")
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > self._max_bytes:
+            if response.headers.get("content-encoding", "identity").lower() != "identity":
+                raise ValueError("object must use identity content encoding")
+            payload = bytearray()
+            async for chunk in response.aiter_raw(chunk_size=min(64 * 1024, self._max_bytes + 1)):
+                if len(payload) + len(chunk) > self._max_bytes:
                     raise ValueError("object exceeds parser size limit")
-                chunks.append(chunk)
-            return b"".join(chunks)
+                payload.extend(chunk)
+            return bytes(payload)
 
 
 class DocumentParserService:
@@ -89,17 +112,36 @@ class DocumentParserService:
         embedder: EmbeddingProvider | None = None,
         fetcher: ObjectFetcher | None = None,
         parse_fn: Callable[..., ParsedDocument] = parse_document,
+        max_waiting: int = 4,
+        queue_wait_seconds: float = 5,
+        idle_seconds: float = 0,
+        evictors: tuple[Callable[[float], bool], ...] = (),
     ) -> None:
         self._parser = parser
         self._embedder = embedder
         self._fetcher = fetcher or HttpObjectFetcher()
         self._parse_fn = parse_fn
+        self._jobs = ModelJobs(max_waiting, queue_wait_seconds)
+        self.idle_seconds = idle_seconds
+        self._evictors = evictors
 
     async def parse(self, request: DocumentParseRequest) -> ParsedDocument:
         if self._parser is None or self._embedder is None:
             raise RuntimeError("document parser backend is not configured")
-        payload = await self._fetcher.fetch(str(request.object_url))
-        return await asyncio.to_thread(self._parse_fn, payload, request, self._parser, self._embedder)
+        async with self._jobs.reserve():
+            payload = await self._fetcher.fetch(str(request.object_url))
+            return await run_model_work(self._parse_fn, payload, request, self._parser, self._embedder)
+
+    async def run_embedding[T](self, fn: Callable[..., T], request: object) -> T:
+        if self._embedder is None:
+            raise RuntimeError("embedding backend is not configured")
+        async with self._jobs.reserve():
+            return await run_model_work(fn, request)
+
+    def reap_idle_models(self) -> None:
+        evicted = [evict(self.idle_seconds) for evict in self._evictors]
+        if any(evicted):
+            gc.collect()
 
     def embed_query(self, request: QueryEmbeddingRequest) -> QueryEmbeddingResponse:
         return self.embed_texts([request.text])[0]
@@ -134,10 +176,13 @@ def build_default_service() -> DocumentParserService:
     if embedding_backend not in {"disabled", "bge-m3"}:
         raise ValueError("AI_EMBEDDING_BACKEND must be disabled or bge-m3")
 
+    evictors: list[Callable[[float], bool]] = []
     parser: ParserBackend | None = None
     if parser_backend == "docling":
-        parser = DoclingParser(DoclingLibraryBackend())
-    embedder: EmbeddingProvider | None = None
+        backend = DoclingLibraryBackend()
+        parser = DoclingParser(backend)
+        evictors.append(backend.evict_if_idle)
+    embedder: BGEM3Embedder | None = None
     if embedding_backend == "bge-m3":
         model_path = os.getenv("EMBEDDING_MODEL_PATH", "").strip()
         if not model_path:
@@ -151,13 +196,21 @@ def build_default_service() -> DocumentParserService:
             batch_id=f"ai-{uuid4()}",
             model_path=model_path,
         )
+        evictors.append(embedder.evict_if_idle)
+    idle_seconds = int(os.getenv("AI_MODEL_IDLE_SECONDS", "0"))
+    if idle_seconds < 0:
+        raise ValueError("AI_MODEL_IDLE_SECONDS must be nonnegative")
     allowed_hosts = {
         host.strip()
         for host in os.getenv("AI_OBJECT_URL_ALLOWED_HOSTS", "127.0.0.1,localhost,::1").split(",")
         if host.strip()
     }
     return DocumentParserService(
-        parser=parser, embedder=embedder, fetcher=HttpObjectFetcher(allowed_hosts=allowed_hosts)
+        parser=parser, embedder=embedder, fetcher=HttpObjectFetcher(allowed_hosts=allowed_hosts),
+        max_waiting=int(os.getenv("AI_MAX_QUEUED_JOBS", "4")),
+        queue_wait_seconds=int(os.getenv("AI_QUEUE_WAIT_SECONDS", "5")),
+        idle_seconds=idle_seconds if evictors else 0,
+        evictors=tuple(evictors),
     )
 
 
@@ -172,7 +225,25 @@ def create_app(
     if configured_secret.strip().lower() == "generate-on-first-run":
         raise ValueError("INTERNAL_SHARED_SECRET must be generated before starting the AI service")
     parser_service = service or build_default_service()
-    app = FastAPI(title="DevicePilot AI", version="0.1.0")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async def reap_idle() -> None:
+            while True:
+                await asyncio.sleep(min(parser_service.idle_seconds / 2, 30))
+                await asyncio.to_thread(parser_service.reap_idle_models)
+
+        if parser_service.idle_seconds <= 0:
+            yield
+            return
+        reaper = asyncio.create_task(reap_idle())
+        try:
+            yield
+        finally:
+            reaper.cancel()
+            await asyncio.gather(reaper, return_exceptions=True)
+
+    app = FastAPI(title="DevicePilot AI", version="0.1.0", lifespan=lifespan)
 
     def authenticate(provided: str) -> None:
         if not configured_secret or not hmac.compare_digest(provided, configured_secret):
@@ -187,11 +258,12 @@ def create_app(
     )
     async def parse_document_endpoint(
         request: DocumentParseRequest,
+        connection: Request,
         x_internal_shared_secret: str = Header(default=""),
     ) -> ParsedDocument:
         authenticate(x_internal_shared_secret)
         try:
-            return await parser_service.parse(request)
+            return await cancel_on_disconnect(connection, parser_service.parse(request))
         except httpx.HTTPError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="object fetch failed"
@@ -204,6 +276,8 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
             ) from exc
+        except HTTPException:
+            raise
         except Exception as exc:
             # Parser libraries can raise backend-specific exceptions (for
             # example a model-cache permission error). Keep the internal
@@ -219,11 +293,12 @@ def create_app(
     )
     async def query_embedding_endpoint(
         request: QueryEmbeddingRequest,
+        connection: Request,
         x_internal_shared_secret: str = Header(default=""),
     ) -> QueryEmbeddingResponse:
         authenticate(x_internal_shared_secret)
         try:
-            return await asyncio.to_thread(parser_service.embed_query, request)
+            return await cancel_on_disconnect(connection, parser_service.run_embedding(parser_service.embed_query, request))
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -236,11 +311,12 @@ def create_app(
     @app.post("/internal/v1/embeddings/batch", response_model=BatchEmbeddingResponse)
     async def batch_embedding_endpoint(
         request: BatchEmbeddingRequest,
+        connection: Request,
         x_internal_shared_secret: str = Header(default=""),
     ) -> BatchEmbeddingResponse:
         authenticate(x_internal_shared_secret)
         try:
-            return await asyncio.to_thread(parser_service.embed_batch, request)
+            return await cancel_on_disconnect(connection, parser_service.run_embedding(parser_service.embed_batch, request))
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

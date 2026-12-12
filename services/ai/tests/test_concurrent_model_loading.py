@@ -12,8 +12,8 @@ from app.parsing.service import DoclingLibraryBackend
 
 
 @pytest.mark.parametrize("backend", ["bge-m3", "docling"])
-def test_shared_backend_initializes_once_on_concurrent_cold_load(monkeypatch, backend: str) -> None:
-    workers = 4
+@pytest.mark.parametrize("workers", [1, 4, 16])
+def test_shared_backend_initializes_once_on_concurrent_cold_load(monkeypatch, backend: str, workers: int) -> None:
     start = Barrier(workers)
     calls_lock = Lock()
     overlapping = Event()
@@ -27,7 +27,7 @@ def test_shared_backend_initializes_once_on_concurrent_cold_load(monkeypatch, ba
                 overlapping.set()
         # Keep the first constructor in flight long enough for the other threads
         # to enter _load. A serialized implementation releases after the timeout.
-        overlapping.wait(timeout=1)
+        overlapping.wait(timeout=0.25)
         return instance
 
     if backend == "bge-m3":
@@ -47,4 +47,39 @@ def test_shared_backend_initializes_once_on_concurrent_cold_load(monkeypatch, ba
         results = list(pool.map(lambda _: load(), range(workers)))
 
     identities = len({id(result) for result in results})
+    print(f"{backend} cold workers={workers} constructions={len(constructed)} identities={identities}")
     assert len(constructed) == identities == 1, f"constructions={len(constructed)}, identities={identities}"
+
+
+@pytest.mark.parametrize("backend", ["bge-m3", "docling"])
+def test_failed_load_retries_and_idle_backend_can_reload(monkeypatch, backend: str) -> None:
+    from app import runtime
+
+    now = 100.0
+    monkeypatch.setattr(runtime, "monotonic", lambda: now)
+    calls = 0
+
+    def construct(*_args, **_kw):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("load failed")
+        return object()
+
+    if backend == "bge-m3":
+        monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=construct))
+        adapter = BGEM3Embedder("fixture", "fixture", model_path="/unused/fixture")
+    else:
+        monkeypatch.setitem(sys.modules, "docling", ModuleType("docling"))
+        monkeypatch.setitem(sys.modules, "docling.document_converter", SimpleNamespace(DocumentConverter=construct))
+        adapter = DoclingLibraryBackend()
+
+    with pytest.raises(RuntimeError, match="load failed"):
+        adapter._load()
+    instance = adapter._load()
+    now += 59
+    assert not adapter.evict_if_idle(60)
+    now += 1
+    assert adapter.evict_if_idle(60)
+    assert adapter._load() is not instance
+    assert calls == 3

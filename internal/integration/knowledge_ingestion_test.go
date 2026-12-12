@@ -195,7 +195,7 @@ func TestRealKnowledgeIngestion(t *testing.T) {
 	if expected := os.Getenv("TEST_EMBEDDING_MODEL_VERSION"); expected != "" && modelVersion != expected {
 		t.Fatalf("embedding version = %s, want %s", modelVersion, expected)
 	}
-	t.Logf("PDF chunks=%d embeddings=%d model=%s version=%s dimensions=%d", chunks, embeddings, model, modelVersion, dimensions)
+	t.Logf("media=%s chunks=%d embeddings=%d model=%s version=%s dimensions=%d", mediaType, chunks, embeddings, model, modelVersion, dimensions)
 	var parserVersion, indexBatchID string
 	if err := store.Pool.QueryRow(ctx, `SELECT parser_version, index_batch_id FROM document_revisions WHERE id = $1`, registered.Revision.ID).Scan(&parserVersion, &indexBatchID); err != nil {
 		t.Fatalf("read revision metadata: %v", err)

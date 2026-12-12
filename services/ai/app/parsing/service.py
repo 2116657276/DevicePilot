@@ -19,6 +19,9 @@ from app.parsing.contracts import (
     normalize_text,
 )
 from app.parsing.media_types import docling_filename_for_media_type, normalized_media_type
+from app.runtime import LazyModel, check_cancelled
+
+MAX_DOCUMENT_CHUNKS = 512
 
 
 class ParserBackend(Protocol):
@@ -46,14 +49,19 @@ class DoclingLibraryBackend:
     """
 
     def __init__(self, converter: object | None = None) -> None:
-        self._converter = converter
+        self._converter = LazyModel(self._construct, converter)
+
+    @staticmethod
+    def _construct() -> object:
+        from docling.document_converter import DocumentConverter
+
+        return DocumentConverter()
 
     def _load(self) -> object:
-        if self._converter is None:
-            from docling.document_converter import DocumentConverter
+        return self._converter.get()
 
-            self._converter = DocumentConverter()
-        return self._converter
+    def evict_if_idle(self, seconds: float) -> bool:
+        return self._converter.evict_if_idle(seconds)
 
     def parse(self, payload: bytes, *, language: str, file_media_type: str) -> list[ParsedBlock]:
         del language
@@ -61,12 +69,15 @@ class DoclingLibraryBackend:
 
         media_type = normalized_media_type(file_media_type)
 
-        result = self._load().convert(
-            DocumentStream(name=docling_filename_for_media_type(file_media_type), stream=BytesIO(payload))
-        )
+        with self._converter.use() as converter:
+            result = converter.convert(
+                DocumentStream(name=docling_filename_for_media_type(file_media_type), stream=BytesIO(payload))
+            )
+        check_cancelled()
         document = result.document.export_to_dict()
         blocks: list[ParsedBlock] = []
         for group, item in _docling_items(document):
+            check_cancelled()
             pages = _docling_pages(item)
             page = pages[0] if len(pages) == 1 else None
             if group == "tables":
@@ -203,6 +214,8 @@ def _docling_rows(item: dict) -> list[list[str]]:
     if not rows:
         return []
     width = max(max(row) for row in rows.values()) + 1
+    if width * len(rows) > 100_000:
+        raise ValueError("table exceeds parser cell limit")
     return [[cells.get(col, "") for col in range(width)] for _, cells in sorted(rows.items())]
 
 
@@ -226,7 +239,9 @@ def parse_document(
     actual_hash = hashlib.sha256(payload).hexdigest()
     if actual_hash.lower() != request.content_sha256.lower():
         raise ValueError("original content hash does not match the registered revision")
+    check_cancelled()
     blocks = parser.parse(payload, language=request.language, file_media_type=request.file_media_type)
+    check_cancelled()
     chunks = chunk_blocks(blocks, request, max_chunk_chars=max_chunk_chars)
     media_type = normalized_media_type(request.file_media_type)
     if not chunks and media_type != "application/pdf":
@@ -238,7 +253,9 @@ def parse_document(
     texts = list(dict.fromkeys(chunk.content for chunk in chunks))
     if not texts:
         raise ValueError("document contains no usable text")
+    check_cancelled()
     vectors = embedder.embed(texts)
+    check_cancelled()
     if len(vectors) != len(texts):
         raise ValueError("embedding provider returned a different number of vectors")
     by_text = dict(zip(texts, vectors, strict=True))
@@ -283,6 +300,8 @@ def chunk_blocks(
         nonlocal pending
         if not pending:
             return
+        if len(chunks) >= MAX_DOCUMENT_CHUNKS:
+            raise ValueError(f"document exceeds {MAX_DOCUMENT_CHUNKS} chunks")
         page, chunk_section = location
         chunks.append(ParsedChunk(
             chunk_id=uuid4(),
@@ -299,6 +318,7 @@ def chunk_blocks(
         pending = ""
 
     for block in blocks:
+        check_cancelled()
         if block.kind == "heading":
             flush()
             section = normalize_text(block.section or block.text) or section

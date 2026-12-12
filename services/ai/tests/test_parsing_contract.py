@@ -321,3 +321,15 @@ def test_docling_v2_requires_the_new_wire_version() -> None:
     request["parser_version"] = "docling-v1"
     with pytest.raises(ValueError, match="requires the legacy parser"):
         DocumentParseRequest(**request)
+
+
+
+def test_document_chunk_budget_rejects_before_embedding() -> None:
+    payload = b"a" * (1800 * 512 + 1)
+
+    class NeverEmbed(FakeEmbedder):
+        def embed(self, texts):
+            pytest.fail("over-budget document reached the encoder")
+
+    with pytest.raises(ValueError, match="exceeds 512 chunks"):
+        parse_document(payload, request_for(payload), PlainTextParser(), NeverEmbed())
