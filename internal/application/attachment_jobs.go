@@ -83,12 +83,12 @@ type AttachmentObjectReader interface {
 	ReadContent(context.Context, string, int64) ([]byte, error)
 }
 
-// AttachmentObjectDeleter is optional so the shared knowledge object-store
-// port stays minimal. The production MinIO adapter and the memory adapter
-// implement it to remove bytes written by an idempotent replay before the
-// database discovers the existing business result.
 type AttachmentObjectDeleter interface {
 	Delete(context.Context, string) error
+}
+
+type AttachmentObjectStatter interface {
+	StatAttachment(context.Context, string) (StoredObject, error)
 }
 
 // AttachmentService owns object ACL, upload validation and the bounded
@@ -178,20 +178,11 @@ func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachment
 	if err := value.Validate(); err != nil {
 		return AttachmentRegistrationOutcome{}, err
 	}
-	stored, err := s.objects.Put(ctx, objectKey, mediaType, command.Content)
-	if err != nil {
-		return AttachmentRegistrationOutcome{}, fmt.Errorf("store diagnostic attachment: %w", err)
-	}
-	if stored.Key != objectKey || stored.Size != value.SizeBytes || !strings.EqualFold(stored.SHA256, digest) {
-		s.deleteUnregisteredObject(ctx, objectKey)
-		return AttachmentRegistrationOutcome{}, domain.ErrConflict
-	}
 	args, err := NewProcessAttachmentArgs(id)
 	if err != nil {
-		s.deleteUnregisteredObject(ctx, objectKey)
 		return AttachmentRegistrationOutcome{}, err
 	}
-	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "diagnostic_attachment", id, "upload", now)
+	key := strings.TrimSpace(command.IdempotencyKey)
 	requestHash := hashValue(struct {
 		SessionID   *uuid.UUID
 		WorkOrderID *uuid.UUID
@@ -200,28 +191,117 @@ func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachment
 		SizeBytes   int64
 		SHA256      string
 	}{command.SessionID, command.WorkOrderID, fileName, mediaType, value.SizeBytes, digest})
-	outcome, err := s.store.RegisterAttachmentAndEnqueue(ctx, value, entry, args, strings.TrimSpace(command.IdempotencyKey), requestHash)
+
+	existing, err := s.store.FindAttachmentRegistration(ctx, value.OwnerID, key, requestHash)
+	if err == nil {
+		return s.verifyAttachmentReplay(ctx, existing)
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return AttachmentRegistrationOutcome{}, err
+	}
+
+	// Start the deadline before reserving so a stalled request cannot start a
+	// new PUT after its reservation has aged into the cleanup window.
+	uploadCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := s.store.ReserveAttachmentUpload(uploadCtx, objectKey); err != nil {
+		return AttachmentRegistrationOutcome{}, err
+	}
+	stored, err := s.objects.Put(uploadCtx, objectKey, mediaType, command.Content)
 	if err != nil {
+		// PUT may have completed even when its response or subsequent Stat failed.
+		return AttachmentRegistrationOutcome{}, fmt.Errorf("store diagnostic attachment: %w", err)
+	}
+	if stored.Key != objectKey || stored.Size != value.SizeBytes || !strings.EqualFold(stored.SHA256, digest) {
+		s.deleteUnregisteredObject(ctx, objectKey)
+		return AttachmentRegistrationOutcome{}, domain.ErrConflict
+	}
+
+	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "diagnostic_attachment", id, "upload", now)
+	outcome, err := s.store.RegisterAttachmentAndEnqueue(uploadCtx, value, entry, args, key, requestHash)
+	if errors.Is(err, ErrAttachmentRegistrationAborted) {
 		s.deleteUnregisteredObject(ctx, objectKey)
 		return AttachmentRegistrationOutcome{}, err
 	}
+	if err != nil {
+		reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		replay, lookupErr := s.store.FindAttachmentRegistration(reconcileCtx, value.OwnerID, key, requestHash)
+		if lookupErr == nil {
+			return s.verifyAttachmentReplay(reconcileCtx, replay)
+		}
+		if errors.Is(lookupErr, domain.ErrIdempotencyConflict) {
+			return AttachmentRegistrationOutcome{}, lookupErr
+		}
+		return AttachmentRegistrationOutcome{}, fmt.Errorf("%w: attachment registration could not be confirmed", domain.ErrDependency)
+	}
 	if !outcome.Created {
-		s.deleteUnregisteredObject(ctx, objectKey)
+		if outcome.Attachment.ObjectKey != objectKey {
+			s.deleteUnregisteredObject(ctx, objectKey)
+		}
+		return s.verifyAttachmentReplay(ctx, outcome)
+	}
+	return outcome, nil
+}
+
+func (s *AttachmentService) verifyAttachmentReplay(ctx context.Context, outcome AttachmentRegistrationOutcome) (AttachmentRegistrationOutcome, error) {
+	value := outcome.Attachment
+	if statter, ok := s.objects.(AttachmentObjectStatter); ok {
+		stored, err := statter.StatAttachment(ctx, value.ObjectKey)
+		if err != nil || stored.Size != value.SizeBytes || !strings.EqualFold(stored.SHA256, value.SHA256) {
+			return AttachmentRegistrationOutcome{}, fmt.Errorf("%w: registered attachment object is unavailable", domain.ErrDependency)
+		}
+	} else {
+		content, err := s.reader.ReadContent(ctx, value.ObjectKey, value.SizeBytes)
+		sum := sha256.Sum256(content)
+		if err != nil || int64(len(content)) != value.SizeBytes || !strings.EqualFold(hex.EncodeToString(sum[:]), value.SHA256) {
+			return AttachmentRegistrationOutcome{}, fmt.Errorf("%w: registered attachment object is unavailable", domain.ErrDependency)
+		}
 	}
 	return outcome, nil
 }
 
 func (s *AttachmentService) deleteUnregisteredObject(ctx context.Context, objectKey string) {
-	deleter, ok := s.objects.(AttachmentObjectDeleter)
-	if !ok {
-		return
-	}
-	// The key contains a fresh UUID, so it cannot identify a committed
-	// attachment. Preserve the caller's cancellation state only long enough to
-	// make cleanup best-effort without delaying an API response indefinitely.
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_ = deleter.Delete(cleanupCtx, objectKey)
+	_ = s.reclaimAttachmentUpload(cleanupCtx, objectKey)
+}
+
+// SweepAttachmentUploads reclaims a bounded batch without holding a database
+// connection while MinIO is called. A failed deletion remains eligible for retry.
+func (s *AttachmentService) SweepAttachmentUploads(ctx context.Context) error {
+	keys, err := s.store.ExpiredAttachmentUploads(ctx, 32)
+	if err != nil {
+		return err
+	}
+	var sweepErr error
+	for _, key := range keys {
+		cleanupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := s.reclaimAttachmentUpload(cleanupCtx, key)
+		cancel()
+		if err != nil {
+			sweepErr = errors.Join(sweepErr, err)
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return sweepErr
+}
+
+func (s *AttachmentService) reclaimAttachmentUpload(ctx context.Context, key string) error {
+	deleter, ok := s.objects.(AttachmentObjectDeleter)
+	if !ok {
+		return domain.ErrDependency
+	}
+	retired, err := s.store.RetireAttachmentUpload(ctx, key)
+	if err != nil || !retired {
+		return err
+	}
+	if err := deleter.Delete(ctx, key); err != nil {
+		return err
+	}
+	return s.store.ForgetAttachmentUpload(ctx, key)
 }
 
 func sanitizeFileName(value string) string {

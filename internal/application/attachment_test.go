@@ -211,5 +211,5 @@ type failingAttachmentStore struct {
 }
 
 func (s failingAttachmentStore) RegisterAttachmentAndEnqueue(context.Context, attachment.Attachment, audit.Entry, ProcessAttachmentArgs, string, string) (AttachmentRegistrationOutcome, error) {
-	return AttachmentRegistrationOutcome{}, s.err
+	return AttachmentRegistrationOutcome{}, errors.Join(ErrAttachmentRegistrationAborted, s.err)
 }

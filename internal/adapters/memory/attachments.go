@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -15,20 +16,60 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
-func (s *Store) RegisterAttachmentAndEnqueue(_ context.Context, value attachment.Attachment, entry audit.Entry, _ application.ProcessAttachmentArgs, idempotencyKey, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+type attachmentUpload struct {
+	expiresAt, cleanupAfter time.Time
+	retired                 bool
+}
+
+func (s *Store) ReserveAttachmentUpload(_ context.Context, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, exists := s.attachmentUploads[key]; exists {
+		return domain.ErrConflict
+	}
+	now := time.Now()
+	s.attachmentUploads[key] = attachmentUpload{expiresAt: now.Add(15 * time.Minute), cleanupAfter: now.Add(20 * time.Minute)}
+	return nil
+}
+
+func (s *Store) FindAttachmentRegistration(_ context.Context, ownerID uuid.UUID, key, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.findAttachmentRegistration(ownerID, key, requestHash)
+}
+
+func (s *Store) findAttachmentRegistration(ownerID uuid.UUID, key, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+	existing, ok := s.attachmentsByKey[ownerID.String()+":"+strings.TrimSpace(key)]
+	if !ok {
+		return application.AttachmentRegistrationOutcome{}, domain.ErrNotFound
+	}
+	if existing.requestHash != requestHash {
+		return application.AttachmentRegistrationOutcome{}, domain.ErrIdempotencyConflict
+	}
+	return application.AttachmentRegistrationOutcome{Attachment: cloneAttachment(s.attachments[existing.value.ID]), Task: existing.task}, nil
+}
+
+func (s *Store) RegisterAttachmentAndEnqueue(_ context.Context, value attachment.Attachment, entry audit.Entry, _ application.ProcessAttachmentArgs, idempotencyKey, requestHash string) (outcome application.AttachmentRegistrationOutcome, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer func() {
+		if err != nil {
+			err = errors.Join(application.ErrAttachmentRegistrationAborted, err)
+		}
+	}()
 	if err := value.Validate(); err != nil || strings.TrimSpace(idempotencyKey) == "" {
 		return application.AttachmentRegistrationOutcome{}, domain.ErrValidation
 	}
-	key := value.OwnerID.String() + ":" + strings.TrimSpace(idempotencyKey)
-	if existing, ok := s.attachmentsByKey[key]; ok {
-		if existing.requestHash != requestHash {
-			return application.AttachmentRegistrationOutcome{}, domain.ErrIdempotencyConflict
-		}
-		value := cloneAttachment(existing.value)
-		return application.AttachmentRegistrationOutcome{Attachment: value, Task: existing.task, Created: false}, nil
+	replay, err := s.findAttachmentRegistration(value.OwnerID, idempotencyKey, requestHash)
+	if !errors.Is(err, domain.ErrNotFound) {
+		return replay, err
 	}
+	upload, reserved := s.attachmentUploads[value.ObjectKey]
+	if !reserved || upload.retired || !upload.expiresAt.After(time.Now()) {
+		return application.AttachmentRegistrationOutcome{}, domain.ErrDependency
+	}
+	delete(s.attachmentUploads, value.ObjectKey)
+	key := value.OwnerID.String() + ":" + strings.TrimSpace(idempotencyKey)
 	s.nextAttachmentTask++
 	taskID := s.nextAttachmentTask
 	value.TaskID = &taskID
@@ -36,6 +77,43 @@ func (s *Store) RegisterAttachmentAndEnqueue(_ context.Context, value attachment
 	s.attachmentsByKey[key] = attachmentIdempotency{requestHash: requestHash, value: value, task: application.EnqueuedTask{ID: taskID, Kind: application.DiagnosticAttachmentProcessTaskKind, State: "available"}}
 	s.auditEntries = append(s.auditEntries, entry)
 	return application.AttachmentRegistrationOutcome{Attachment: cloneAttachment(value), Task: application.EnqueuedTask{ID: taskID, Kind: application.DiagnosticAttachmentProcessTaskKind, State: "available"}, Created: true}, nil
+}
+
+func (s *Store) ExpiredAttachmentUploads(_ context.Context, limit int) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now()
+	var keys []string
+	for key, upload := range s.attachmentUploads {
+		if !upload.cleanupAfter.After(now) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys[:min(len(keys), limit)], nil
+}
+
+func (s *Store) RetireAttachmentUpload(_ context.Context, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	upload, exists := s.attachmentUploads[key]
+	now := time.Now()
+	if !exists || (upload.retired && upload.cleanupAfter.After(now)) {
+		return false, nil
+	}
+	upload.retired = true
+	upload.cleanupAfter = now.Add(time.Minute)
+	s.attachmentUploads[key] = upload
+	return true, nil
+}
+
+func (s *Store) ForgetAttachmentUpload(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attachmentUploads[key].retired {
+		delete(s.attachmentUploads, key)
+	}
+	return nil
 }
 
 func (s *Store) GetAttachment(_ context.Context, actor identity.User, id uuid.UUID) (attachment.Attachment, error) {

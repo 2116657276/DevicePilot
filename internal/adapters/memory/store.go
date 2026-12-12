@@ -58,6 +58,7 @@ type Store struct {
 	nextKnowledgeTask     int64
 	attachments           map[uuid.UUID]attachment.Attachment
 	attachmentsByKey      map[string]attachmentIdempotency
+	attachmentUploads     map[string]attachmentUpload
 	nextAttachmentTask    int64
 }
 
@@ -86,6 +87,7 @@ func NewStore() *Store {
 		knowledgeSources: make(map[uuid.UUID]knowledge.SourceRegistration), knowledgeSourceByKey: make(map[string]uuid.UUID), knowledgeDocuments: make(map[uuid.UUID]knowledge.Document),
 		knowledgeRevisions: make(map[uuid.UUID]knowledge.DocumentRevision), knowledgeChunks: make(map[uuid.UUID]knowledge.Chunk), knowledgeEmbeddings: make(map[string]knowledge.Embedding), knowledgeIdempotency: make(map[string]string), knowledgeTasks: make(map[string]application.EnqueuedTask), productModels: make(map[uuid.UUID]catalog.ProductModel),
 		attachments: make(map[uuid.UUID]attachment.Attachment), attachmentsByKey: make(map[string]attachmentIdempotency),
+		attachmentUploads: make(map[string]attachmentUpload),
 	}
 	_ = store.SeedProductModels(defaultProductModels()...)
 	return store

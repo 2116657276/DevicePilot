@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,12 +35,20 @@ type AttachmentRegistrationOutcome struct {
 	Created    bool
 }
 
-// AttachmentStore is the transactional metadata boundary. Implementations
-// must keep the first attachment row and its River task in one PostgreSQL
-// transaction. Object bytes are written before this call; the application
-// removes the fresh object on ordinary registration failures.
+// ErrAttachmentRegistrationAborted means the attempted object cannot have
+// been registered. Other registration errors may represent a lost receipt.
+var ErrAttachmentRegistrationAborted = errors.New("attachment registration aborted")
+
+// AttachmentStore commits registration, its audit, and its task atomically.
+// Registration and retirement must serialize on the upload reservation.
+// A retired or missing reservation cannot register an attachment.
 type AttachmentStore interface {
+	ReserveAttachmentUpload(ctx context.Context, objectKey string) error
+	FindAttachmentRegistration(ctx context.Context, ownerID uuid.UUID, idempotencyKey, requestHash string) (AttachmentRegistrationOutcome, error)
 	RegisterAttachmentAndEnqueue(ctx context.Context, value attachment.Attachment, entry audit.Entry, args ProcessAttachmentArgs, idempotencyKey, requestHash string) (AttachmentRegistrationOutcome, error)
+	ExpiredAttachmentUploads(ctx context.Context, limit int) ([]string, error)
+	RetireAttachmentUpload(ctx context.Context, objectKey string) (bool, error)
+	ForgetAttachmentUpload(ctx context.Context, objectKey string) error
 	GetAttachment(ctx context.Context, actor identity.User, id uuid.UUID) (attachment.Attachment, error)
 	GetAttachmentForProcessing(ctx context.Context, id uuid.UUID) (attachment.Attachment, error)
 	ListDiagnosticSessionAttachments(ctx context.Context, actor identity.User, sessionID uuid.UUID, query AttachmentListQuery) (AttachmentList, error)

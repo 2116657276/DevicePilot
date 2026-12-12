@@ -9,6 +9,7 @@ import (
 
 	"github.com/2116657276/DevicePilot/internal/adapters/memory"
 	. "github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/attachment"
 	"github.com/2116657276/DevicePilot/internal/domain/audit"
 )
@@ -57,6 +58,12 @@ func TestAttachmentReplayAfterLostCommitReceipt(t *testing.T) {
 	t.Logf("attachment=%s task=%v object_exists=%t", replay.Attachment.ID, replay.Task.ID, exists)
 	if !exists || !bytes.Equal(content, command.Content) {
 		t.Fatal("replayed attachment must reference the original readable bytes")
+	}
+	if err := objects.Delete(ctx, replay.Attachment.ObjectKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attachments.Upload(ctx, command); !errors.Is(err, domain.ErrDependency) {
+		t.Fatalf("a historical missing object must not be replayed as available: %v", err)
 	}
 }
 

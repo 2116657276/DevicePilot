@@ -45,14 +45,28 @@ func (s *Store) Put(ctx context.Context, key, contentType string, content []byte
 	if err != nil {
 		return application.StoredObject{}, err
 	}
+	stored, err := s.StatAttachment(ctx, key)
+	if err != nil {
+		return application.StoredObject{}, err
+	}
+	if stored.Size != int64(len(content)) || !strings.EqualFold(stored.SHA256, digest) {
+		return application.StoredObject{}, domain.ErrConflict
+	}
+	stored.ContentType = contentType
+	return stored, nil
+}
+
+func (s *Store) StatAttachment(ctx context.Context, key string) (application.StoredObject, error) {
+	if s == nil || s.client == nil || strings.TrimSpace(key) == "" {
+		return application.StoredObject{}, domain.ErrValidation
+	}
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
 	if err != nil {
 		return application.StoredObject{}, err
 	}
-	if info.Size != int64(len(content)) || !strings.EqualFold(info.Metadata.Get("X-Amz-Meta-Sha256"), digest) {
-		return application.StoredObject{}, domain.ErrConflict
-	}
-	return application.StoredObject{Key: key, ContentType: contentType, Size: info.Size, SHA256: digest}, nil
+	return application.StoredObject{
+		Key: key, ContentType: info.ContentType, Size: info.Size, SHA256: info.Metadata.Get("X-Amz-Meta-Sha256"),
+	}, nil
 }
 
 func (s *Store) PresignGet(ctx context.Context, key string, expiry time.Duration) (string, error) {

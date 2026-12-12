@@ -19,9 +19,17 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 )
 
+const attachmentUploadAction = "diagnostic_attachment_upload"
+
 const attachmentSelect = `SELECT id, session_id, work_order_id, owner_id, object_key, file_name, media_type, size_bytes, sha256, status, task_id, failure_reason, created_at, updated_at, processed_at FROM diagnostic_attachments`
 
-func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachment.Attachment, entry audit.Entry, args application.ProcessAttachmentArgs, idempotencyKey, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachment.Attachment, entry audit.Entry, args application.ProcessAttachmentArgs, idempotencyKey, requestHash string) (outcome application.AttachmentRegistrationOutcome, err error) {
+	commitSent := false
+	defer func() {
+		if err != nil && (!commitSent || errors.Is(err, pgx.ErrTxCommitRollback)) {
+			err = fmt.Errorf("%w: %w", application.ErrAttachmentRegistrationAborted, err)
+		}
+	}()
 	if s == nil || s.Pool == nil || s.attachmentTaskInserter == nil {
 		return application.AttachmentRegistrationOutcome{}, domain.ErrDependency
 	}
@@ -36,33 +44,22 @@ func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachme
 		return application.AttachmentRegistrationOutcome{}, err
 	}
 	defer rollback(ctx, tx)
-	if err := acquireIdempotencyLock(ctx, tx, value.OwnerID, "diagnostic_attachment_upload", idempotencyKey); err != nil {
+	if err := acquireIdempotencyLock(ctx, tx, value.OwnerID, attachmentUploadAction, idempotencyKey); err != nil {
 		return application.AttachmentRegistrationOutcome{}, err
 	}
-	var existingHash string
-	var existingResponse []byte
-	err = tx.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, value.OwnerID, "diagnostic_attachment_upload", idempotencyKey).Scan(&existingHash, &existingResponse)
-	if err == nil {
-		if existingHash != requestHash {
-			return application.AttachmentRegistrationOutcome{}, domain.ErrIdempotencyConflict
-		}
-		var replay struct {
-			AttachmentID uuid.UUID `json:"attachmentId"`
-			TaskID       int64     `json:"taskId"`
-			TaskKind     string    `json:"taskKind"`
-			TaskState    string    `json:"taskState"`
-		}
-		if err := json.Unmarshal(existingResponse, &replay); err != nil {
-			return application.AttachmentRegistrationOutcome{}, err
-		}
-		existing, err := queryAttachmentTx(ctx, tx, replay.AttachmentID)
-		if err != nil {
-			return application.AttachmentRegistrationOutcome{}, err
-		}
-		return application.AttachmentRegistrationOutcome{Attachment: existing, Task: application.EnqueuedTask{ID: replay.TaskID, Kind: replay.TaskKind, State: replay.TaskState}, Created: false}, nil
-	}
+	replay, err := findAttachmentRegistration(ctx, tx, value.OwnerID, idempotencyKey, requestHash)
 	if !errors.Is(err, pgx.ErrNoRows) {
+		return replay, err
+	}
+	// Consuming the reservation and registering the attachment is one atomic
+	// transition. Cleanup can only retire a reservation registration did not consume.
+	consumed, err := tx.Exec(ctx, `DELETE FROM diagnostic_attachment_uploads
+		WHERE object_key = $1 AND NOT retired AND expires_at > clock_timestamp()`, value.ObjectKey)
+	if err != nil {
 		return application.AttachmentRegistrationOutcome{}, err
+	}
+	if consumed.RowsAffected() != 1 {
+		return application.AttachmentRegistrationOutcome{}, domain.ErrDependency
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO diagnostic_attachments (id, session_id, work_order_id, owner_id, object_key, file_name, media_type, size_bytes, sha256, status, idempotency_key, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, value.ID, nullableUUID(value.SessionID), nullableUUID(value.WorkOrderID), value.OwnerID, value.ObjectKey, value.FileName, value.MediaType, value.SizeBytes, value.SHA256, value.Status, idempotencyKey, value.CreatedAt, value.UpdatedAt); err != nil {
 		return application.AttachmentRegistrationOutcome{}, translateDBError(err)
@@ -86,9 +83,10 @@ func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachme
 	if err != nil {
 		return application.AttachmentRegistrationOutcome{}, err
 	}
-	if err := insertIdempotency(ctx, tx, value.OwnerID, "diagnostic_attachment_upload", value.ID, idempotencyKey, requestHash, response, value.CreatedAt); err != nil {
+	if err := insertIdempotency(ctx, tx, value.OwnerID, attachmentUploadAction, value.ID, idempotencyKey, requestHash, response, value.CreatedAt); err != nil {
 		return application.AttachmentRegistrationOutcome{}, err
 	}
+	commitSent = true
 	if err := tx.Commit(ctx); err != nil {
 		return application.AttachmentRegistrationOutcome{}, err
 	}
@@ -96,8 +94,80 @@ func (s *Store) RegisterAttachmentAndEnqueue(ctx context.Context, value attachme
 	return application.AttachmentRegistrationOutcome{Attachment: value, Task: task, Created: true}, nil
 }
 
-func queryAttachmentTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (attachment.Attachment, error) {
-	return scanAttachment(tx.QueryRow(ctx, attachmentSelect+` WHERE id = $1`, id))
+type attachmentQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (s *Store) FindAttachmentRegistration(ctx context.Context, ownerID uuid.UUID, key, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+	outcome, err := findAttachmentRegistration(ctx, s.Pool, ownerID, key, requestHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = domain.ErrNotFound
+	}
+	return outcome, err
+}
+
+func findAttachmentRegistration(ctx context.Context, db attachmentQueryer, ownerID uuid.UUID, key, requestHash string) (application.AttachmentRegistrationOutcome, error) {
+	var storedHash string
+	var response []byte
+	err := db.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records
+		WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3`, ownerID, attachmentUploadAction, key).Scan(&storedHash, &response)
+	if err != nil {
+		return application.AttachmentRegistrationOutcome{}, err
+	}
+	if storedHash != requestHash {
+		return application.AttachmentRegistrationOutcome{}, domain.ErrIdempotencyConflict
+	}
+	var replay struct {
+		AttachmentID uuid.UUID `json:"attachmentId"`
+		TaskID       int64     `json:"taskId"`
+		TaskKind     string    `json:"taskKind"`
+		TaskState    string    `json:"taskState"`
+	}
+	if err := json.Unmarshal(response, &replay); err != nil {
+		return application.AttachmentRegistrationOutcome{}, err
+	}
+	existing, err := scanAttachment(db.QueryRow(ctx, attachmentSelect+` WHERE id = $1 AND owner_id = $2`, replay.AttachmentID, ownerID))
+	if errors.Is(err, domain.ErrNotFound) {
+		// The key has an existing result. It must not authorize a fresh write.
+		return application.AttachmentRegistrationOutcome{}, domain.ErrDependency
+	}
+	if err != nil {
+		return application.AttachmentRegistrationOutcome{}, err
+	}
+	return application.AttachmentRegistrationOutcome{
+		Attachment: existing,
+		Task:       application.EnqueuedTask{ID: replay.TaskID, Kind: replay.TaskKind, State: replay.TaskState},
+	}, nil
+}
+
+func (s *Store) ReserveAttachmentUpload(ctx context.Context, key string) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO diagnostic_attachment_uploads (object_key, expires_at, cleanup_after)
+		VALUES ($1, statement_timestamp() + interval '15 minutes', statement_timestamp() + interval '20 minutes')`, key)
+	return err
+}
+
+func (s *Store) ExpiredAttachmentUploads(ctx context.Context, limit int) ([]string, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT u.object_key FROM diagnostic_attachment_uploads u
+		WHERE u.cleanup_after <= statement_timestamp()
+		AND NOT EXISTS (SELECT 1 FROM diagnostic_attachments a WHERE a.object_key = u.object_key)
+		ORDER BY u.cleanup_after, u.object_key LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *Store) RetireAttachmentUpload(ctx context.Context, key string) (bool, error) {
+	tag, err := s.Pool.Exec(ctx, `UPDATE diagnostic_attachment_uploads u
+		SET retired = true, cleanup_after = clock_timestamp() + interval '1 minute'
+		WHERE u.object_key = $1 AND (NOT u.retired OR u.cleanup_after <= clock_timestamp())
+		AND NOT EXISTS (SELECT 1 FROM diagnostic_attachments a WHERE a.object_key = u.object_key)`, key)
+	return tag.RowsAffected() == 1, err
+}
+
+func (s *Store) ForgetAttachmentUpload(ctx context.Context, key string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM diagnostic_attachment_uploads WHERE object_key = $1 AND retired`, key)
+	return err
 }
 
 func scanAttachment(row rowScanner) (attachment.Attachment, error) {

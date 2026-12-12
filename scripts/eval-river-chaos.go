@@ -711,7 +711,7 @@ type failingAttachmentStore struct {
 
 func (f *failingAttachmentStore) RegisterAttachmentAndEnqueue(_ context.Context, value attachment.Attachment, _ audit.Entry, _ application.ProcessAttachmentArgs, _, _ string) (application.AttachmentRegistrationOutcome, error) {
 	f.capturedKey = value.ObjectKey
-	return application.AttachmentRegistrationOutcome{}, errors.New("injected postgres transaction failure")
+	return application.AttachmentRegistrationOutcome{}, errors.Join(application.ErrAttachmentRegistrationAborted, errors.New("injected postgres transaction failure"))
 }
 
 type failingKnowledgeStore struct {

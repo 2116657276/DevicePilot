@@ -43,6 +43,7 @@ func main() {
 
 	var handler application.KnowledgeRevisionJobHandler = application.UnavailableKnowledgeRevisionHandler{}
 	var attachmentHandler application.AttachmentJobHandler = application.UnavailableAttachmentHandler{}
+	var attachmentService *application.AttachmentService
 	var objectStore *minio.Store
 	var objectErr error
 	if cfg.MinIOEndpoint != "" && cfg.MinIOAccessKey != "" && cfg.MinIOSecretKey != "" {
@@ -76,7 +77,8 @@ func main() {
 				}
 			}
 		}
-		attachmentService, attachmentErr := application.NewAttachmentService(application.AttachmentServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes, ChaosProcessDelay: chaosDelay})
+		var attachmentErr error
+		attachmentService, attachmentErr = application.NewAttachmentService(application.AttachmentServiceOptions{Store: store, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, MaxBytes: cfg.AttachmentMaxBytes, ChaosProcessDelay: chaosDelay})
 		if attachmentErr != nil {
 			logger.Warn("attachment validation orchestration disabled", "error", attachmentErr)
 		} else {
@@ -107,6 +109,36 @@ func main() {
 		logger.Error("worker stopped during startup", "error", err)
 		os.Exit(1)
 	}
-	<-queue.Stopped()
+	if attachmentService != nil {
+		sweepCtx, cancel := context.WithCancel(signalCtx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			sweepAttachmentUploads(sweepCtx, attachmentService, logger)
+		}()
+		<-queue.Stopped()
+		cancel()
+		<-done
+	} else {
+		<-queue.Stopped()
+	}
 	logger.Info("worker stopped")
+}
+
+func sweepAttachmentUploads(ctx context.Context, service *application.AttachmentService, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		batchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := service.SweepAttachmentUploads(batchCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("attachment cleanup incomplete; expired uploads will be retried")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
