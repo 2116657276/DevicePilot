@@ -23,10 +23,15 @@ class ContractModel(BaseModel):
     )
 
 
+PAGE_BOUNDARY_PARSER_VERSION = "docling-v2"
+PAGE_BOUNDARY_PARSE_SCHEMA = "document.parse.v2"
+
+
 class ParsedBlock(ContractModel):
     kind: Literal["heading", "paragraph", "list", "table", "image"]
     text: str = ""
     page: int | None = Field(default=None, ge=1)
+    source_pages: tuple[int, ...] = ()
     section: str = ""
     heading_level: int | None = Field(default=None, ge=1, le=6)
     table_headers: list[str] = Field(default_factory=list)
@@ -90,6 +95,16 @@ class DocumentParseRequest(ContractModel):
     license_registered: bool = False
     model_matched: bool = False
     allow_external_processing: bool = False
+
+    @model_validator(mode="after")
+    def validate_parser_contract(self) -> DocumentParseRequest:
+        if self.parser_version == "docling-v1":
+            raise ValueError("docling-v1 requires the legacy parser")
+        if self.schema_version not in {"document.parse.v1", PAGE_BOUNDARY_PARSE_SCHEMA}:
+            raise ValueError("unsupported document parser schema")
+        if (self.schema_version == PAGE_BOUNDARY_PARSE_SCHEMA) != (self.parser_version == PAGE_BOUNDARY_PARSER_VERSION):
+            raise ValueError("document parser schema and version do not match")
+        return self
 
     @field_validator("file_media_type")
     @classmethod

@@ -100,7 +100,7 @@ func TestRealKnowledgeIngestion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build processing service: %v", err)
 	}
-	processor := application.KnowledgeRevisionProcessor{Service: baseService, Parser: parser, Actor: actor, ParserVersion: "docling-v1"}
+	processor := application.KnowledgeRevisionProcessor{Service: baseService, Parser: parser, Actor: actor, ParserVersion: knowledge.DefaultDoclingParserVersion}
 	queue, err := riveradapter.New(riveradapter.Options{Pool: store.Pool, Handler: processor, MaxWorkers: 1, JobTimeout: 5 * time.Minute, MaxAttempts: 2})
 	if err != nil {
 		t.Fatalf("build River worker: %v", err)
@@ -200,7 +200,7 @@ func TestRealKnowledgeIngestion(t *testing.T) {
 	if err := store.Pool.QueryRow(ctx, `SELECT parser_version, index_batch_id FROM document_revisions WHERE id = $1`, registered.Revision.ID).Scan(&parserVersion, &indexBatchID); err != nil {
 		t.Fatalf("read revision metadata: %v", err)
 	}
-	if strings.TrimSpace(parserVersion) == "" || parserVersion != "docling-v1" || indexBatchID != batchID {
+	if strings.TrimSpace(parserVersion) == "" || parserVersion != knowledge.DefaultDoclingParserVersion || indexBatchID != batchID {
 		t.Fatalf("revision metadata = parser %q batch %q, embedding batch %q", parserVersion, indexBatchID, batchID)
 	}
 	var taskCount int

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from html.parser import HTMLParser
 from io import BytesIO
 from typing import Protocol
@@ -9,12 +9,12 @@ from uuid import uuid4
 
 from app.embeddings.service import EmbeddingProvider
 from app.parsing.contracts import (
-	DocumentParseRequest,
-	EmbeddingResult,
-	ParsedBlock,
-	ParsedChunk,
-	ParsedDocument,
-	ParseQuality,
+    DocumentParseRequest,
+    EmbeddingResult,
+    ParsedBlock,
+    ParsedChunk,
+    ParsedDocument,
+    ParseQuality,
     garbled_ratio,
     normalize_text,
 )
@@ -66,34 +66,31 @@ class DoclingLibraryBackend:
         )
         document = result.document.export_to_dict()
         blocks: list[ParsedBlock] = []
-        for item in document.get("texts", []):
+        for group, item in _docling_items(document):
+            pages = _docling_pages(item)
+            page = pages[0] if len(pages) == 1 else None
+            if group == "tables":
+                rows = _docling_rows(item)
+                text = str(item.get("text") or item.get("markdown") or "")
+                if rows or text.strip():
+                    blocks.append(ParsedBlock(
+                        kind="table", text=text, table_rows=rows, page=page, source_pages=pages,
+                    ))
+                continue
             text = str(item.get("text") or item.get("orig") or "").strip()
             if not text:
                 continue
             label = str(item.get("label") or "text")
-            page = _docling_page(item)
             if label in {"title", "section_header"}:
-                blocks.append(ParsedBlock(kind="heading", text=text, page=page, section=text))
+                blocks.append(ParsedBlock(kind="heading", text=text, page=page, source_pages=pages))
             elif "list" in label:
-                blocks.append(ParsedBlock(kind="list", text=text, page=page, section="Document"))
+                blocks.append(ParsedBlock(kind="list", text=text, page=page, source_pages=pages))
             else:
-                blocks.append(ParsedBlock(kind="paragraph", text=text, page=page, section="Document"))
-        for table in document.get("tables", []):
-            text = str(table.get("text") or table.get("markdown") or "").strip()
-            if text:
-                blocks.append(
-                    ParsedBlock(
-                        kind="table",
-                        text=text,
-                        page=_docling_page(table),
-                        section="Document",
-                        table_headers=[text],
-                    )
-                )
+                blocks.append(ParsedBlock(kind="paragraph", text=text, page=page, source_pages=pages))
         if not blocks:
             markdown = result.document.export_to_markdown().strip()
             if markdown:
-                blocks.append(ParsedBlock(kind="paragraph", text=markdown, page=1, section="Document"))
+                blocks.append(ParsedBlock(kind="paragraph", text=markdown, section="Document"))
         if not blocks and media_type == "text/html":
             blocks = parse_html_payload(payload)
         if not blocks and media_type != "application/pdf":
@@ -160,15 +157,53 @@ def parse_html_payload(payload: bytes) -> list[ParsedBlock]:
     return parser.blocks
 
 
-def _docling_page(item: object) -> int | None:
-    if not isinstance(item, dict):
-        return None
-    for provenance in item.get("prov", []):
-        if isinstance(provenance, dict):
-            page = provenance.get("page_no")
-            if isinstance(page, int) and page >= 1:
-                return page
-    return None
+def _docling_items(document: dict) -> Iterator[tuple[str, dict]]:
+    # Docling stores texts and tables separately. Its body references supply
+    # their actual reading order, including tables nested inside groups.
+    seen: set[tuple[str, int]] = set()
+
+    def walk(node: dict) -> Iterator[tuple[str, dict]]:
+        for child in node.get("children", []):
+            parts = child.get("$ref", "").split("/")
+            if len(parts) != 3 or parts[0] != "#" or not parts[2].isdigit():
+                continue
+            group, index = parts[1], int(parts[2])
+            if group not in {"texts", "tables", "groups"}:
+                continue
+            items = document.get(group, [])
+            if index >= len(items) or (group, index) in seen:
+                continue
+            seen.add((group, index))
+            item = items[index]
+            if group != "groups":
+                yield group, item
+            yield from walk(item)
+
+    yield from walk(document.get("body", {}))
+    for group in ("texts", "tables"):
+        for index, item in enumerate(document.get(group, [])):
+            if (group, index) not in seen:
+                yield group, item
+
+
+def _docling_pages(item: dict) -> tuple[int, ...]:
+    return tuple(sorted({
+        page for p in item.get("prov", [])
+        if isinstance(p, dict) and isinstance(page := p.get("page_no"), int) and page >= 1
+    }))
+
+
+def _docling_rows(item: dict) -> list[list[str]]:
+    data = item.get("data") or {}
+    rows: dict[int, dict[int, str]] = {}
+    for cell in data.get("table_cells", []):
+        row, col = cell.get("start_row_offset_idx"), cell.get("start_col_offset_idx")
+        if isinstance(row, int) and isinstance(col, int) and row >= 0 and col >= 0:
+            rows.setdefault(row, {})[col] = str(cell.get("text") or "")
+    if not rows:
+        return []
+    width = max(max(row) for row in rows.values()) + 1
+    return [[cells.get(col, "") for col in range(width)] for _, cells in sorted(rows.items())]
 
 
 class PlainTextParser:
@@ -199,24 +234,29 @@ def parse_document(
         if text:
             blocks = [ParsedBlock(kind="paragraph", text=text, section="Document")]
             chunks = chunk_blocks(blocks, request, max_chunk_chars=max_chunk_chars)
-    texts = [chunk.content for chunk in chunks]
+    # Keep every occurrence for citations, with one inference per distinct input.
+    texts = list(dict.fromkeys(chunk.content for chunk in chunks))
+    if not texts:
+        raise ValueError("document contains no usable text")
     vectors = embedder.embed(texts)
-    if len(vectors) != len(chunks):
+    if len(vectors) != len(texts):
         raise ValueError("embedding provider returned a different number of vectors")
+    by_text = dict(zip(texts, vectors, strict=True))
     embeddings = [
         EmbeddingResult(
             chunk_id=chunk.chunk_id,
             model=embedder.model,
             model_version=embedder.model_version,
             dimensions=embedder.dimensions,
-            vector=vector,
+            vector=by_text[chunk.content],
             batch_id=embedder.batch_id,
             normalized=embedder.normalized,
         )
-        for chunk, vector in zip(chunks, vectors, strict=True)
+        for chunk in chunks
     ]
     quality = assess_quality(blocks, chunks, request)
     return ParsedDocument(
+        schema_version=request.schema_version,
         revision_id=request.revision_id,
         content_sha256=actual_hash,
         parser_version=request.parser_version,
@@ -232,66 +272,76 @@ def chunk_blocks(
     *,
     max_chunk_chars: int = 1800,
 ) -> list[ParsedChunk]:
+    if max_chunk_chars < 1:
+        raise ValueError("chunk size must be positive")
     chunks: list[ParsedChunk] = []
-    current: list[str] = []
-    current_title = "Document"
-    current_section = "Document"
-    current_page: int | None = None
+    pending = ""
+    section = "Document"
+    location: tuple[int | None, str] = (None, section)
 
     def flush() -> None:
-        if not current:
+        nonlocal pending
+        if not pending:
             return
-        content = normalize_text("\n".join(current))
-        if content:
-            chunks.append(
-                ParsedChunk(
-                    chunk_id=uuid4(),
-                    revision_id=request.revision_id,
-                    chunk_index=len(chunks),
-                    title=current_title,
-                    section=current_section,
-                    page=current_page,
-                    content=content,
-                    language=request.language,
-                    parser_version=request.parser_version,
-                    applicable_models=list(request.applicable_models),
-                )
-            )
-        current.clear()
+        page, chunk_section = location
+        chunks.append(ParsedChunk(
+            chunk_id=uuid4(),
+            revision_id=request.revision_id,
+            chunk_index=len(chunks),
+            title=section[:400],
+            section=chunk_section,
+            page=page,
+            content=pending,
+            language=request.language,
+            parser_version=request.parser_version,
+            applicable_models=list(request.applicable_models),
+        ))
+        pending = ""
 
     for block in blocks:
         if block.kind == "heading":
             flush()
-            current_title = normalize_text(block.text) or current_title
-            current_section = block.section or current_title
-            current_page = block.page
-            continue
-        text = block.text
-        if block.kind == "table":
-            rows = [block.table_headers, *block.table_rows]
-            text = "\n".join(" | ".join(normalize_text(cell) for cell in row) for row in rows if row)
-        text = normalize_text(text)
-        if not text:
-            continue
-        if current and len("\n".join(current)) + len(text) + 1 > max_chunk_chars:
+            section = normalize_text(block.section or block.text) or section
+            if len(normalize_text(block.text)) <= min(400, max_chunk_chars):
+                continue
+        pages = block.source_pages
+        # A merged Docling item may carry several pages without text offsets.
+        # Preserve its source range without attributing it to a single page.
+        suffix = f" [pp. {pages[0]}–{pages[-1]}]" if len(pages) > 1 else ""
+        page = None if suffix else block.page
+        block_section = section if block.section in {"", "Document"} else normalize_text(block.section) or section
+        next_location = (page, block_section[:400 - len(suffix)] + suffix)
+        if next_location != location or block.kind == "table":
             flush()
-        current.append(text)
-        current_page = current_page or block.page
+            location = next_location
+        rows = [block.table_headers, *block.table_rows] if block.kind == "table" else []
+        segments = [" | ".join(normalize_text(cell) for cell in row).strip() for row in rows if row]
+        if not segments:
+            segments = [normalize_text(block.text)]
+        separator = "\n" if block.kind == "table" else " "
+        for segment in segments:
+            for part in _split_text(segment, max_chunk_chars):
+                if pending and len(pending) + len(separator) + len(part) > max_chunk_chars:
+                    flush()
+                pending = pending + separator + part if pending else part
+        if block.kind == "table":
+            flush()
     flush()
-    # Some PDFs contain duplicated text blocks (for example a presentation
-    # export can repeat the same footer or page body). Keep the first
-    # traceable occurrence instead of sending duplicate content to the
-    # embedding service and failing the Go quality gate. Reindex after the
-    # deterministic de-duplication so chunk ordering remains contiguous.
-    deduplicated: list[ParsedChunk] = []
-    seen_hashes: set[str] = set()
-    for chunk in chunks:
-        if chunk.content_hash in seen_hashes:
-            continue
-        seen_hashes.add(chunk.content_hash)
-        chunk.chunk_index = len(deduplicated)
-        deduplicated.append(chunk)
-    return deduplicated
+    return chunks
+
+
+def _split_text(text: str, limit: int) -> Iterator[str]:
+    start = 0
+    while start < len(text):
+        end = min(start + limit, len(text))
+        if end < len(text):
+            boundary = text.rfind(" ", start + limit // 2, end)
+            if boundary > start:
+                end = boundary + 1
+        part = text[start:end].strip()
+        if part:
+            yield part
+        start = end
 
 
 def assess_quality(blocks: Sequence[ParsedBlock], chunks: Sequence[ParsedChunk], request: DocumentParseRequest) -> ParseQuality:
@@ -300,13 +350,12 @@ def assess_quality(blocks: Sequence[ParsedBlock], chunks: Sequence[ParsedChunk],
     table_damage = any(block.kind == "table" and any(len(row) != len(block.table_headers) for row in block.table_rows) for block in blocks if block.table_headers)
     media_type = normalized_media_type(request.file_media_type)
     warnings: list[str] = []
-    if chunks and not any(block.page for block in blocks) and media_type == "application/pdf":
+    if chunks and not any(block.page or block.source_pages for block in blocks) and media_type == "application/pdf":
         warnings.append("document has no page metadata")
     return ParseQuality(
         empty_document=not bool(full_text.strip()),
         garbled_ratio=garbled_ratio(full_text),
-        pages=max((block.page or 0 for block in blocks), default=0),
-        duplicate_hash=len({chunk.content_hash for chunk in chunks}) != len(chunks),
+        pages=max((max(block.source_pages, default=block.page or 0) for block in blocks), default=0),
         table_damage=table_damage,
         ocr_confidence=min(confidences) if confidences else None,
         model_matched=request.model_matched,

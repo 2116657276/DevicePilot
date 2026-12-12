@@ -25,6 +25,7 @@ import (
 
 const (
 	DocumentParseSchemaVersion = "document.parse.v1"
+	pageBoundaryParseSchema    = "document.parse.v2"
 	documentParsePath          = "/internal/v1/documents/parse"
 	defaultParserTimeout       = 5 * time.Minute
 	defaultMaxResponseBytes    = 64 * 1024 * 1024
@@ -84,8 +85,12 @@ func (p *DocumentParser) Parse(ctx context.Context, request application.Document
 	// fields. A nil Go slice would otherwise be encoded as JSON null, which
 	// rejects generic firmware-ecosystem documents whose model scope is empty.
 	applicableModels := append([]string{}, request.ApplicableModels...)
+	schema := DocumentParseSchemaVersion
+	if request.ParserVersion == knowledge.DefaultDoclingParserVersion {
+		schema = pageBoundaryParseSchema
+	}
 	payload, err := json.Marshal(parseRequestWire{
-		SchemaVersion:           DocumentParseSchemaVersion,
+		SchemaVersion:           schema,
 		RevisionID:              request.RevisionID,
 		ObjectURL:               request.ObjectURL,
 		ContentSHA256:           strings.ToLower(request.ContentSHA256),
@@ -128,6 +133,9 @@ func (p *DocumentParser) Parse(ctx context.Context, request application.Document
 	}
 	if err := ensureJSONEOF(decoder); err != nil {
 		return knowledge.ParsedDocument{}, fmt.Errorf("%w: invalid parser response: %v", domain.ErrConflict, err)
+	}
+	if wire.SchemaVersion != schema || wire.ParserVersion != request.ParserVersion {
+		return knowledge.ParsedDocument{}, fmt.Errorf("%w: parser contract version does not match the request", domain.ErrConflict)
 	}
 	parsed, err := wire.toDomain()
 	if err != nil {
@@ -241,7 +249,7 @@ type embeddingWire struct {
 }
 
 func (w parsedDocumentWire) toDomain() (knowledge.ParsedDocument, error) {
-	if w.SchemaVersion != DocumentParseSchemaVersion || w.RevisionID == uuid.Nil || !validSHA256(w.ContentSHA256) || strings.TrimSpace(w.ParserVersion) == "" || len(w.Chunks) == 0 || len(w.Chunks) != len(w.Embeddings) {
+	if w.RevisionID == uuid.Nil || !validSHA256(w.ContentSHA256) || strings.TrimSpace(w.ParserVersion) == "" || len(w.Chunks) == 0 || len(w.Chunks) != len(w.Embeddings) {
 		return knowledge.ParsedDocument{}, domain.ErrValidation
 	}
 	parsed := knowledge.ParsedDocument{

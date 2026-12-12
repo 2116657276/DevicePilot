@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 func TestDocumentParserUsesVersionedAuthenticatedContract(t *testing.T) {
@@ -214,4 +216,32 @@ type contextBlockingRoundTripper struct{}
 func (contextBlockingRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
 	<-request.Context().Done()
 	return nil, request.Context().Err()
+}
+
+func TestDocumentParserRejectsLegacyWorkerForPageBoundaryVersion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request parseRequestWire
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if request.SchemaVersion != pageBoundaryParseSchema {
+			t.Errorf("request schema = %q", request.SchemaVersion)
+		}
+		// The legacy Python implementation echoes the parser label but uses v1.
+		_ = json.NewEncoder(w).Encode(parsedDocumentWire{SchemaVersion: DocumentParseSchemaVersion, ParserVersion: request.ParserVersion})
+	}))
+	defer server.Close()
+	parser, err := NewDocumentParser(DocumentParserOptions{BaseURL: server.URL, SharedSecret: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = parser.Parse(context.Background(), application.DocumentParseRequest{
+		RevisionID: uuid.New(), ObjectURL: "https://storage.example.test/object", ContentSHA256: strings.Repeat("a", 64),
+		ParserVersion: knowledge.DefaultDoclingParserVersion, Language: "en", FileMediaType: "text/plain",
+	})
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "parser contract version") {
+		t.Fatalf("legacy worker response error = %v", err)
+	}
 }

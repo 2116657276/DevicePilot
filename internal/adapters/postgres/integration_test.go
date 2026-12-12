@@ -554,6 +554,13 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 	if _, err := store.Pool.Exec(ctx, `INSERT INTO document_chunks (id, revision_id, chunk_index, title, section, page, content, content_hash, language, parser_version, applicable_models) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`, chunkID, revisionID, 0, "Temperature", "Safety", 1, content, contentHash, "en", "r5-test", `["Ender-3 V2"]`); err != nil {
 		t.Fatal(err)
 	}
+	secondChunkID := uuid.New()
+	if _, err := store.Pool.Exec(ctx, `INSERT INTO document_chunks
+		(id, revision_id, chunk_index, title, section, page, content, content_hash, language, parser_version, applicable_models)
+		SELECT $1, revision_id, 1, title, section, page, content, content_hash, language, parser_version, applicable_models
+		FROM document_chunks WHERE id = $2`, secondChunkID, chunkID); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM retrieval_citations WHERE diagnostic_message_id IN (SELECT id FROM diagnostic_messages WHERE session_id = $1)`, sessionID)
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM tool_executions WHERE agent_run_id IN (SELECT id FROM agent_runs WHERE session_id = $1)`, sessionID)
@@ -571,7 +578,7 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, actorID)
 	})
 
-	citation := diagnosis.Citation{DocumentID: documentID, RevisionID: revisionID, Title: "R5 citation source", Section: "Safety", Page: 1, SourceURL: "https://example.test/r5-citation", Excerpt: "citation excerpt"}
+	citation := diagnosis.Citation{DocumentID: documentID, RevisionID: revisionID, Title: "R5 citation source", Section: "Safety", Page: 1, ChunkID: secondChunkID.String(), ContentHash: contentHash, SourceURL: "https://example.test/r5-citation", Excerpt: "citation excerpt"}
 	result := diagnosis.Result{Summary: "已找到可访问的固定引用。", Steps: []string{"先核对设备状态。"}, UserSteps: []string{"保持设备处于安全状态。"}, Risks: []string{"现场状态仍需人工确认。"}, Uncertainty: []string{"固定测试资料不替代现场判断。"}, Citations: []diagnosis.Citation{citation}, ToolSummaries: []diagnosis.ToolSummary{{ToolName: "search_knowledge", Status: "success", ParameterHash: hashBytes([]byte("r5-citation-parameters")), CitationCount: 1, ResultSummary: "items=1, citations=1"}}}
 	record := application.DiagnosticRecord{Actor: actor, MessageID: messageID, SessionID: sessionID, DeviceID: deviceID, Content: "R5 citation fixture", IdempotencyKey: "r5-citation-key-0001", RequestHash: hashBytes([]byte("r5-citation-request-1")), Result: result, CreatedAt: now, Agent: application.AgentRunRecord{ID: runID, Provider: "fixed", Model: "r5-fixed", SchemaVersion: "agent.result.v1", InputHash: hashBytes([]byte("r5-citation-request-1")), Status: "succeeded", StartedAt: now, FinishedAt: now, CreatedAt: now}, Audit: audit.Entry{ID: uuid.New(), ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now}}
 	draftID := uuid.New()
@@ -613,6 +620,11 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 	if citationCount != 1 || accessibleCount != 1 {
 		t.Fatalf("citation persistence = count:%d accessible:%d", citationCount, accessibleCount)
 	}
+	var citedChunkID uuid.UUID
+	if err := store.Pool.QueryRow(ctx, `SELECT chunk_id FROM retrieval_citations WHERE diagnostic_message_id = $1`, messageID).Scan(&citedChunkID); err != nil || citedChunkID != secondChunkID {
+		t.Fatalf("persist repeated text against the cited occurrence: expected second=%t error=%v", citedChunkID == secondChunkID, err)
+	}
+	t.Log("identical text on the same page persisted against the explicit second chunk ID")
 	if _, err := store.Pool.Exec(ctx, `UPDATE document_revisions SET status = $1, updated_at = $2 WHERE id = $3`, knowledge.RevisionRevoked, now, revisionID); err != nil {
 		t.Fatal(err)
 	}

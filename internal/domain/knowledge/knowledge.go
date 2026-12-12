@@ -478,6 +478,8 @@ func (p ParsedDocument) ValidateShape() error {
 	return p.validateShape()
 }
 
+const DefaultDoclingParserVersion = "docling-v2"
+
 const KeywordOnlyIndexBatch = "keyword-only"
 
 func (p ParsedDocument) ValidateKeywordOnlyAgainst(revision DocumentRevision) error {

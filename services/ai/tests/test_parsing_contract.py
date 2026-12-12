@@ -90,7 +90,7 @@ def test_table_shape_damage_is_kept_as_a_quality_signal() -> None:
     assert parsed.quality.pages == 2
 
 
-def test_chunk_blocks_deduplicates_exact_pdf_blocks_and_reindexes() -> None:
+def test_repeated_pdf_footer_keeps_both_pages_and_one_encoding() -> None:
     request = request_for(b"duplicate block fixture")
     blocks = [
         ParsedBlock(kind="heading", text="Page one", section="Page one", page=1),
@@ -101,10 +101,25 @@ def test_chunk_blocks_deduplicates_exact_pdf_blocks_and_reindexes() -> None:
         ParsedBlock(kind="paragraph", text="Unique instruction", section="Page three", page=3),
     ]
 
-    chunks = chunk_blocks(blocks, request)
+    class FooterParser:
+        def parse(self, *_args, **_kwargs):
+            return blocks
 
-    assert [chunk.chunk_index for chunk in chunks] == [0, 1]
-    assert [chunk.content for chunk in chunks] == ["Repeated footer", "Unique instruction"]
+    class CountingEmbedder(FakeEmbedder):
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            assert texts == ["Repeated footer", "Unique instruction"]
+            return super().embed(texts)
+
+    parsed = parse_document(b"duplicate block fixture", request, FooterParser(), CountingEmbedder())
+    assert [(chunk.chunk_index, chunk.content, chunk.page) for chunk in parsed.chunks] == [
+        (0, "Repeated footer", 1),
+        (1, "Repeated footer", 2),
+        (2, "Unique instruction", 3),
+    ]
+    assert parsed.chunks[0].content_hash == parsed.chunks[1].content_hash
+    assert parsed.embeddings[0].vector == parsed.embeddings[1].vector
+    assert {embedding.chunk_id for embedding in parsed.embeddings} == {chunk.chunk_id for chunk in parsed.chunks}
+    assert not parsed.quality.duplicate_hash
 
 
 def test_docling_backend_maps_text_and_table_blocks_without_loading_at_import() -> None:
@@ -228,3 +243,81 @@ def test_chunk_blocks_preserves_text_from_both_pages(length: int) -> None:
     chunks = chunk_blocks(blocks, request_for((first + second).encode()))
 
     assert [(chunk.content, chunk.page) for chunk in chunks] == [(first, 2), (second, 3)]
+
+
+def test_chunk_blocks_retains_table_rows_and_bounds_a_long_cell() -> None:
+    blocks = [
+        ParsedBlock(kind="heading", text="Settings", page=1),
+        ParsedBlock(
+            kind="table", table_headers=["Name", "Value"],
+            table_rows=[["first", "fine"], ["large", "x" * 3900], ["last", "tail"]], page=2,
+        ),
+    ]
+    chunks = chunk_blocks(blocks, request_for(b"table"))
+    assert all(chunk.page == 2 and chunk.section == "Settings" for chunk in chunks)
+    assert all(len(chunk.content) <= 1800 for chunk in chunks)
+    assert chunks[0].content == "Name | Value\nfirst | fine"
+    assert "last | tail" in chunks[-1].content
+    assert sum(chunk.content.count("x") for chunk in chunks) == 3900
+
+
+def test_docling_reading_order_and_multi_page_provenance() -> None:
+    class Document:
+        def export_to_dict(self):
+            return {
+                "body": {"children": [{"$ref": "#/groups/0"}, {"$ref": "#/texts/1"}]},
+                "groups": [{"children": [{"$ref": "#/texts/0"}, {"$ref": "#/tables/0"}]}],
+                "texts": [
+                    {"label": "section_header", "text": "Settings", "prov": [{"page_no": 1}]},
+                    {"text": "Next", "prov": [{"page_no": 4}]},
+                ],
+                "tables": [{
+                    "prov": [{"page_no": 3}, {"page_no": 2}],
+                    "data": {"table_cells": [
+                        {"start_row_offset_idx": 0, "start_col_offset_idx": 0, "text": "name"},
+                        {"start_row_offset_idx": 0, "start_col_offset_idx": 1, "text": "value"},
+                        {"start_row_offset_idx": 1, "start_col_offset_idx": 0, "text": "Setting"},
+                        {"start_row_offset_idx": 1, "start_col_offset_idx": 1, "text": "Example"},
+                    ]},
+                }],
+            }
+
+    class Converter:
+        def convert(self, _stream):
+            return type("Result", (), {"document": Document()})()
+
+    payload = b"fixture"
+    request = request_for(payload).model_dump()
+    request.update(schema_version="document.parse.v2", parser_version="docling-v2")
+    parsed = parse_document(
+        payload, DocumentParseRequest(**request),
+        DoclingLibraryBackend(Converter()), FakeEmbedder(),
+    )
+    assert parsed.schema_version == "document.parse.v2"
+    assert parsed.quality.pages == 4
+    assert [(c.content, c.page, c.section) for c in parsed.chunks] == [
+        ("name | value\nSetting | Example", None, "Settings [pp. 2–3]"),
+        ("Next", 4, "Settings"),
+    ]
+
+
+def test_long_heading_keeps_text_and_does_not_set_next_page() -> None:
+    heading = "H" * 1900
+    chunks = chunk_blocks(
+        [ParsedBlock(kind="heading", text=heading, page=1), ParsedBlock(kind="paragraph", text="Body", page=2)],
+        request_for(b"heading"),
+    )
+    assert "".join(chunk.content for chunk in chunks[:-1]) == heading
+    assert all(len(chunk.title) <= 400 and len(chunk.section) <= 400 for chunk in chunks)
+    assert all(chunk.page == 1 for chunk in chunks[:-1])
+    assert chunks[-1].page == 2
+
+
+def test_docling_v2_requires_the_new_wire_version() -> None:
+    request = request_for(b"fixture").model_dump()
+    request["parser_version"] = "docling-v2"
+    with pytest.raises(ValueError, match="schema and version"):
+        DocumentParseRequest(**request)
+    request["parser_version"] = "docling-v1"
+    with pytest.raises(ValueError, match="requires the legacy parser"):
+        DocumentParseRequest(**request)

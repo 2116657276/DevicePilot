@@ -464,6 +464,10 @@ func insertRetrievalCitations(ctx context.Context, tx pgx.Tx, messageID uuid.UUI
 		var chunkID uuid.UUID
 		var contentHash string
 		page := citation.Page
+		var citedChunkID *uuid.UUID
+		if id, err := uuid.Parse(strings.TrimSpace(citation.ChunkID)); err == nil {
+			citedChunkID = &id
+		}
 		err := tx.QueryRow(ctx, `
 			SELECT c.id, c.content_hash
 			FROM document_chunks c
@@ -474,6 +478,8 @@ func insertRetrievalCitations(ctx context.Context, tx pgx.Tx, messageID uuid.UUI
 			  AND c.section = $3 AND strpos(c.content, $4) > 0
 			  AND src.canonical_url = $5
 			  AND ($6 = 0 OR c.page = $6)
+			  AND ($10::uuid IS NULL OR c.id = $10)
+			  AND ($11 = '' OR lower(c.content_hash) = lower($11))
 			  AND EXISTS (
 				  SELECT 1 FROM devices dev
 				  WHERE dev.id = $7
@@ -505,7 +511,7 @@ func insertRetrievalCitations(ctx context.Context, tx pgx.Tx, messageID uuid.UUI
 				    )
 				  )
 			ORDER BY c.chunk_index
-			LIMIT 1`, citation.RevisionID, citation.DocumentID, citation.Section, citation.Excerpt, citation.SourceURL, page, deviceID, string(actor.Role), actor.ID).Scan(&chunkID, &contentHash)
+			LIMIT 1`, citation.RevisionID, citation.DocumentID, citation.Section, citation.Excerpt, citation.SourceURL, page, deviceID, string(actor.Role), actor.ID, citedChunkID, strings.TrimSpace(citation.ContentHash)).Scan(&chunkID, &contentHash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
 		}
