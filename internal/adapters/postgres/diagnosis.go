@@ -34,62 +34,52 @@ func (s *Store) CreateDiagnosticSession(ctx context.Context, value diagnosis.Ses
 }
 
 const diagnosticClaimLease = 2 * time.Minute
+const diagnosticMessageAction = "diagnostic_message"
 
-func (s *Store) ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, now time.Time) (application.DiagnosticClaim, error) {
-	tx, err := s.Pool.Begin(ctx)
+func (s *Store) ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, clock application.Clock) (application.DiagnosticClaim, error) {
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return application.DiagnosticClaim{}, err
 	}
 	defer rollback(ctx, tx)
-
-	var existingHash string
-	var existingResponse []byte
-	err = tx.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, actor.ID, "diagnostic_message", idempotencyKey).Scan(&existingHash, &existingResponse)
-	if err == nil {
-		if existingHash != requestHash {
-			return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
-		}
-		var replay diagnosis.Result
-		if err := json.Unmarshal(existingResponse, &replay); err != nil {
-			return application.DiagnosticClaim{}, err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, idempotencyKey); err != nil {
-			return application.DiagnosticClaim{}, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return application.DiagnosticClaim{}, err
-		}
-		return application.DiagnosticClaim{Replay: &replay}, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	// Serialize the claim and result transactions around the initially absent
+	// idempotency record. No lock is held while the Agent runs.
+	if err := acquireIdempotencyLock(ctx, tx, actor.ID, diagnosticMessageAction, idempotencyKey); err != nil {
 		return application.DiagnosticClaim{}, err
 	}
-
-	token := uuid.New()
-	commandTag, err := tx.Exec(ctx, `INSERT INTO diagnostic_idempotency_claims (actor_id, idempotency_key, request_hash, claim_token, claimed_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (actor_id, idempotency_key) DO NOTHING`, actor.ID, idempotencyKey, requestHash, token, now.UTC())
+	response, replay, err := checkIdempotencyJSON(ctx, tx, actor.ID, diagnosticMessageAction, idempotencyKey, requestHash)
 	if err != nil {
-		return application.DiagnosticClaim{}, translateDBError(err)
+		return application.DiagnosticClaim{}, err
 	}
-	if commandTag.RowsAffected() == 1 {
-		if err := tx.Commit(ctx); err != nil {
+	if replay {
+		var result diagnosis.Result
+		if err := json.Unmarshal(response, &result); err != nil {
 			return application.DiagnosticClaim{}, err
 		}
-		return application.DiagnosticClaim{Token: token}, nil
+		return application.DiagnosticClaim{Replay: &result}, nil
 	}
 
 	var claimedHash string
 	var claimedAt time.Time
-	if err := tx.QueryRow(ctx, `SELECT request_hash, claimed_at FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2 FOR UPDATE`, actor.ID, idempotencyKey).Scan(&claimedHash, &claimedAt); err != nil {
+	err = tx.QueryRow(ctx, `SELECT request_hash, claimed_at FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2 FOR UPDATE`, actor.ID, idempotencyKey).Scan(&claimedHash, &claimedAt)
+	now := clock.Now().UTC()
+	switch {
+	case err == nil:
+		if claimedHash != requestHash {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
+		}
+		if claimedAt.Add(diagnosticClaimLease).After(now) {
+			return application.DiagnosticClaim{}, domain.ErrIdempotencyInProgress
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
 		return application.DiagnosticClaim{}, err
 	}
-	if claimedHash != requestHash {
-		return application.DiagnosticClaim{}, domain.ErrIdempotencyConflict
-	}
-	if claimedAt.Add(diagnosticClaimLease).After(now.UTC()) {
-		return application.DiagnosticClaim{}, domain.ErrIdempotencyInProgress
-	}
-	if _, err := tx.Exec(ctx, `UPDATE diagnostic_idempotency_claims SET claim_token = $3, claimed_at = $4 WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, idempotencyKey, token, now.UTC()); err != nil {
-		return application.DiagnosticClaim{}, err
+
+	token := uuid.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO diagnostic_idempotency_claims (actor_id, idempotency_key, request_hash, claim_token, claimed_at)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (actor_id, idempotency_key)
+		DO UPDATE SET claim_token = EXCLUDED.claim_token, claimed_at = EXCLUDED.claimed_at`, actor.ID, idempotencyKey, requestHash, token, now); err != nil {
+		return application.DiagnosticClaim{}, translateDBError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return application.DiagnosticClaim{}, err
@@ -245,27 +235,26 @@ func (s *Store) GetRecentDiagnosticMessages(ctx context.Context, actor identity.
 	return messages, nil
 }
 
-func (s *Store) RecordDiagnostic(ctx context.Context, record application.DiagnosticRecord) (diagnosis.Result, error) {
-	tx, err := s.Pool.Begin(ctx)
+func (s *Store) RecordDiagnostic(ctx context.Context, record application.DiagnosticRecord, clock application.Clock) (diagnosis.Result, error) {
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return diagnosis.Result{}, err
 	}
 	defer rollback(ctx, tx)
-	var existingHash string
-	var existingResponse []byte
-	err = tx.QueryRow(ctx, `SELECT request_hash, response_json FROM idempotency_records WHERE actor_id = $1 AND action = $2 AND idempotency_key = $3 FOR UPDATE`, record.Actor.ID, "diagnostic_message", record.IdempotencyKey).Scan(&existingHash, &existingResponse)
-	if err == nil {
-		if existingHash != record.RequestHash {
-			return diagnosis.Result{}, domain.ErrIdempotencyConflict
-		}
-		var result diagnosis.Result
-		if unmarshalErr := json.Unmarshal(existingResponse, &result); unmarshalErr != nil {
-			return diagnosis.Result{}, unmarshalErr
-		}
-		return result, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if err := acquireIdempotencyLock(ctx, tx, record.Actor.ID, diagnosticMessageAction, record.IdempotencyKey); err != nil {
 		return diagnosis.Result{}, err
+	}
+	// Consume the live claim before writing any business rows. A rollback
+	// restores it, and a late caller cannot replay through the write path.
+	tag, err := tx.Exec(ctx, `DELETE FROM diagnostic_idempotency_claims
+		WHERE actor_id = $1 AND idempotency_key = $2 AND request_hash = $3
+		  AND claim_token = $4 AND claimed_at > $5`,
+		record.Actor.ID, record.IdempotencyKey, record.RequestHash, record.ClaimToken, clock.Now().UTC().Add(-diagnosticClaimLease))
+	if err != nil {
+		return diagnosis.Result{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return diagnosis.Result{}, domain.ErrIdempotencyInProgress
 	}
 	persistedResult := application.RedactDiagnosticResult(record.Result)
 	resultJSON, err := json.Marshal(persistedResult)
@@ -355,7 +344,7 @@ func (s *Store) RecordDiagnostic(ctx context.Context, record application.Diagnos
 	if err := insertRetrievalCitations(ctx, tx, messageID, record.Actor, record.DeviceID, record.Result.Citations, record.CreatedAt); err != nil {
 		return diagnosis.Result{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), record.Actor.ID, "diagnostic_message", record.SessionID, record.IdempotencyKey, record.RequestHash, resultJSON, record.CreatedAt); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO idempotency_records (id, actor_id, action, object_id, idempotency_key, request_hash, response_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, uuid.New(), record.Actor.ID, diagnosticMessageAction, record.SessionID, record.IdempotencyKey, record.RequestHash, resultJSON, record.CreatedAt); err != nil {
 		return diagnosis.Result{}, translateDBError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

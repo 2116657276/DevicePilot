@@ -20,6 +20,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
+	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 	"github.com/2116657276/DevicePilot/internal/platform"
 )
 
@@ -315,6 +316,15 @@ func TestPostgresKnowledgeRegistrationRollsBackWhenTaskInsertFails(t *testing.T)
 	}
 }
 
+func claimDiagnosticRecord(t *testing.T, ctx context.Context, store *Store, record *application.DiagnosticRecord, clock application.Clock) {
+	t.Helper()
+	claim, err := store.ClaimDiagnostic(ctx, record.Actor, record.IdempotencyKey, record.RequestHash, clock)
+	if err != nil || claim.Token == uuid.Nil || claim.Replay != nil {
+		t.Fatalf("claim diagnostic record: token acquired=%t replay=%t error=%v", claim.Token != uuid.Nil, claim.Replay != nil, err)
+	}
+	record.ClaimToken = claim.Token
+}
+
 func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -383,7 +393,9 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 		},
 		Audit: audit.Entry{ID: uuid.New(), ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now},
 	}
-	if _, err := store.RecordDiagnostic(ctx, record); err != nil {
+	clock := concurrencyClock{now}
+	claimDiagnosticRecord(t, ctx, store, &record, clock)
+	if _, err := store.RecordDiagnostic(ctx, record, clock); err != nil {
 		t.Fatal(err)
 	}
 	var storedMessageJSON, storedIdempotencyJSON []byte
@@ -445,7 +457,8 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	nonCancelled.Agent.InputHash = nonCancelled.RequestHash
 	nonCancelled.Agent.CancellationReason = ""
 	nonCancelled.Audit.ID = uuid.New()
-	if _, err := store.RecordDiagnostic(ctx, nonCancelled); err != nil {
+	claimDiagnosticRecord(t, ctx, store, &nonCancelled, clock)
+	if _, err := store.RecordDiagnostic(ctx, nonCancelled, clock); err != nil {
 		t.Fatal(err)
 	}
 	var normalCancellationReason *string
@@ -455,7 +468,8 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	if normalCancellationReason != nil {
 		t.Fatalf("non-cancelled handoff persisted cancellation reason %q", *normalCancellationReason)
 	}
-	if _, err := store.RecordDiagnostic(ctx, record); err != nil {
+	replay, err := store.ClaimDiagnostic(ctx, actor, record.IdempotencyKey, record.RequestHash, clock)
+	if err != nil || replay.Replay == nil || replay.Replay.Summary != result.Summary {
 		t.Fatalf("idempotent diagnostic replay failed: %v", err)
 	}
 	var replayCount int
@@ -467,7 +481,7 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	}
 	conflict := record
 	conflict.RequestHash = hashBytes([]byte("r5-different-request"))
-	if _, err := store.RecordDiagnostic(ctx, conflict); !errors.Is(err, domain.ErrIdempotencyConflict) {
+	if _, err := store.ClaimDiagnostic(ctx, actor, conflict.IdempotencyKey, conflict.RequestHash, clock); !errors.Is(err, domain.ErrIdempotencyConflict) {
 		t.Fatalf("parameter conflict error = %v", err)
 	}
 
@@ -475,10 +489,12 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	rollbackMessageID := uuid.New()
 	rollback := record
 	rollback.MessageID = rollbackMessageID
-	rollback.IdempotencyKey = "r5-observability-key-0002"
+	rollback.IdempotencyKey = "r5-observability-key-0003"
+	rollback.Audit.ID = uuid.New()
 	rollback.Agent.ID = rollbackRunID
 	rollback.Result.ToolSummaries = []diagnosis.ToolSummary{{ToolName: "search_knowledge", Status: "success"}}
-	if _, err := store.RecordDiagnostic(ctx, rollback); err == nil {
+	claimDiagnosticRecord(t, ctx, store, &rollback, clock)
+	if _, err := store.RecordDiagnostic(ctx, rollback, clock); err == nil || errors.Is(err, domain.ErrIdempotencyInProgress) {
 		t.Fatal("missing parameter hash unexpectedly committed")
 	}
 	if err := store.Pool.QueryRow(ctx, `SELECT count(*) FROM agent_runs WHERE id = $1`, rollbackRunID).Scan(&replayCount); err != nil {
@@ -486,6 +502,10 @@ func TestPostgresDiagnosticObservabilityIsTransactionalAndIdempotent(t *testing.
 	}
 	if replayCount != 0 {
 		t.Fatalf("failed observability transaction left agent run: %d", replayCount)
+	}
+	var restoredToken uuid.UUID
+	if err := store.Pool.QueryRow(ctx, `SELECT claim_token FROM diagnostic_idempotency_claims WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, rollback.IdempotencyKey).Scan(&restoredToken); err != nil || restoredToken != rollback.ClaimToken {
+		t.Fatalf("observability rollback did not restore the claim: %v", err)
 	}
 }
 
@@ -546,6 +566,7 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM document_revisions WHERE id = $1`, revisionID)
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM knowledge_documents WHERE id = $1`, documentID)
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM knowledge_sources WHERE id = $1`, sourceID)
+		_, _ = store.Pool.Exec(ctx, `DELETE FROM work_orders WHERE owner_id = $1`, actorID)
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM devices WHERE id = $1`, deviceID)
 		_, _ = store.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, actorID)
 	})
@@ -553,9 +574,38 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 	citation := diagnosis.Citation{DocumentID: documentID, RevisionID: revisionID, Title: "R5 citation source", Section: "Safety", Page: 1, SourceURL: "https://example.test/r5-citation", Excerpt: "citation excerpt"}
 	result := diagnosis.Result{Summary: "已找到可访问的固定引用。", Steps: []string{"先核对设备状态。"}, UserSteps: []string{"保持设备处于安全状态。"}, Risks: []string{"现场状态仍需人工确认。"}, Uncertainty: []string{"固定测试资料不替代现场判断。"}, Citations: []diagnosis.Citation{citation}, ToolSummaries: []diagnosis.ToolSummary{{ToolName: "search_knowledge", Status: "success", ParameterHash: hashBytes([]byte("r5-citation-parameters")), CitationCount: 1, ResultSummary: "items=1, citations=1"}}}
 	record := application.DiagnosticRecord{Actor: actor, MessageID: messageID, SessionID: sessionID, DeviceID: deviceID, Content: "R5 citation fixture", IdempotencyKey: "r5-citation-key-0001", RequestHash: hashBytes([]byte("r5-citation-request-1")), Result: result, CreatedAt: now, Agent: application.AgentRunRecord{ID: runID, Provider: "fixed", Model: "r5-fixed", SchemaVersion: "agent.result.v1", InputHash: hashBytes([]byte("r5-citation-request-1")), Status: "succeeded", StartedAt: now, FinishedAt: now, CreatedAt: now}, Audit: audit.Entry{ID: uuid.New(), ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now}}
-	if _, err := store.RecordDiagnostic(ctx, record); err != nil {
+	draftID := uuid.New()
+	record.Draft = &workorder.WorkOrder{
+		ID: draftID, DeviceID: deviceID, OwnerID: actor.ID, Status: workorder.StatusDraft, Description: "Inspect the fixture",
+		Priority: workorder.PriorityNormal, DraftHash: "fixture-draft", ConfirmationTokenHash: []byte("fixture-hash"),
+		ConfirmationExpiresAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
+	}
+	claimDiagnosticRecord(t, ctx, store, &record, concurrencyClock{now})
+	stale := record
+	clock := concurrencyClock{now.Add(121 * time.Second)}
+	claimDiagnosticRecord(t, ctx, store, &record, clock)
+	stale.MessageID, stale.Agent.ID, stale.Audit.ID = uuid.New(), uuid.New(), uuid.New()
+	staleDraft := *stale.Draft
+	staleDraft.ID = uuid.New()
+	stale.Draft = &staleDraft
+	if _, err := store.RecordDiagnostic(ctx, stale, clock); !errors.Is(err, domain.ErrIdempotencyInProgress) {
+		t.Fatalf("expired claim with a valid citation and draft: %v", err)
+	}
+	if _, err := store.RecordDiagnostic(ctx, record, clock); err != nil {
 		t.Fatal(err)
 	}
+	var drafts, retainedDraft, staleMessages int
+	if err := store.Pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM work_orders WHERE owner_id = $1),
+		(SELECT count(*) FROM work_orders WHERE id = $2 AND status = 'draft' AND number IS NULL),
+		(SELECT count(*) FROM diagnostic_messages WHERE id = $3)`,
+		actor.ID, draftID, stale.MessageID).Scan(&drafts, &retainedDraft, &staleMessages); err != nil {
+		t.Fatal(err)
+	}
+	if drafts != 1 || retainedDraft != 1 || staleMessages != 0 {
+		t.Fatalf("takeover side effects: drafts=%d retained_draft=%d stale_messages=%d", drafts, retainedDraft, staleMessages)
+	}
+	t.Logf("takeover preserved one winner draft and blocked the stale draft and citation")
 	var citationCount, accessibleCount int
 	if err := store.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE access_checked) FROM retrieval_citations WHERE diagnostic_message_id = $1`, messageID).Scan(&citationCount, &accessibleCount); err != nil {
 		t.Fatal(err)
@@ -567,13 +617,15 @@ func TestPostgresDiagnosticCitationIsPersistedAndRevalidatedAfterRevoke(t *testi
 		t.Fatal(err)
 	}
 	blocked := record
+	blocked.Draft = nil
 	blocked.MessageID = uuid.New()
 	blocked.IdempotencyKey = "r5-citation-key-0002"
 	blocked.RequestHash = hashBytes([]byte("r5-citation-request-2"))
 	blocked.Agent.ID = uuid.New()
 	blocked.Agent.InputHash = blocked.RequestHash
 	blocked.Audit.ID = uuid.New()
-	if _, err := store.RecordDiagnostic(ctx, blocked); !errors.Is(err, domain.ErrNotFound) {
+	claimDiagnosticRecord(t, ctx, store, &blocked, clock)
+	if _, err := store.RecordDiagnostic(ctx, blocked, clock); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("revoked citation error = %v", err)
 	}
 	var blockedRuns, retainedCitations int

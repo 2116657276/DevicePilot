@@ -210,7 +210,8 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		Content       string      `json:"content"`
 		AttachmentIDs []uuid.UUID `json:"attachmentIds"`
 	}{session.ID, content, append([]uuid.UUID(nil), command.AttachmentIDs...)})
-	claim, err := s.diagnosisStore.ClaimDiagnostic(ctx, command.Actor, strings.TrimSpace(command.IdempotencyKey), requestHash, now)
+	key := strings.TrimSpace(command.IdempotencyKey)
+	claim, err := s.diagnosisStore.ClaimDiagnostic(ctx, command.Actor, key, requestHash, s.clock)
 	if err != nil {
 		return diagnosis.Result{}, err
 	}
@@ -223,7 +224,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = s.diagnosisStore.ReleaseDiagnosticClaim(cleanupCtx, command.Actor, strings.TrimSpace(command.IdempotencyKey), requestHash, claim.Token)
+		_ = s.diagnosisStore.ReleaseDiagnosticClaim(cleanupCtx, command.Actor, key, requestHash, claim.Token)
 	}()
 	conversationContext := s.loadCapabilityDecisionContext(ctx, command.Actor, session.ID)
 	runID := s.ids.New()
@@ -409,7 +410,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 	record := DiagnosticRecord{
 		Actor: command.Actor, MessageID: messageID, SessionID: session.ID, DeviceID: session.DeviceID, Content: content,
 		AttachmentIDs:  append([]uuid.UUID(nil), command.AttachmentIDs...),
-		IdempotencyKey: command.IdempotencyKey, RequestHash: requestHash, Result: result, Draft: draft,
+		IdempotencyKey: key, RequestHash: requestHash, ClaimToken: claim.Token, Result: result, Draft: draft,
 		Agent: AgentRunRecord{
 			ID: runID, Provider: provider, Model: model, SchemaVersion: valueOrAgentMetadata(agentResult.SchemaVersion, "agent.result.v2"), InputHash: requestHash,
 			Status: status, HandoffReason: result.HandoffReason, ErrorClass: result.ErrorClass,
@@ -422,7 +423,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 		CreatedAt: now, Audit: entry,
 	}
 	persistenceStarted := time.Now()
-	persisted, recordErr := s.diagnosisStore.RecordDiagnostic(ctx, record)
+	persisted, recordErr := s.diagnosisStore.RecordDiagnostic(ctx, record, s.clock)
 	observation := AgentRunObservation{
 		Provider:               provider,
 		Outcome:                status,

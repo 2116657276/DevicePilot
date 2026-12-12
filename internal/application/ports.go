@@ -161,6 +161,7 @@ type DiagnosticRecord struct {
 	AttachmentIDs  []uuid.UUID
 	IdempotencyKey string
 	RequestHash    string
+	ClaimToken     uuid.UUID
 	Result         diagnosis.Result
 	Draft          *workorder.WorkOrder
 	Agent          AgentRunRecord

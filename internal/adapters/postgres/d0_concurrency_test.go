@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"net/url"
 	"os"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/2116657276/DevicePilot/internal/application"
+	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/audit"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
@@ -73,6 +75,23 @@ func newConcurrencyFixture(t *testing.T) (context.Context, *Store, identity.User
 }
 
 func TestPostgresExpiredDiagnosticClaimCannotCommit(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		newFinishes bool
+		cancelOld   bool
+	}{
+		{name: "old_completes_first"},
+		{name: "new_completes_first", newFinishes: true},
+		{name: "old_canceled", cancelOld: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			testDiagnosticTakeover(t, scenario.newFinishes, scenario.cancelOld)
+		})
+	}
+}
+
+func testDiagnosticTakeover(t *testing.T, newFinishesFirst, cancelOld bool) {
+	t.Helper()
 	ctx, store, actor, deviceID, start, _ := newConcurrencyFixture(t)
 	sessionID := uuid.New()
 	if _, err := store.Pool.Exec(ctx, "INSERT INTO diagnostic_sessions (id, device_id, owner_id, status, created_at, updated_at) VALUES ($1, $2, $3, 'active', $4, $4)", sessionID, deviceID, actor.ID, start); err != nil {
@@ -89,7 +108,7 @@ func TestPostgresExpiredDiagnosticClaimCannotCommit(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	startRequest := func(at time.Time, summary string) (chan struct{}, chan struct{}, chan result) {
+	startRequest := func(requestCtx context.Context, at time.Time, summary string) (chan struct{}, chan struct{}, chan result) {
 		entered, resume := make(chan struct{}), make(chan struct{})
 		service, err := application.NewService(application.ServiceOptions{
 			Store: store, Clock: concurrencyClock{at}, IDs: platform.RandomIDs{},
@@ -101,7 +120,7 @@ func TestPostgresExpiredDiagnosticClaimCannotCommit(t *testing.T) {
 		}
 		finished := make(chan result, 1)
 		go func() {
-			value, err := service.SendDiagnosticMessage(ctx, command)
+			value, err := service.SendDiagnosticMessage(requestCtx, command)
 			finished <- result{Result: value, err: err}
 		}()
 		return entered, resume, finished
@@ -122,35 +141,119 @@ func TestPostgresExpiredDiagnosticClaimCannotCommit(t *testing.T) {
 		return token
 	}
 
-	oldEntered, oldResume, oldFinished := startRequest(start, "old owner")
+	oldContext, cancelOldRequest := context.WithCancel(ctx)
+	defer cancelOldRequest()
+	oldEntered, oldResume, oldFinished := startRequest(oldContext, start, "old owner")
 	oldToken := waitUntilClaimed(oldEntered, oldFinished)
-	currentEntered, currentResume, currentFinished := startRequest(start.Add(121*time.Second), "current owner")
+	currentEntered, currentResume, currentFinished := startRequest(ctx, start.Add(121*time.Second), "current owner")
 	currentToken := waitUntilClaimed(currentEntered, currentFinished)
 	if currentToken == oldToken {
 		t.Fatal("fixture did not transfer the claim")
 	}
-	close(oldResume)
+	var winner result
+	if newFinishesFirst {
+		close(currentResume)
+		winner = <-currentFinished
+	}
+	if cancelOld {
+		cancelOldRequest()
+	} else {
+		close(oldResume)
+	}
 	stale := <-oldFinished
-	close(currentResume)
-	winner := <-currentFinished
-	var messages, runs, auditEntries, idempotency int
+	if !newFinishesFirst {
+		if got := waitUntilClaimed(currentEntered, currentFinished); got != currentToken {
+			t.Fatal("the old request changed the new holder's lease")
+		}
+		close(currentResume)
+		winner = <-currentFinished
+	}
+	var messages, runs, auditEntries, idempotency, claims, drafts, citations int
+	var resultOwner uuid.UUID
 	if err := store.Pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM diagnostic_messages WHERE session_id = $1),
 		(SELECT count(*) FROM agent_runs WHERE session_id = $1),
 		(SELECT count(*) FROM audit_logs WHERE actor_id = $2),
-		(SELECT count(*) FROM idempotency_records WHERE actor_id = $2)`, sessionID, actor.ID).Scan(&messages, &runs, &auditEntries, &idempotency); err != nil {
+		(SELECT count(*) FROM idempotency_records WHERE actor_id = $2),
+		(SELECT count(*) FROM diagnostic_idempotency_claims WHERE actor_id = $2),
+		(SELECT count(*) FROM work_orders WHERE owner_id = $2),
+		(SELECT count(*) FROM retrieval_citations WHERE diagnostic_message_id IN (SELECT id FROM diagnostic_messages WHERE session_id = $1))`,
+		sessionID, actor.ID).Scan(&messages, &runs, &auditEntries, &idempotency, &claims, &drafts, &citations); err != nil {
 		t.Fatal(err)
 	}
 	history, err := store.GetDiagnosticSessionHistory(ctx, actor, sessionID, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("stale_error=%v current_error=%v current_response=%q messages=%d runs=%d audits=%d idempotency=%d",
-		stale.err, winner.err, winner.Summary, messages, runs, auditEntries, idempotency)
-	if stale.err == nil || winner.err != nil || winner.Summary != "current owner" ||
-		messages != 1 || runs != 1 || auditEntries != 1 || idempotency != 1 ||
-		len(history.Messages) != 1 || history.Messages[0].ID != winner.MessageID || history.Messages[0].Result.Summary != "current owner" {
+	if err := store.Pool.QueryRow(ctx, `SELECT (response_json->>'messageId')::uuid FROM idempotency_records
+		WHERE actor_id = $1 AND idempotency_key = $2`, actor.ID, key).Scan(&resultOwner); err != nil {
+		t.Fatal(err)
+	}
+	wantStale := domain.ErrIdempotencyInProgress
+	if cancelOld {
+		wantStale = context.Canceled
+	}
+	t.Logf("stale_error=%v current_error=%v current_response=%q messages=%d runs=%d audits=%d idempotency=%d claims=%d drafts=%d citations=%d",
+		stale.err, winner.err, winner.Summary, messages, runs, auditEntries, idempotency, claims, drafts, citations)
+	if !errors.Is(stale.err, wantStale) || winner.err != nil || winner.Summary != "current owner" ||
+		messages != 1 || runs != 1 || auditEntries != 1 || idempotency != 1 || claims != 0 || drafts != 0 || citations != 0 ||
+		resultOwner != winner.MessageID || len(history.Messages) != 1 || history.Messages[0].ID != winner.MessageID || history.Messages[0].Result.Summary != "current owner" {
 		t.Fatal("only the current lease holder may commit the single diagnostic result")
+	}
+
+}
+
+func TestPostgresDiagnosticClaimLeaseBoundaries(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		elapsed time.Duration
+		live    bool
+	}{
+		{"119s", 119 * time.Second, true},
+		{"120s", 120 * time.Second, false},
+		{"121s", 121 * time.Second, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, store, actor, deviceID, start, _ := newConcurrencyFixture(t)
+			sessionID := uuid.New()
+			if _, err := store.Pool.Exec(ctx, `INSERT INTO diagnostic_sessions (id, device_id, owner_id, status, created_at, updated_at)
+				VALUES ($1, $2, $3, 'active', $4, $4)`, sessionID, deviceID, actor.ID, start); err != nil {
+				t.Fatal(err)
+			}
+			record := application.DiagnosticRecord{
+				Actor: actor, SessionID: sessionID, DeviceID: deviceID, MessageID: uuid.New(), Content: "fixture",
+				IdempotencyKey: "diagnostic-boundary", RequestHash: hashBytes([]byte("boundary")), CreatedAt: start,
+				Result: diagnosis.Result{Summary: "boundary"},
+				Audit:  audit.Entry{ID: uuid.New(), ActorID: actor.ID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: start},
+			}
+			claimDiagnosticRecord(t, ctx, store, &record, concurrencyClock{start})
+			checkAt := concurrencyClock{start.Add(scenario.elapsed)}
+			if scenario.live {
+				if _, err := store.ClaimDiagnostic(ctx, actor, record.IdempotencyKey, record.RequestHash, checkAt); !errors.Is(err, domain.ErrIdempotencyInProgress) {
+					t.Fatalf("still-live claim was not protected: %v", err)
+				}
+				changed := record
+				changed.RequestHash = hashBytes([]byte("wrong digest"))
+				if _, err := store.RecordDiagnostic(ctx, changed, checkAt); !errors.Is(err, domain.ErrIdempotencyInProgress) {
+					t.Fatalf("write with different digest: %v", err)
+				}
+			}
+			_, finishErr := store.RecordDiagnostic(ctx, record, checkAt)
+			if scenario.live && finishErr != nil || !scenario.live && !errors.Is(finishErr, domain.ErrIdempotencyInProgress) {
+				t.Fatalf("original holder at %v: %v", scenario.elapsed, finishErr)
+			}
+			if _, err := store.ClaimDiagnostic(ctx, actor, record.IdempotencyKey, hashBytes([]byte("wrong digest")), checkAt); !errors.Is(err, domain.ErrIdempotencyConflict) {
+				t.Fatalf("same key with different digest: %v", err)
+			}
+			retry, err := store.ClaimDiagnostic(ctx, actor, record.IdempotencyKey, record.RequestHash, checkAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("elapsed=%s original_error=%v replay=%t new_token=%t", scenario.elapsed, finishErr, retry.Replay != nil, retry.Token != uuid.Nil && retry.Token != record.ClaimToken)
+			if scenario.live && retry.Replay == nil || !scenario.live && (retry.Token == uuid.Nil || retry.Token == record.ClaimToken || retry.Replay != nil) {
+				t.Fatal("unexpected replay or takeover at the lease boundary")
+			}
+		})
 	}
 }
 

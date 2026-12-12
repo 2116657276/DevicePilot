@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -19,9 +18,9 @@ type DiagnosisStore interface {
 	GetDiagnosticSession(ctx context.Context, actor identity.User, id uuid.UUID) (diagnosis.Session, error)
 	GetDiagnosticSessionHistory(ctx context.Context, actor identity.User, id uuid.UUID, after, limit int64) (DiagnosticSessionHistory, error)
 	GetRecentDiagnosticMessages(ctx context.Context, actor identity.User, sessionID uuid.UUID, limit int) ([]DiagnosticMessageRecord, error)
-	ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, now time.Time) (DiagnosticClaim, error)
+	ClaimDiagnostic(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, clock Clock) (DiagnosticClaim, error)
 	ReleaseDiagnosticClaim(ctx context.Context, actor identity.User, idempotencyKey, requestHash string, token uuid.UUID) error
-	RecordDiagnostic(ctx context.Context, record DiagnosticRecord) (diagnosis.Result, error)
+	RecordDiagnostic(ctx context.Context, record DiagnosticRecord, clock Clock) (diagnosis.Result, error)
 	UpsertDiagnosticOutcome(ctx context.Context, actor identity.User, messageID uuid.UUID, outcome diagnosis.Outcome, auditEntry audit.Entry) (diagnosis.OutcomeFeedback, error)
 	GetDiagnosticOutcomeSummary(ctx context.Context, actor identity.User) (DiagnosticOutcomeSummary, error)
 	ValidateCitations(ctx context.Context, actor identity.User, deviceID uuid.UUID, citations []diagnosis.Citation) error

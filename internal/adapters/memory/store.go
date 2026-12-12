@@ -253,9 +253,13 @@ func (s *Store) CreateDiagnosticSession(_ context.Context, value diagnosis.Sessi
 	return nil
 }
 
-func (s *Store) ClaimDiagnostic(_ context.Context, actor identity.User, keyValue, requestHash string, now time.Time) (application.DiagnosticClaim, error) {
+func (s *Store) ClaimDiagnostic(ctx context.Context, actor identity.User, keyValue, requestHash string, clock application.Clock) (application.DiagnosticClaim, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return application.DiagnosticClaim{}, err
+	}
+	now := clock.Now().UTC()
 	key := idempotencyKey(actor.ID, "diagnostic_message", keyValue)
 	if existing, ok := s.idempotency[key]; ok {
 		if existing.requestHash != requestHash {
@@ -304,18 +308,17 @@ func (s *Store) GetDiagnosticSession(_ context.Context, actor identity.User, id 
 	return value, nil
 }
 
-func (s *Store) RecordDiagnostic(_ context.Context, record application.DiagnosticRecord) (diagnosis.Result, error) {
+func (s *Store) RecordDiagnostic(ctx context.Context, record application.DiagnosticRecord, clock application.Clock) (diagnosis.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return diagnosis.Result{}, err
+	}
 	key := idempotencyKey(record.Actor.ID, "diagnostic_message", record.IdempotencyKey)
-	if existing, ok := s.idempotency[key]; ok {
-		if existing.requestHash != record.RequestHash {
-			return diagnosis.Result{}, domain.ErrIdempotencyConflict
-		}
-		if existing.diagnostic == nil {
-			return diagnosis.Result{}, domain.ErrConflict
-		}
-		return cloneResult(*existing.diagnostic), nil
+	claim, ok := s.diagnosticClaims[key]
+	if !ok || claim.token != record.ClaimToken || claim.requestHash != record.RequestHash ||
+		!claim.claimedAt.Add(diagnosticClaimLease).After(clock.Now().UTC()) {
+		return diagnosis.Result{}, domain.ErrIdempotencyInProgress
 	}
 	if _, ok := s.diagnostic[record.SessionID]; !ok {
 		return diagnosis.Result{}, domain.ErrNotFound
@@ -345,6 +348,7 @@ func (s *Store) RecordDiagnostic(_ context.Context, record application.Diagnosti
 		}
 		s.diagnostic[record.SessionID] = session
 	}
+	delete(s.diagnosticClaims, key)
 	return result, nil
 }
 
