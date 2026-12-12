@@ -35,6 +35,7 @@ type Config struct {
 	MCPCallbackMaxConcurrent       int
 	DraftTTL                       time.Duration
 	AIServiceURL                   string
+	KnowledgeOfflineOnly           bool
 	InternalSharedSecret           string
 	MinIOEndpoint                  string
 	MinIOAccessKey                 string
@@ -172,6 +173,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	knowledgeOfflineOnly, err := boolEnv("KNOWLEDGE_OFFLINE_ONLY", false)
+	if err != nil {
+		return Config{}, err
+	}
 	var workerActorID uuid.UUID
 	if rawActorID := os.Getenv("WORKER_ACTOR_ID"); rawActorID != "" {
 		workerActorID, err = uuid.Parse(rawActorID)
@@ -182,7 +187,7 @@ func Load() (Config, error) {
 	return Config{
 		AppEnv: os.Getenv("APP_ENV"), HTTPAddr: valueOr("HTTP_ADDR", "127.0.0.1:18080"), PprofAddr: strings.TrimSpace(os.Getenv("PPROF_ADDR")), DatabaseURL: os.Getenv("DATABASE_URL"),
 		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: databaseAutoMigrate, KnowledgeUploadMaxBytes: knowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: knowledgeManifestMaxBytes, AttachmentMaxBytes: attachmentMaxBytes,
-		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"),
+		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"), KnowledgeOfflineOnly: knowledgeOfflineOnly,
 		DiagnosticMaxConcurrent: diagnosticMaxConcurrent, MCPMaxConcurrent: mcpMaxConcurrent, MCPCallbackMaxConcurrent: mcpCallbackMaxConcurrent,
 		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicepilot"),
 		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerRescueStuckJobsAfter: time.Duration(workerRescueSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,

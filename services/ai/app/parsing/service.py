@@ -236,6 +236,25 @@ def parse_document(
     *,
     max_chunk_chars: int = 1800,
 ) -> ParsedDocument:
+    chunks, quality = parse_document_chunks(payload, request, parser, max_chunk_chars=max_chunk_chars)
+    return ParsedDocument(
+        schema_version=request.schema_version,
+        revision_id=request.revision_id,
+        content_sha256=request.content_sha256.lower(),
+        parser_version=request.parser_version,
+        quality=quality,
+        chunks=chunks,
+        embeddings=embed_document_chunks(chunks, embedder),
+    )
+
+
+def parse_document_chunks(
+    payload: bytes,
+    request: DocumentParseRequest,
+    parser: ParserBackend,
+    *,
+    max_chunk_chars: int = 1800,
+) -> tuple[list[ParsedChunk], ParseQuality]:
     actual_hash = hashlib.sha256(payload).hexdigest()
     if actual_hash.lower() != request.content_sha256.lower():
         raise ValueError("original content hash does not match the registered revision")
@@ -249,17 +268,23 @@ def parse_document(
         if text:
             blocks = [ParsedBlock(kind="paragraph", text=text, section="Document")]
             chunks = chunk_blocks(blocks, request, max_chunk_chars=max_chunk_chars)
+    if not chunks:
+        raise ValueError("document contains no usable text")
+    return chunks, assess_quality(blocks, chunks, request)
+
+
+def embed_document_chunks(
+    chunks: list[ParsedChunk], embedder: EmbeddingProvider,
+) -> list[EmbeddingResult]:
     # Keep every occurrence for citations, with one inference per distinct input.
     texts = list(dict.fromkeys(chunk.content for chunk in chunks))
-    if not texts:
-        raise ValueError("document contains no usable text")
     check_cancelled()
     vectors = embedder.embed(texts)
     check_cancelled()
     if len(vectors) != len(texts):
         raise ValueError("embedding provider returned a different number of vectors")
     by_text = dict(zip(texts, vectors, strict=True))
-    embeddings = [
+    return [
         EmbeddingResult(
             chunk_id=chunk.chunk_id,
             model=embedder.model,
@@ -271,16 +296,6 @@ def parse_document(
         )
         for chunk in chunks
     ]
-    quality = assess_quality(blocks, chunks, request)
-    return ParsedDocument(
-        schema_version=request.schema_version,
-        revision_id=request.revision_id,
-        content_sha256=actual_hash,
-        parser_version=request.parser_version,
-        quality=quality,
-        chunks=chunks,
-        embeddings=embeddings,
-    )
 
 
 def chunk_blocks(

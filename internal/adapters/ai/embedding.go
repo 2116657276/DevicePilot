@@ -28,19 +28,21 @@ const (
 )
 
 type QueryEmbedder struct {
-	endpoint         string
-	sharedSecret     string
-	client           *http.Client
-	timeout          time.Duration
-	maxResponseBytes int64
+	endpoint             string
+	sharedSecret         string
+	client               *http.Client
+	timeout              time.Duration
+	maxResponseBytes     int64
+	expectedModelVersion string
 }
 
 type QueryEmbedderOptions struct {
-	BaseURL          string
-	SharedSecret     string
-	Client           *http.Client
-	Timeout          time.Duration
-	MaxResponseBytes int64
+	BaseURL              string
+	SharedSecret         string
+	Client               *http.Client
+	Timeout              time.Duration
+	MaxResponseBytes     int64
+	ExpectedModelVersion string
 }
 
 func NewQueryEmbedder(options QueryEmbedderOptions) (*QueryEmbedder, error) {
@@ -67,7 +69,7 @@ func NewQueryEmbedder(options QueryEmbedderOptions) (*QueryEmbedder, error) {
 	if options.MaxResponseBytes > 64*1024*1024 {
 		return nil, fmt.Errorf("%w: embedding response limit is too large", domain.ErrValidation)
 	}
-	return &QueryEmbedder{endpoint: baseURL + embeddingPath, sharedSecret: options.SharedSecret, client: options.Client, timeout: options.Timeout, maxResponseBytes: options.MaxResponseBytes}, nil
+	return &QueryEmbedder{endpoint: baseURL + embeddingPath, sharedSecret: options.SharedSecret, client: options.Client, timeout: options.Timeout, maxResponseBytes: options.MaxResponseBytes, expectedModelVersion: options.ExpectedModelVersion}, nil
 }
 
 func (e *QueryEmbedder) EmbedQuery(ctx context.Context, text string) (knowledge.QueryEmbedding, error) {
@@ -82,7 +84,7 @@ func (e *QueryEmbedder) EmbedQuery(ctx context.Context, text string) (knowledge.
 	if err := e.request(ctx, e.endpoint, queryEmbeddingRequest{SchemaVersion: TextEmbeddingSchemaVersion, Text: text}, &wire); err != nil {
 		return knowledge.QueryEmbedding{}, err
 	}
-	return wire.validate()
+	return e.validateResponse(wire)
 }
 
 func (e *QueryEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]knowledge.QueryEmbedding, error) {
@@ -108,7 +110,7 @@ func (e *QueryEmbedder) EmbedBatch(ctx context.Context, texts []string) ([]knowl
 	}
 	result := make([]knowledge.QueryEmbedding, len(texts))
 	for i, wire := range output.Embeddings {
-		value, err := wire.validate()
+		value, err := e.validateResponse(wire)
 		if err != nil {
 			return nil, fmt.Errorf("embedding %d: %w", i, err)
 		}
@@ -159,6 +161,13 @@ func (e *QueryEmbedder) request(ctx context.Context, endpoint string, input, out
 		return fmt.Errorf("%w: invalid embedding response: %v", domain.ErrConflict, err)
 	}
 	return nil
+}
+
+func (e *QueryEmbedder) validateResponse(wire queryEmbeddingResponse) (knowledge.QueryEmbedding, error) {
+	if e.expectedModelVersion != "" && (wire.ModelVersion != e.expectedModelVersion || wire.Dimensions != 1024 || !wire.Normalized) {
+		return knowledge.QueryEmbedding{}, fmt.Errorf("%w: query embedding differs from the active knowledge snapshot model", domain.ErrConflict)
+	}
+	return wire.validate()
 }
 
 func (wire queryEmbeddingResponse) validate() (knowledge.QueryEmbedding, error) {

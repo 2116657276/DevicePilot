@@ -125,8 +125,17 @@ func (p *DocumentParser) Parse(ctx context.Context, request application.Document
 	if response.StatusCode != http.StatusOK {
 		return knowledge.ParsedDocument{}, parserHTTPError(response.StatusCode)
 	}
+	return decodeParsedDocument(io.LimitReader(response.Body, p.maxResponseBytes), schema, request.ParserVersion)
+}
+
+// DecodeSnapshotDocument validates the same v2 payload used by the AI service.
+func DecodeSnapshotDocument(input io.Reader) (knowledge.ParsedDocument, error) {
+	return decodeParsedDocument(input, pageBoundaryParseSchema, knowledge.DefaultDoclingParserVersion)
+}
+
+func decodeParsedDocument(input io.Reader, schema, parserVersion string) (knowledge.ParsedDocument, error) {
 	var wire parsedDocumentWire
-	decoder := json.NewDecoder(io.LimitReader(response.Body, p.maxResponseBytes))
+	decoder := json.NewDecoder(input)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&wire); err != nil {
 		return knowledge.ParsedDocument{}, fmt.Errorf("%w: invalid parser response: %v", domain.ErrConflict, err)
@@ -134,7 +143,7 @@ func (p *DocumentParser) Parse(ctx context.Context, request application.Document
 	if err := ensureJSONEOF(decoder); err != nil {
 		return knowledge.ParsedDocument{}, fmt.Errorf("%w: invalid parser response: %v", domain.ErrConflict, err)
 	}
-	if wire.SchemaVersion != schema || wire.ParserVersion != request.ParserVersion {
+	if wire.SchemaVersion != schema || wire.ParserVersion != parserVersion {
 		return knowledge.ParsedDocument{}, fmt.Errorf("%w: parser contract version does not match the request", domain.ErrConflict)
 	}
 	parsed, err := wire.toDomain()

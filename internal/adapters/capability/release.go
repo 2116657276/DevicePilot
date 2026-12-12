@@ -2,6 +2,7 @@ package capability
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -35,21 +36,26 @@ func LoadCapabilityReleaseDataset(path string) (application.CapabilityReleaseDat
 // Candidate declarations are structurally valid but are rejected by the
 // published-runtime validation gate.
 func LoadRuntimeCapabilityRelease(path string) (application.RuntimeCapabilityRelease, error) {
+	value, _, err := LoadRuntimeCapabilityReleaseWithDigest(path)
+	return value, err
+}
+
+func LoadRuntimeCapabilityReleaseWithDigest(path string) (application.RuntimeCapabilityRelease, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return application.RuntimeCapabilityRelease{}, fmt.Errorf("read runtime capability release %s: %w", path, err)
+		return application.RuntimeCapabilityRelease{}, "", fmt.Errorf("read runtime capability release %s: %w", path, err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var release application.RuntimeCapabilityRelease
 	if err := decoder.Decode(&release); err != nil {
-		return application.RuntimeCapabilityRelease{}, fmt.Errorf("decode runtime capability release %s: %w", path, err)
+		return application.RuntimeCapabilityRelease{}, "", fmt.Errorf("decode runtime capability release %s: %w", path, err)
 	}
 	if err := ensureJSONEOF(decoder); err != nil {
-		return application.RuntimeCapabilityRelease{}, fmt.Errorf("decode runtime capability release %s: %w", path, err)
+		return application.RuntimeCapabilityRelease{}, "", fmt.Errorf("decode runtime capability release %s: %w", path, err)
 	}
 	if err := release.ValidateDeclaration(); err != nil {
-		return application.RuntimeCapabilityRelease{}, fmt.Errorf("validate runtime capability release %s: %w", path, err)
+		return application.RuntimeCapabilityRelease{}, "", fmt.Errorf("validate runtime capability release %s: %w", path, err)
 	}
-	return release, nil
+	return release, fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }

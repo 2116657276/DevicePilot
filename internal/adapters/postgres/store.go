@@ -26,6 +26,8 @@ import (
 )
 
 type Store struct {
+	snapshotPayload        string
+	snapshotDigest         string
 	Pool                   *pgxpool.Pool
 	knowledgeTaskInserter  KnowledgeTaskInserter
 	attachmentTaskInserter AttachmentTaskInserter

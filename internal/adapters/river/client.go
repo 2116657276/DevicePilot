@@ -25,14 +25,15 @@ import (
 const QueueKnowledgeParse = "knowledge_parse"
 
 type Options struct {
-	Pool                 *pgxpool.Pool
-	Handler              application.KnowledgeRevisionJobHandler
-	AttachmentHandler    application.AttachmentJobHandler
-	MaxWorkers           int
-	JobTimeout           time.Duration
-	RescueStuckJobsAfter time.Duration
-	MaxAttempts          int
-	Logger               *slog.Logger
+	Pool                  *pgxpool.Pool
+	Handler               application.KnowledgeRevisionJobHandler
+	AttachmentHandler     application.AttachmentJobHandler
+	MaxWorkers            int
+	DisableKnowledgeQueue bool
+	JobTimeout            time.Duration
+	RescueStuckJobsAfter  time.Duration
+	MaxAttempts           int
+	Logger                *slog.Logger
 }
 
 type Client struct {
@@ -74,7 +75,9 @@ func New(options Options) (*Client, error) {
 	riverqueue.AddWorker(workers, &AttachmentWorker{Handler: options.AttachmentHandler})
 	queueConfig := map[string]riverqueue.QueueConfig{
 		riverqueue.QueueDefault: {MaxWorkers: options.MaxWorkers},
-		QueueKnowledgeParse:     {MaxWorkers: 1},
+	}
+	if !options.DisableKnowledgeQueue {
+		queueConfig[QueueKnowledgeParse] = riverqueue.QueueConfig{MaxWorkers: 1}
 	}
 	client, err := riverqueue.NewClient(riverpgxv5.New(options.Pool), &riverqueue.Config{
 		Logger:               options.Logger,

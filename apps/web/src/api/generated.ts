@@ -1302,9 +1302,21 @@ export interface components {
         CapabilityReleaseOverview: {
             /** Format: date-time */
             generatedAt: string;
+            knowledgeRuntime?: components["schemas"]["KnowledgeRuntime"];
             release: components["schemas"]["CapabilityReleaseSummary"];
             evaluation: components["schemas"]["CapabilityReleaseEvaluation"];
             capabilities: components["schemas"]["CapabilityReleaseCapability"][];
+        };
+        KnowledgeRuntime: {
+            /** @enum {string} */
+            snapshotStatus: "legacy" | "active";
+            activeSnapshot?: string;
+            /**
+             * @description Configured runtime mode. The diagnosis retrieval projection reports per-request fallback.
+             * @enum {string}
+             */
+            retrievalMode: "text_only" | "hybrid";
+            embeddingVersion?: string;
         };
         CapabilityReleaseSummary: {
             releaseId: string;

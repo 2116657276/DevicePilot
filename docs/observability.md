@@ -63,7 +63,7 @@ R5 只接入一个成熟 Prometheus 客户端。当前可查询的指标覆盖 H
 
 `knowledge_retrievals_total` 在实际检索完成后计数，按混合、主动文本和故障后文本查询区分。无命中的已执行查询仍计数，取消、数据库错误和证据范围内没有可查层时不计数。最老任务年龄从可执行时间开始计算，队列为空时为 0，无法读取数据库时为 NaN。连接池等待以 API 指标和 Worker 每 30 秒的累计等待日志记录，进程重启后重新计数。
 
-Python 的 `model_queue` 记录解析及编码请求的准入耗时，`model_load` 每次初始化尝试记录一次并标注结果，`first_query_encoding` 记录服务启动后首次成功查询编码的执行用时。主机采样按服务进程记录 RSS，容器容量另采 cgroup 同刻工作集。
+Python 的 `model_queue` 记录解析及编码请求的准入耗时，`model_load` 每次初始化尝试记录一次并标注结果，`model_unload` 记录空闲回收，`first_query_encoding` 记录服务启动后首次成功查询编码的执行用时。主机采样按服务进程记录 RSS，容器容量另采 cgroup 同刻工作集。
 
 ## Trace 和 Span 命名
 

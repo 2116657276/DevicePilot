@@ -135,6 +135,8 @@ R12/R13 的 `portfolio` 分组只来自固定、版本化、可解析的 `portfo
 
 `GET /v1/quality/release-provenance` 只允许 `admin` 读取启动时已校验的活动 capability release。响应包含 release、manifest、评测 case 集、来源/审核/Embedding 快照、运行时和 tool registry 版本，以及每个能力切片的范围、风险、评测 case 和 evidence 的 source/revision/chunk/hash 摘要；不返回资料正文、评测问题、Prompt、模型回答或审核凭据。`GET /v1/quality/repair-results` 只返回维修记录数量、当前工单状态分布、活跃/已解决/重新打开和部件使用计数，并带 `observational` 标记；不返回维修文本、actor 或具体工单。
 
+发布溯源的 `knowledgeRuntime.snapshotStatus` 为 `legacy` 或 `active`。快照生效后带 `activeSnapshot`（包的 SHA-256）和 `embeddingVersion`。 `retrievalMode` 表示本进程配置的 `text_only` 或 `hybrid`。每次实际查询的降级状态见诊断响应 `retrieval`。快照暂存、激活和回退走本地管理员命令，发布溯源接口为只读。
+
 ### 请求与响应字段矩阵
 
 | Endpoint | 必填请求字段 | 成功响应 | 主要限制 |

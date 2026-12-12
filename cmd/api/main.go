@@ -78,7 +78,7 @@ func main() {
 		logger.Error("load capability release dataset", "path", cfg.CapabilityReleaseDatasetPath, "error", err)
 		os.Exit(1)
 	}
-	runtimeRelease, err := capabilityadapter.LoadRuntimeCapabilityRelease(cfg.CapabilityRuntimeReleasePath)
+	runtimeRelease, releaseDigest, err := capabilityadapter.LoadRuntimeCapabilityReleaseWithDigest(cfg.CapabilityRuntimeReleasePath)
 	if err != nil {
 		logger.Error("load runtime capability release", "path", cfg.CapabilityRuntimeReleasePath, "error", err)
 		os.Exit(1)
@@ -88,12 +88,31 @@ func main() {
 		logger.Error("validate published capability release", "release", runtimeRelease.ReleaseID, "manifest", cfg.CapabilityManifestPath, "release_dataset", cfg.CapabilityReleaseDatasetPath, "runtime_release", cfg.CapabilityRuntimeReleasePath, "error", err)
 		os.Exit(1)
 	}
+	activeSnapshot, err := store.PinKnowledgeSnapshot(ctx, releaseDigest)
+	if err != nil {
+		logger.Error("pin active knowledge snapshot", "error", err)
+		os.Exit(1)
+	}
+	runtime := application.KnowledgeRuntimeProvenance{SnapshotStatus: "legacy", RetrievalMode: "text_only"}
+	if strings.TrimSpace(cfg.AIServiceURL) != "" && strings.TrimSpace(cfg.InternalSharedSecret) != "" {
+		runtime.RetrievalMode = "hybrid"
+	}
+	if activeSnapshot != nil {
+		if activeSnapshot.ReleaseID != runtimeRelease.ReleaseID || activeSnapshot.ModelVersion != ai.BGEM3Snapshot {
+			logger.Error("active snapshot release or model differs from the loaded runtime")
+			os.Exit(1)
+		}
+		runtime.SnapshotStatus = "active"
+		runtime.ActiveSnapshot = activeSnapshot.Digest
+		runtime.EmbeddingVersion = activeSnapshot.ModelVersion
+	}
 	logger.Info("published capability release validated", "release", runtimeRelease.ReleaseID, "manifest", capabilityManifest.ManifestID, "dataset", capabilityManifest.DatasetVersion, "capabilities", len(capabilityManifest.Capabilities), "cases", releaseReport.CaseCount)
 	releaseProvenance, err := application.NewCapabilityReleaseProvenanceService(capabilityManifest, runtimeRelease, releaseDataset, releaseReport, platform.RealClock{})
 	if err != nil {
 		logger.Error("build capability release provenance service", "error", err)
 		os.Exit(1)
 	}
+	releaseProvenance.SetKnowledgeRuntime(runtime)
 	app, err := application.NewService(application.ServiceOptions{
 		Store: store, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, Tokens: application.RandomTokenIssuer{},
 		Passwords: application.BcryptPasswordHasher{}, Agent: agentRunner, CapabilityManifest: &capabilityManifest, SessionTTL: cfg.SessionTTL, DraftTTL: cfg.DraftTTL,
@@ -112,7 +131,7 @@ func main() {
 		logger.Error("build quality report service", "error", err)
 		os.Exit(1)
 	}
-	knowledgeService, attachmentService, knowledgeStore, knowledgeQueue, knowledgeErr := buildKnowledgeDependencies(ctx, cfg, store, app)
+	knowledgeService, attachmentService, knowledgeStore, knowledgeQueue, knowledgeErr := buildKnowledgeDependencies(ctx, cfg, store, app, runtime.EmbeddingVersion)
 	if knowledgeErr != nil {
 		logger.Warn("knowledge management disabled", "error", knowledgeErr)
 	}
@@ -197,7 +216,7 @@ func buildAgentRunner(cfg config.Config) (application.AgentRunner, error) {
 	})
 }
 
-func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *postgres.Store, authorizer *application.Service) (*application.KnowledgeService, *application.AttachmentService, *postgres.Store, *riveradapter.Client, error) {
+func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *postgres.Store, authorizer *application.Service, embeddingVersion string) (*application.KnowledgeService, *application.AttachmentService, *postgres.Store, *riveradapter.Client, error) {
 	if strings.TrimSpace(cfg.MinIOEndpoint) == "" || strings.TrimSpace(cfg.MinIOAccessKey) == "" || strings.TrimSpace(cfg.MinIOSecretKey) == "" {
 		return nil, nil, nil, nil, errors.New("MinIO configuration is missing")
 	}
@@ -212,13 +231,13 @@ func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *p
 	knowledgeStore := store.WithKnowledgeTaskInserter(queue).WithAttachmentTaskInserter(queue)
 	var queryEmbedder application.QueryEmbedder
 	if strings.TrimSpace(cfg.AIServiceURL) != "" && strings.TrimSpace(cfg.InternalSharedSecret) != "" {
-		queryEmbedder, err = ai.NewQueryEmbedder(ai.QueryEmbedderOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: 15 * time.Second})
+		queryEmbedder, err = ai.NewQueryEmbedder(ai.QueryEmbedderOptions{BaseURL: cfg.AIServiceURL, SharedSecret: cfg.InternalSharedSecret, Timeout: 15 * time.Second, ExpectedModelVersion: embeddingVersion})
 		if err != nil {
 			return nil, nil, nil, queue, err
 		}
 	}
 	knowledgeService, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
-		Store: knowledgeStore, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, QueryEmbedder: queryEmbedder,
+		Store: knowledgeStore, Objects: objectStore, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}, QueryEmbedder: queryEmbedder, OfflineOnly: cfg.KnowledgeOfflineOnly,
 	})
 	if err != nil {
 		return nil, nil, nil, queue, err

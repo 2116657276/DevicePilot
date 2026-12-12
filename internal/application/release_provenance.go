@@ -14,10 +14,18 @@ import (
 // needed for review, but never source text, evaluation questions or approval
 // credentials.
 type CapabilityReleaseProvenance struct {
-	GeneratedAt  time.Time
-	Release      CapabilityReleaseProvenanceRelease
-	Evaluation   CapabilityReleaseProvenanceEvaluation
-	Capabilities []CapabilityReleaseProvenanceCapability
+	GeneratedAt      time.Time
+	KnowledgeRuntime KnowledgeRuntimeProvenance
+	Release          CapabilityReleaseProvenanceRelease
+	Evaluation       CapabilityReleaseProvenanceEvaluation
+	Capabilities     []CapabilityReleaseProvenanceCapability
+}
+
+type KnowledgeRuntimeProvenance struct {
+	SnapshotStatus   string
+	ActiveSnapshot   string
+	RetrievalMode    string
+	EmbeddingVersion string
 }
 
 type CapabilityReleaseProvenanceRelease struct {
@@ -101,6 +109,7 @@ func NewCapabilityReleaseProvenanceService(manifest capability.Manifest, release
 		approvedAt = &value
 	}
 	provenance := CapabilityReleaseProvenance{
+		KnowledgeRuntime: KnowledgeRuntimeProvenance{SnapshotStatus: "legacy", RetrievalMode: "text_only"},
 		Release: CapabilityReleaseProvenanceRelease{
 			ReleaseID: release.ReleaseID, Status: release.Status, ManifestID: release.ManifestID, DatasetVersion: release.DatasetVersion,
 			ManifestContentHash: release.ManifestContentHash, CaseSetHash: release.CaseSetHash, SourceSnapshot: release.SourceSnapshot,
@@ -128,6 +137,11 @@ func NewCapabilityReleaseProvenanceService(manifest capability.Manifest, release
 		provenance.Capabilities = append(provenance.Capabilities, item)
 	}
 	return &CapabilityReleaseProvenanceService{provenance: provenance, clock: clock}, nil
+}
+
+// SetKnowledgeRuntime binds the startup-selected runtime before the API starts serving.
+func (s *CapabilityReleaseProvenanceService) SetKnowledgeRuntime(value KnowledgeRuntimeProvenance) {
+	s.provenance.KnowledgeRuntime = value
 }
 
 func (s *CapabilityReleaseProvenanceService) GetOverview(ctx context.Context, actor identity.User) (CapabilityReleaseProvenance, error) {

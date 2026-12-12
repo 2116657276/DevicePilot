@@ -2620,6 +2620,8 @@ components:
         generatedAt:
           type: string
           format: date-time
+        knowledgeRuntime:
+          $ref: '#/components/schemas/KnowledgeRuntime'
         release:
           $ref: '#/components/schemas/CapabilityReleaseSummary'
         evaluation:
@@ -2628,6 +2630,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CapabilityReleaseCapability'
+    KnowledgeRuntime:
+      type: object
+      required: [snapshotStatus, retrievalMode]
+      properties:
+        snapshotStatus:
+          type: string
+          enum: [legacy, active]
+        activeSnapshot:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        retrievalMode:
+          type: string
+          enum: [text_only, hybrid]
+          description: Configured runtime mode. The diagnosis retrieval projection reports per-request fallback.
+        embeddingVersion:
+          type: string
     CapabilityReleaseSummary:
       type: object
       required: [releaseId, status, manifestId, datasetVersion, manifestContentHash, caseSetHash, sourceSnapshot, reviewSnapshot, embeddingSnapshot, runtimeVersion, modelVersion, promptVersion, toolRegistryVersion, approvedAt]

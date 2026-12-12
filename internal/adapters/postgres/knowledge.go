@@ -55,7 +55,7 @@ func (s *Store) registerKnowledgeAndEnqueue(ctx context.Context, source knowledg
 	if err := args.Validate(); err != nil {
 		return application.KnowledgeRegistrationOutcome{}, err
 	}
-	if s == nil || s.Pool == nil || s.knowledgeTaskInserter == nil {
+	if s == nil || s.Pool == nil || (s.snapshotPayload == "" && s.knowledgeTaskInserter == nil) {
 		return application.KnowledgeRegistrationOutcome{}, fmt.Errorf("%w: knowledge task inserter is not configured", domain.ErrDependency)
 	}
 	sourceModels, err := marshalJSONArray(source.ApplicableModels)
@@ -130,17 +130,39 @@ func (s *Store) registerKnowledgeAndEnqueue(ctx context.Context, source knowledg
 	if _, err := tx.Exec(ctx, `INSERT INTO knowledge_documents (id, source_id, document_type, file_media_type, language, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (source_id, document_type) DO NOTHING`, document.ID, document.SourceID, document.DocumentType, document.FileMediaType, document.Language, document.CreatedAt); err != nil {
 		return application.KnowledgeRegistrationOutcome{}, translateDBError(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO document_revisions (id, document_id, revision, content_sha256, status, parser_version, applicable_models, applicable_firmware_families, applicable_firmware_versions, created_at, object_key, updated_at, index_batch_id, failure_reason, knowledge_layer) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (document_id, revision, content_sha256) DO NOTHING`, revision.ID, revision.DocumentID, revision.Revision, revision.ContentSHA256, revision.Status, revision.ParserVersion, revisionModels, revisionFirmwareFamilies, revisionFirmwareVersions, revision.CreatedAt, revision.ObjectKey, revision.UpdatedAt, revision.IndexBatchID, revision.FailureReason, knowledgeLayer(revision.KnowledgeLayer)); err != nil {
+	insertedRevision, err := tx.Exec(ctx, `INSERT INTO document_revisions (id, document_id, revision, content_sha256, status, parser_version, applicable_models, applicable_firmware_families, applicable_firmware_versions, created_at, object_key, updated_at, index_batch_id, failure_reason, knowledge_layer, snapshot_payload_sha256) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULLIF($16, '')) ON CONFLICT DO NOTHING`, revision.ID, revision.DocumentID, revision.Revision, revision.ContentSHA256, revision.Status, revision.ParserVersion, revisionModels, revisionFirmwareFamilies, revisionFirmwareVersions, revision.CreatedAt, revision.ObjectKey, revision.UpdatedAt, revision.IndexBatchID, revision.FailureReason, knowledgeLayer(revision.KnowledgeLayer), s.snapshotPayload)
+	if err != nil {
 		return application.KnowledgeRegistrationOutcome{}, translateDBError(err)
+	}
+	if s.snapshotPayload != "" {
+		var storedPayload, review, visibility string
+		err := tx.QueryRow(ctx, `
+			SELECT COALESCE(r.snapshot_payload_sha256, ''), src.review_status, src.visibility
+			FROM document_revisions r
+			JOIN knowledge_documents d ON d.id = r.document_id
+			JOIN knowledge_sources src ON src.id = d.source_id
+			WHERE r.id=$1 FOR UPDATE OF r
+		`, revision.ID).Scan(&storedPayload, &review, &visibility)
+		if err != nil {
+			return application.KnowledgeRegistrationOutcome{}, err
+		}
+		if storedPayload != s.snapshotPayload || review != "approved" || visibility != "public" {
+			return application.KnowledgeRegistrationOutcome{}, fmt.Errorf("%w: snapshot revision conflicts with stored provenance", domain.ErrConflict)
+		}
+		// The source may already exist when importing a new parser revision.
+		created = insertedRevision.RowsAffected() == 1
 	}
 	if created {
 		if err := insertAudit(ctx, tx, entry); err != nil {
 			return application.KnowledgeRegistrationOutcome{}, err
 		}
 	}
-	task, err := s.knowledgeTaskInserter.EnqueueKnowledgeRevisionParseTx(ctx, tx, args)
-	if err != nil {
-		return application.KnowledgeRegistrationOutcome{}, err
+	var task application.EnqueuedTask
+	if s.snapshotPayload == "" {
+		task, err = s.knowledgeTaskInserter.EnqueueKnowledgeRevisionParseTx(ctx, tx, args)
+		if err != nil {
+			return application.KnowledgeRegistrationOutcome{}, err
+		}
 	}
 	if strings.TrimSpace(idempotencyKey) != "" {
 		response, marshalErr := json.Marshal(struct {
@@ -173,7 +195,7 @@ func (s *Store) GetKnowledgeRevision(ctx context.Context, actor identity.User, r
 		FROM document_revisions r
 		JOIN knowledge_documents d ON d.id = r.document_id
 		JOIN knowledge_sources src ON src.id = d.source_id
-		WHERE r.id = $1 AND r.status <> 'revoked' AND src.review_status = 'approved'
+		WHERE r.id = $1 AND r.status <> 'revoked' AND (r.snapshot_payload_sha256 IS NULL OR r.status = 'active') AND src.review_status = 'approved'
 		  AND (src.visibility = 'public' OR (src.visibility = 'internal' AND $2 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))`,
 		revisionID, string(actor.Role), actor.ID).Scan(
 		&source.Source.ID, &source.Source.SourceID, &source.Source.TermsURL, &source.Source.License, &sourceBrands, &sourceModels, &sourceFirmwareFamilies, &sourceFirmwareVersions, &source.Source.AllowExternalProcessing, &visibility, &ownerID, &reviewStatus, &sourceLayer,
@@ -361,11 +383,14 @@ func (s *Store) StartKnowledgeRevision(ctx context.Context, _ identity.User, rev
 		return err
 	}
 	defer rollback(ctx, tx)
-	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM document_revisions WHERE id = $1 FOR UPDATE`, revisionID).Scan(&status); errors.Is(err, pgx.ErrNoRows) {
+	var status, payload string
+	if err := tx.QueryRow(ctx, `SELECT status, COALESCE(snapshot_payload_sha256, '') FROM document_revisions WHERE id = $1 FOR UPDATE`, revisionID).Scan(&status, &payload); errors.Is(err, pgx.ErrNoRows) {
 		return domain.ErrNotFound
 	} else if err != nil {
 		return err
+	}
+	if payload != s.snapshotPayload {
+		return domain.ErrConflict
 	}
 	revision := knowledge.DocumentRevision{ID: revisionID, Status: knowledge.RevisionStatus(status), CreatedAt: now, UpdatedAt: now}
 	if err := revision.Transition(knowledge.RevisionProcessing, now); err != nil {
@@ -416,9 +441,9 @@ func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application
 		return false, err
 	}
 	var revision knowledge.DocumentRevision
-	var status string
+	var status, payload string
 	var applicableModels []byte
-	err = tx.QueryRow(ctx, `SELECT id, document_id, revision, content_sha256, object_key, status, parser_version, applicable_models, index_batch_id, failure_reason, created_at, updated_at FROM document_revisions WHERE id = $1 FOR UPDATE`, command.RevisionID).Scan(&revision.ID, &revision.DocumentID, &revision.Revision, &revision.ContentSHA256, &revision.ObjectKey, &status, &revision.ParserVersion, &applicableModels, &revision.IndexBatchID, &revision.FailureReason, &revision.CreatedAt, &revision.UpdatedAt)
+	err = tx.QueryRow(ctx, `SELECT id, document_id, revision, content_sha256, object_key, status, parser_version, applicable_models, index_batch_id, failure_reason, created_at, updated_at, COALESCE(snapshot_payload_sha256, '') FROM document_revisions WHERE id = $1 FOR UPDATE`, command.RevisionID).Scan(&revision.ID, &revision.DocumentID, &revision.Revision, &revision.ContentSHA256, &revision.ObjectKey, &status, &revision.ParserVersion, &applicableModels, &revision.IndexBatchID, &revision.FailureReason, &revision.CreatedAt, &revision.UpdatedAt, &payload)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, domain.ErrNotFound
 	}
@@ -429,7 +454,7 @@ func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application
 	if err := json.Unmarshal(applicableModels, &revision.ApplicableModels); err != nil {
 		return false, err
 	}
-	if revision.Status != knowledge.RevisionProcessing {
+	if revision.Status != knowledge.RevisionProcessing || payload != s.snapshotPayload {
 		return false, domain.ErrConflict
 	}
 	if err := command.ValidateParsedAgainst(revision); err != nil {
@@ -576,7 +601,7 @@ func (s *Store) RetryKnowledgeRevision(ctx context.Context, command application.
 		return err
 	}
 	var current string
-	if err := tx.QueryRow(ctx, `SELECT status FROM document_revisions WHERE id = $1 FOR UPDATE`, command.RevisionID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `SELECT status FROM document_revisions WHERE id = $1 AND snapshot_payload_sha256 IS NULL FOR UPDATE`, command.RevisionID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return domain.ErrNotFound
 	} else if err != nil {
 		return err
@@ -669,7 +694,7 @@ func (s *Store) GetKnowledgeObject(ctx context.Context, actor identity.User, rev
 		FROM document_revisions r
 		JOIN knowledge_documents d ON d.id = r.document_id
 		JOIN knowledge_sources src ON src.id = d.source_id
-		WHERE r.id = $1 AND r.status <> 'revoked' AND r.object_key <> '' AND src.review_status = 'approved'
+		WHERE r.id = $1 AND r.status <> 'revoked' AND (r.snapshot_payload_sha256 IS NULL OR r.status = 'active') AND r.object_key <> '' AND src.review_status = 'approved'
 		  AND (src.visibility = 'public' OR (src.visibility = 'internal' AND $2 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))`, revisionID, string(actor.Role), actor.ID).Scan(&objectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrNotFound
@@ -727,6 +752,13 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		"(src.visibility = 'public' OR (src.visibility = 'internal' AND $4 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))",
 	}
 	argNumber := 5
+	if s.snapshotDigest != "" {
+		filters = append(filters, fmt.Sprintf("EXISTS (SELECT 1 FROM knowledge_snapshot_revisions sr WHERE sr.revision_id=r.id AND sr.snapshot_digest=$%d)", argNumber))
+		args = append(args, s.snapshotDigest)
+		argNumber++
+	} else {
+		filters = append(filters, "r.snapshot_payload_sha256 IS NULL")
+	}
 	if len(query.SourceBindings) > 0 {
 		bindings, err := json.Marshal(query.SourceBindings)
 		if err != nil {

@@ -376,11 +376,19 @@ type qualityOverviewResponse struct {
 	Portfolio      portfolioQualitySummaryResponse `json:"portfolio"`
 }
 
+type knowledgeRuntimeResponse struct {
+	SnapshotStatus   string `json:"snapshotStatus"`
+	ActiveSnapshot   string `json:"activeSnapshot,omitempty"`
+	RetrievalMode    string `json:"retrievalMode"`
+	EmbeddingVersion string `json:"embeddingVersion,omitempty"`
+}
+
 type capabilityReleaseOverviewResponse struct {
-	GeneratedAt  time.Time                             `json:"generatedAt"`
-	Release      capabilityReleaseSummaryResponse      `json:"release"`
-	Evaluation   capabilityReleaseEvaluationResponse   `json:"evaluation"`
-	Capabilities []capabilityReleaseCapabilityResponse `json:"capabilities"`
+	KnowledgeRuntime knowledgeRuntimeResponse              `json:"knowledgeRuntime"`
+	GeneratedAt      time.Time                             `json:"generatedAt"`
+	Release          capabilityReleaseSummaryResponse      `json:"release"`
+	Evaluation       capabilityReleaseEvaluationResponse   `json:"evaluation"`
+	Capabilities     []capabilityReleaseCapabilityResponse `json:"capabilities"`
 }
 
 type capabilityReleaseSummaryResponse struct {
@@ -749,6 +757,10 @@ func qualityOverviewResponseFromApplication(value application.QualityOverview) q
 
 func capabilityReleaseOverviewResponseFromApplication(value application.CapabilityReleaseProvenance) capabilityReleaseOverviewResponse {
 	response := capabilityReleaseOverviewResponse{
+		KnowledgeRuntime: knowledgeRuntimeResponse{
+			SnapshotStatus: value.KnowledgeRuntime.SnapshotStatus, ActiveSnapshot: value.KnowledgeRuntime.ActiveSnapshot,
+			RetrievalMode: value.KnowledgeRuntime.RetrievalMode, EmbeddingVersion: value.KnowledgeRuntime.EmbeddingVersion,
+		},
 		GeneratedAt: value.GeneratedAt,
 		Release: capabilityReleaseSummaryResponse{
 			ReleaseID: value.Release.ReleaseID, Status: value.Release.Status, ManifestID: value.Release.ManifestID,

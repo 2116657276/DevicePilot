@@ -114,6 +114,36 @@ make portfolio-quality-real   # 可选；治理或凭据不满足时应如实输
 
 用户在结果卡选择“已解决 / 继续排查 / 需要人工”后，Go 通过 `PUT /v1/diagnostic-messages/{messageId}/outcome` 做幂等更新。若页面刷新，历史消息会恢复已保存选择；管理员通过 `GET /v1/quality/diagnostic-outcomes` 只看聚合计数。反馈不进入知识库、评测集、manifest 或 release；样本不足会显示“观察数据”。
 
+## 离线知识快照与低内存模式
+
+以一个独立环境验证迁移 24、来源清单和模型后再切换。低内存 Compose 配置在默认 `deploy/orbstack/compose.yaml` 之后加载 `deploy/orbstack/compose.low-mem.yaml`。API 数据库连接最大/最小为 6/1，Worker 为 3/0。Python 服务默认不随栈启动。API 拒绝在线入库和重新解析，Worker 暂停领取 `knowledge_parse`，附件队列仍运行。
+
+1. 从独立的已审核来源登记册选取公开、许可明确且原文哈希一致的资料。准备与 BGE-M3 固定版本一致的模型目录、Docling 模型缓存和扫描件使用的 Tesseract 语言包。构建包时先解析并退出进程，再启动编码。快照 JSONL 包含原始资料，只放在已授权的本地目录。
+2. 在本机运行构建命令。每份来源传一次 `--source`，扫描件按需传入 `--ocr`。对能力清单引用的切块，使用包中的稳定 UUID 和内容哈希复跑发布评测。绑定最终发布声明后再生成用于导入的包。
+
+~~~sh
+PYTHONPATH=services/ai python -m app.snapshot \
+  --source "$SOURCE_MANIFEST" "$ORIGINAL" --ocr eng \
+  --model-path "$BGE_MODEL_DIR" --model-version 5617a9f61b028005a4858fdac845db406aefb181 \
+  --release "$RUNTIME_RELEASE" --output "$BUNDLE"
+~~~
+
+3. 在目标数据库运行一次迁移，用业务数据库中的管理员 UUID 分批暂存。凭据由原有配置加载。阶段中断后用同一包重跑，原文和索引可复用。相同来源修订的已入库 payload 保持不可变。重新分块或编码形成不同 payload 时，按新的来源修订经审核后再导入。保留启用过的包和其发布声明。
+
+~~~sh
+snapshot_args=(
+  --bundle "$BUNDLE" --release "$RUNTIME_RELEASE"
+  --manifest "$CAPABILITY_MANIFEST" --cases "$RELEASE_CASES"
+  --dataset "$CAPABILITY_DATASET" --registry "$APPROVED_REGISTRY"
+  --actor-id "$ADMIN_ID"
+)
+go run ./cmd/verify-knowledge-snapshot "${snapshot_args[@]}" --operation stage
+~~~
+
+4. 用同一组参数和 `--operation activate` 激活已暂存、已发布的快照。命令校验已存原文和索引后原子切换并记审计。随后用配套 release 与 manifest 重启 API，查看管理员发布溯源中的活动版本。已运行进程固定在启动时选定的快照，排空在途请求后再收旧进程。每个查询只在所固定的公开资料快照内搜索，历史引用按原来源权限复核。撤销修订会立即停止新的引用复核。已发出的对象签名链接按原有效期失效。
+5. 回退时对保留的旧包和旧 release 运行 `--operation activate` 后重启。需要还原旧索引模式时，用当前活动包运行 `--operation deactivate`，再用旧发布配置重启。保留迁移 24 和历史修订。已存在快照修订的数据库会拒绝向下迁移。
+6. 独立语义编码服务可将 `AI_PARSER_BACKEND` 设为 `disabled`、`AI_EMBEDDING_BACKEND` 设为 `bge-m3`，并配置固定的模型路径与版本。Worker 继续运行离线模式。API 只接受与快照匹配的查询向量，编码不可用时按诊断接口显示文本降级。容量按服务分别测量后再启用。
+
 ## 故障处理
 
 | 现象 | 先做什么 | 不应做什么 |

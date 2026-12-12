@@ -136,6 +136,7 @@ func (c KnowledgeCommitCommand) ValidateParsedAgainst(revision knowledge.Documen
 }
 
 type KnowledgeService struct {
+	offlineOnly      bool
 	store            KnowledgeStore
 	objects          ObjectStore
 	clock            Clock
@@ -145,6 +146,7 @@ type KnowledgeService struct {
 }
 
 type KnowledgeServiceOptions struct {
+	OfflineOnly   bool
 	Store         KnowledgeStore
 	Objects       ObjectStore
 	Clock         Clock
@@ -156,7 +158,7 @@ func NewKnowledgeService(options KnowledgeServiceOptions) (*KnowledgeService, er
 	if options.Store == nil || options.Objects == nil || options.Clock == nil || options.IDs == nil {
 		return nil, fmt.Errorf("%w: incomplete knowledge dependencies", domain.ErrValidation)
 	}
-	return &KnowledgeService{store: options.Store, objects: options.Objects, clock: options.Clock, ids: options.IDs, queryEmbedder: options.QueryEmbedder}, nil
+	return &KnowledgeService{offlineOnly: options.OfflineOnly, store: options.Store, objects: options.Objects, clock: options.Clock, ids: options.IDs, queryEmbedder: options.QueryEmbedder}, nil
 }
 
 type RegisterKnowledgeSourceCommand struct {
@@ -200,10 +202,25 @@ type RegisteredKnowledge struct {
 }
 
 func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterKnowledgeSourceCommand) (RegisteredKnowledge, error) {
+	if s.offlineOnly {
+		return RegisteredKnowledge{}, domain.ErrDependency
+	}
+	return s.registerSource(ctx, command, uuid.Nil)
+}
+
+func (s *KnowledgeService) RegisterSnapshotSource(ctx context.Context, command RegisterKnowledgeSourceCommand, revisionID uuid.UUID) (RegisteredKnowledge, error) {
+	if !isKnowledgeAdmin(command.Actor) || revisionID == uuid.Nil ||
+		command.Visibility != knowledge.VisibilityPublic || command.ReviewStatus != knowledge.ReviewApproved {
+		return RegisteredKnowledge{}, domain.ErrForbidden
+	}
+	return s.registerSource(ctx, command, revisionID)
+}
+
+func (s *KnowledgeService) registerSource(ctx context.Context, command RegisterKnowledgeSourceCommand, snapshotRevisionID uuid.UUID) (RegisteredKnowledge, error) {
 	if !canManageKnowledge(command.Actor) || len(command.Content) == 0 || strings.TrimSpace(command.DocumentType) == "" || strings.TrimSpace(command.Language) == "" || !knowledge.IsSupportedFileMediaType(command.ContentType) {
 		return RegisteredKnowledge{}, domain.ErrValidation
 	}
-	if command.ReviewStatus == knowledge.ReviewApproved && (command.ReviewerID == nil || *command.ReviewerID != command.Actor.ID) {
+	if command.ReviewStatus == knowledge.ReviewApproved && (command.ReviewerID == nil || (snapshotRevisionID == uuid.Nil && *command.ReviewerID != command.Actor.ID)) {
 		return RegisteredKnowledge{}, domain.ErrForbidden
 	}
 	contentSum := sha256.Sum256(command.Content)
@@ -215,6 +232,9 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 	sourceID := knowledgeRegistrationID("source", strings.TrimSpace(command.SourceID), strings.TrimSpace(command.Revision), strings.TrimSpace(command.DocumentType), "")
 	documentID := knowledgeRegistrationID("document", sourceID.String(), strings.TrimSpace(command.DocumentType), "", "")
 	revisionID := knowledgeRegistrationID("revision", sourceID.String(), strings.TrimSpace(command.Revision), strings.TrimSpace(command.DocumentType), contentSHA256)
+	if snapshotRevisionID != uuid.Nil {
+		revisionID = snapshotRevisionID
+	}
 	objectKey := fmt.Sprintf("knowledge/%s/%s/%s", objectSegment(command.SourceID), revisionID.String(), contentSHA256)
 	layer := command.KnowledgeLayer
 	if layer == "" {
@@ -249,12 +269,16 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 		return RegisteredKnowledge{}, fmt.Errorf("store original: %w", err)
 	}
 	if object.SHA256 != contentSHA256 || object.Key != objectKey {
-		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		if snapshotRevisionID == uuid.Nil {
+			s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		}
 		return RegisteredKnowledge{}, domain.ErrConflict
 	}
 	args, err := NewParseRevisionArgs(revisionID)
 	if err != nil {
-		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		if snapshotRevisionID == uuid.Nil {
+			s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		}
 		return RegisteredKnowledge{}, err
 	}
 	var outcome KnowledgeRegistrationOutcome
@@ -285,7 +309,9 @@ func (s *KnowledgeService) RegisterSource(ctx context.Context, command RegisterK
 		outcome, err = s.store.RegisterKnowledgeAndEnqueue(ctx, source, document, revision, entry, args)
 	}
 	if err != nil {
-		s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		if snapshotRevisionID == uuid.Nil {
+			s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		}
 		return RegisteredKnowledge{}, err
 	}
 	if !outcome.Created {
@@ -365,6 +391,9 @@ func (s *KnowledgeService) GetRevisionAdmin(ctx context.Context, actor identity.
 func (s *KnowledgeService) RetryRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, idempotencyKey string) (KnowledgeRevisionContext, error) {
 	if !isKnowledgeAdmin(actor) || revisionID == uuid.Nil || len(strings.TrimSpace(idempotencyKey)) < 16 || len(idempotencyKey) > 128 {
 		return KnowledgeRevisionContext{}, domain.ErrValidation
+	}
+	if s.offlineOnly {
+		return KnowledgeRevisionContext{}, domain.ErrDependency
 	}
 	now := s.clock.Now().UTC()
 	args, err := NewParseRevisionArgs(revisionID)
@@ -448,16 +477,24 @@ func (s *KnowledgeService) ProcessRevision(ctx context.Context, actor identity.U
 }
 
 func (s *KnowledgeService) CommitParsedRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument) error {
-	return s.commitParsedRevision(ctx, actor, revisionID, parsed, false)
+	return s.commitParsedRevision(ctx, actor, revisionID, parsed, false, false)
 }
 
 // CommitKeywordOnlyRevision persists an explicitly vector-free index.
 // The normal parser path continues to require a complete embedding batch.
 func (s *KnowledgeService) CommitKeywordOnlyRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument) error {
-	return s.commitParsedRevision(ctx, actor, revisionID, parsed, true)
+	return s.commitParsedRevision(ctx, actor, revisionID, parsed, true, false)
 }
 
-func (s *KnowledgeService) commitParsedRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument, keywordOnly bool) error {
+// CommitStagedSnapshotRevision prepares the verified index without exposing it to search.
+func (s *KnowledgeService) CommitStagedSnapshotRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument) error {
+	if !isKnowledgeAdmin(actor) || len(parsed.Quality.Warnings) > 0 || (parsed.Quality.OCRConfidence != nil && *parsed.Quality.OCRConfidence < 0.80) {
+		return domain.ErrConflict
+	}
+	return s.commitParsedRevision(ctx, actor, revisionID, parsed, false, true)
+}
+
+func (s *KnowledgeService) commitParsedRevision(ctx context.Context, actor identity.User, revisionID uuid.UUID, parsed knowledge.ParsedDocument, keywordOnly, stage bool) error {
 	if !canManageKnowledge(actor) || revisionID == uuid.Nil {
 		return domain.ErrForbidden
 	}
@@ -498,7 +535,7 @@ func (s *KnowledgeService) commitParsedRevision(ctx context.Context, actor ident
 		}
 	}
 	finalStatus := knowledge.RevisionActive
-	if parsed.Quality.OCRConfidence != nil && *parsed.Quality.OCRConfidence < 0.80 || len(parsed.Quality.Warnings) > 0 {
+	if stage || parsed.Quality.OCRConfidence != nil && *parsed.Quality.OCRConfidence < 0.80 || len(parsed.Quality.Warnings) > 0 {
 		finalStatus = knowledge.RevisionNeedsReview
 	}
 	now := s.clock.Now().UTC()

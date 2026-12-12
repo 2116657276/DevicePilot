@@ -60,6 +60,7 @@ class LazyModel[T]:
             if self._instance is None or monotonic() - self._last_used < seconds:
                 return False
             self._instance = None
+            logger.info("model_unload model=%s", self._name)
             return True
         finally:
             self._lock.release()

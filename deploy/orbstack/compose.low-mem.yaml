@@ -1,0 +1,20 @@
+# Local text-only candidate using an already prepared knowledge index.
+services:
+  api:
+    environment:
+      AI_SERVICE_URL: ""
+      KNOWLEDGE_OFFLINE_ONLY: "true"
+      DATABASE_MAX_CONNS: "6"
+      DATABASE_MIN_CONNS: "1"
+  worker:
+    environment:
+      AI_SERVICE_URL: ""
+      WORKER_ACTOR_ID: ""
+      KNOWLEDGE_OFFLINE_ONLY: "true"
+      DATABASE_MAX_CONNS: "3"
+      DATABASE_MIN_CONNS: "0"
+    depends_on: !override
+      api:
+        condition: service_healthy
+  python:
+    profiles: ["online-model"]
