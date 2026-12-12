@@ -143,7 +143,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, DiagnosticMaxConcurrent: cfg.DiagnosticMaxConcurrent, KnowledgeUploadMaxBytes: cfg.KnowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: cfg.KnowledgeManifestMaxBytes, AttachmentMaxBytes: cfg.AttachmentMaxBytes, Attachments: attachmentService, Tasks: taskService, QualityReports: qualityService, CapabilityReleaseProvenance: releaseProvenance}, knowledgeMCP)
+	handler, err := httpadapter.NewServerWithOptions(app, knowledgeService, logger, httpadapter.ServerOptions{DatabaseWaitSeconds: func() float64 { return store.Pool.Stat().EmptyAcquireWaitTime().Seconds() }, OldestParseWaitSeconds: store.OldestParseWaitSeconds, LoginRateLimitPerMinute: cfg.LoginRateLimitPerMinute, RegistrationRateLimitPerMinute: cfg.RegistrationRateLimitPerMinute, DiagnosticRateLimitPerMinute: cfg.DiagnosticRateLimitPerMinute, DiagnosticConcurrencyPerActor: cfg.DiagnosticConcurrencyPerActor, DiagnosticMaxConcurrent: cfg.DiagnosticMaxConcurrent, KnowledgeUploadMaxBytes: cfg.KnowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: cfg.KnowledgeManifestMaxBytes, AttachmentMaxBytes: cfg.AttachmentMaxBytes, Attachments: attachmentService, Tasks: taskService, QualityReports: qualityService, CapabilityReleaseProvenance: releaseProvenance}, knowledgeMCP)
 	if err != nil {
 		logger.Error("build http server", "error", err)
 		os.Exit(1)

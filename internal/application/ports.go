@@ -11,6 +11,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/device"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
@@ -95,6 +96,7 @@ type AgentRunRequest struct {
 }
 
 type AgentResult struct {
+	Retrieval            *knowledge.Retrieval
 	Result               diagnosis.Result
 	Draft                *DraftCandidate
 	Provider             string

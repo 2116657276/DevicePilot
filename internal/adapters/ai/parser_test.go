@@ -156,15 +156,21 @@ func TestQueryEmbedderMapsHTTPErrorsAndRejectsInvalidResponses(t *testing.T) {
 	tests := []struct {
 		name       string
 		statusCode int
+		reason     string
 		want       error
 	}{
 		{name: "unauthorized", statusCode: http.StatusUnauthorized, want: domain.ErrUnauthorized},
 		{name: "unprocessable", statusCode: http.StatusUnprocessableEntity, want: domain.ErrValidation},
-		{name: "unavailable", statusCode: http.StatusServiceUnavailable, want: domain.ErrDependency},
+		{name: "legacy unavailable", statusCode: http.StatusServiceUnavailable, want: knowledge.EmbeddingDependency},
+		{name: "unknown reason", statusCode: http.StatusServiceUnavailable, reason: "unrecognized", want: knowledge.EmbeddingDependency},
+		{name: "queue timeout", statusCode: http.StatusServiceUnavailable, reason: "queue_timeout", want: knowledge.EmbeddingQueueTimeout},
+		{name: "queue full", statusCode: http.StatusServiceUnavailable, reason: "queue_full", want: knowledge.EmbeddingQueueFull},
+		{name: "model unavailable", statusCode: http.StatusServiceUnavailable, reason: "model_unavailable", want: knowledge.EmbeddingUnavailable},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-DevicePilot-Embedding-Error", test.reason)
 				w.WriteHeader(test.statusCode)
 			}))
 			defer server.Close()

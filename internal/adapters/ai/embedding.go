@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,12 +133,20 @@ func (e *QueryEmbedder) request(ctx context.Context, endpoint string, input, out
 	httpRequest.Header.Set("X-Internal-Shared-Secret", e.sharedSecret)
 	response, err := e.client.Do(httpRequest)
 	if err != nil {
-		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
-			return fmt.Errorf("%w: embedding request timed out", domain.ErrDependency)
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return fmt.Errorf("%w: embedding request failed: %v", domain.ErrDependency, err)
+		return knowledge.EmbeddingDependency
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusServiceUnavailable {
+		switch reason := knowledge.EmbeddingFailure(response.Header.Get("X-DevicePilot-Embedding-Error")); reason {
+		case knowledge.EmbeddingQueueTimeout, knowledge.EmbeddingQueueFull, knowledge.EmbeddingUnavailable:
+			return reason
+		default:
+			return knowledge.EmbeddingDependency
+		}
+	}
 	if response.StatusCode != http.StatusOK {
 		return parserHTTPError(response.StatusCode)
 	}

@@ -109,6 +109,22 @@ func main() {
 		logger.Error("worker stopped during startup", "error", err)
 		os.Exit(1)
 	}
+	waitStatsCtx, cancelWaitStats := context.WithCancel(signalCtx)
+	waitStatsDone := make(chan struct{})
+	go func() {
+		defer close(waitStatsDone)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-waitStatsCtx.Done():
+				return
+			case <-ticker.C:
+				stats := store.Pool.Stat()
+				logger.Info("worker database pool wait", "empty_acquire_count", stats.EmptyAcquireCount(), "empty_acquire_wait_seconds_total", stats.EmptyAcquireWaitTime().Seconds(), "cancelled_acquires", stats.CanceledAcquireCount())
+			}
+		}
+	}()
 	if attachmentService != nil {
 		sweepCtx, cancel := context.WithCancel(signalCtx)
 		done := make(chan struct{})
@@ -122,6 +138,8 @@ func main() {
 	} else {
 		<-queue.Stopped()
 	}
+	cancelWaitStats()
+	<-waitStatsDone
 	logger.Info("worker stopped")
 }
 

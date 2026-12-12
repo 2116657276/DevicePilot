@@ -8,6 +8,7 @@ import os
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 from typing import Protocol
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -25,7 +26,7 @@ from app.parsing.contracts import (
     QueryEmbeddingResponse,
 )
 from app.parsing.service import DoclingLibraryBackend, DoclingParser, ParserBackend, parse_document
-from app.runtime import ModelJobs, run_model_work
+from app.runtime import ModelBusy, ModelJobs, logger, run_model_work
 
 
 async def cancel_on_disconnect[T](request: Request, operation: Awaitable[T]) -> T:
@@ -124,19 +125,25 @@ class DocumentParserService:
         self._jobs = ModelJobs(max_waiting, queue_wait_seconds)
         self.idle_seconds = idle_seconds
         self._evictors = evictors
+        self._first_encoding = True
 
     async def parse(self, request: DocumentParseRequest) -> ParsedDocument:
         if self._parser is None or self._embedder is None:
             raise RuntimeError("document parser backend is not configured")
-        async with self._jobs.reserve():
+        async with self._jobs.reserve("parse"):
             payload = await self._fetcher.fetch(str(request.object_url))
             return await run_model_work(self._parse_fn, payload, request, self._parser, self._embedder)
 
     async def run_embedding[T](self, fn: Callable[..., T], request: object) -> T:
         if self._embedder is None:
             raise RuntimeError("embedding backend is not configured")
-        async with self._jobs.reserve():
-            return await run_model_work(fn, request)
+        async with self._jobs.reserve("embedding"):
+            started = monotonic()
+            result = await run_model_work(fn, request)
+            if self._first_encoding:
+                self._first_encoding = False
+                logger.info("first_query_encoding seconds=%.6f", monotonic() - started)
+            return result
 
     def reap_idle_models(self) -> None:
         evicted = [evict(self.idle_seconds) for evict in self._evictors]
@@ -303,9 +310,17 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
             ) from exc
+        except ModelBusy as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+                headers={"X-DevicePilot-Embedding-Error": exc.reason},
+            ) from exc
         except RuntimeError as exc:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="embedding backend unavailable",
+                headers={"X-DevicePilot-Embedding-Error": "model_unavailable"},
             ) from exc
 
     @app.post("/internal/v1/embeddings/batch", response_model=BatchEmbeddingResponse)
@@ -321,9 +336,17 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
             ) from exc
+        except ModelBusy as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+                headers={"X-DevicePilot-Embedding-Error": exc.reason},
+            ) from exc
         except RuntimeError as exc:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="embedding backend unavailable",
+                headers={"X-DevicePilot-Embedding-Error": "model_unavailable"},
             ) from exc
 
     return app

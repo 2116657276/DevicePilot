@@ -1,6 +1,8 @@
 package httpadapter
 
 import (
+	"context"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -18,6 +21,7 @@ type serverMetrics struct {
 	requests           *prometheus.CounterVec
 	durations          *prometheus.HistogramVec
 	logins             *prometheus.CounterVec
+	retrievals         *prometheus.CounterVec
 	diagnosticOutcomes *prometheus.CounterVec
 	agentRuns          *prometheus.CounterVec
 	agentDurations     *prometheus.HistogramVec
@@ -42,6 +46,10 @@ func newServerMetrics() *serverMetrics {
 			Name: "login_attempts_total",
 			Help: "Login attempts classified by a fixed outcome.",
 		}, []string{"outcome"}),
+		retrievals: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "knowledge_retrievals_total",
+			Help: "Completed knowledge query executions by retrieval mode and bounded fallback reason.",
+		}, []string{"mode", "reason"}),
 		diagnosticOutcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "diagnostic_outcomes_total",
 			Help: "Validated diagnostic outcomes classified by fixed capability and evidence states.",
@@ -74,11 +82,37 @@ func newServerMetrics() *serverMetrics {
 		}, []string{"provider"}),
 	}
 	metrics.registry.MustRegister(
-		metrics.requests, metrics.durations, metrics.logins, metrics.diagnosticOutcomes,
+		metrics.requests, metrics.durations, metrics.logins, metrics.diagnosticOutcomes, metrics.retrievals,
 		metrics.agentRuns, metrics.agentDurations, metrics.agentHandoffs,
 		metrics.agentToolCalls, metrics.agentToolDurations, metrics.cachedToolCalls,
 	)
 	return metrics
+}
+
+func (m *serverMetrics) registerDatabaseWait(get func() float64) {
+	m.registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+		Name: "database_pool_empty_acquire_wait_seconds_total",
+		Help: "Cumulative successful acquisition wait when the API database pool was empty.",
+	}, get))
+}
+
+func (m *serverMetrics) registerOldestParseWait(get func(context.Context) (float64, error), timeout time.Duration) {
+	m.registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "knowledge_parse_oldest_eligible_task_seconds",
+		Help: "Seconds since the oldest waiting parse job became eligible. NaN means the query failed.",
+	}, func() float64 {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		value, err := get(ctx)
+		if err != nil {
+			return math.NaN()
+		}
+		return value
+	}))
+}
+
+func (m *serverMetrics) recordRetrieval(mode knowledge.RetrievalMode, reason knowledge.EmbeddingFailure) {
+	m.retrievals.WithLabelValues(string(mode), string(reason)).Inc()
 }
 
 func (m *serverMetrics) Handler() http.Handler {

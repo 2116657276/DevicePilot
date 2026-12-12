@@ -126,6 +126,21 @@ const (
 	DiagnosticResultToolSummariesStatusTimeout DiagnosticResultToolSummariesStatus = "timeout"
 )
 
+// Defines values for DiagnosticRetrievalFallbackReasons.
+const (
+	DependencyUnavailable DiagnosticRetrievalFallbackReasons = "dependency_unavailable"
+	ModelUnavailable      DiagnosticRetrievalFallbackReasons = "model_unavailable"
+	QueueFull             DiagnosticRetrievalFallbackReasons = "queue_full"
+	QueueTimeout          DiagnosticRetrievalFallbackReasons = "queue_timeout"
+)
+
+// Defines values for DiagnosticRetrievalMode.
+const (
+	Hybrid       DiagnosticRetrievalMode = "hybrid"
+	TextFallback DiagnosticRetrievalMode = "text_fallback"
+	TextOnly     DiagnosticRetrievalMode = "text_only"
+)
+
 // Defines values for DiagnosticSessionStatus.
 const (
 	DiagnosticSessionStatusActive         DiagnosticSessionStatus = "active"
@@ -763,15 +778,18 @@ type DiagnosticResult struct {
 	MissingInformation *[]string           `json:"missingInformation,omitempty"`
 
 	// NextQuestions 当前证据不足时可直接回答的结构化追问；回答后应继续使用同一诊断会话。
-	NextQuestions     *[]string                     `json:"nextQuestions,omitempty"`
-	ProfessionalSteps *[]string                     `json:"professionalSteps,omitempty"`
-	ResultHash        *string                       `json:"resultHash,omitempty"`
-	Risks             []string                      `json:"risks"`
-	SchemaVersion     DiagnosticResultSchemaVersion `json:"schemaVersion"`
-	ShouldEscalate    bool                          `json:"shouldEscalate"`
-	Steps             []string                      `json:"steps"`
-	Summary           string                        `json:"summary"`
-	ToolSummaries     *[]struct {
+	NextQuestions     *[]string `json:"nextQuestions,omitempty"`
+	ProfessionalSteps *[]string `json:"professionalSteps,omitempty"`
+	ResultHash        *string   `json:"resultHash,omitempty"`
+
+	// Retrieval Go 记录本轮实际执行的知识检索。曾执行文本回退时优先展示 text_fallback。
+	Retrieval      *DiagnosticRetrieval          `json:"retrieval,omitempty"`
+	Risks          []string                      `json:"risks"`
+	SchemaVersion  DiagnosticResultSchemaVersion `json:"schemaVersion"`
+	ShouldEscalate bool                          `json:"shouldEscalate"`
+	Steps          []string                      `json:"steps"`
+	Summary        string                        `json:"summary"`
+	ToolSummaries  *[]struct {
 		CitationCount *int                                `json:"citationCount,omitempty"`
 		DurationMs    *int                                `json:"durationMs,omitempty"`
 		ErrorClass    *string                             `json:"errorClass,omitempty"`
@@ -790,6 +808,22 @@ type DiagnosticResultSchemaVersion string
 
 // DiagnosticResultToolSummariesStatus defines model for DiagnosticResult.ToolSummaries.Status.
 type DiagnosticResultToolSummariesStatus string
+
+// DiagnosticRetrieval Go 记录本轮实际执行的知识检索。曾执行文本回退时优先展示 text_fallback。
+type DiagnosticRetrieval struct {
+	// FallbackReasons 客服和管理员可见的固定原因码，按字典序排列。
+	FallbackReasons *[]DiagnosticRetrievalFallbackReasons `json:"fallbackReasons,omitempty"`
+	Mode            DiagnosticRetrievalMode               `json:"mode"`
+
+	// Reason 已执行文本回退时供有权读取该会话的角色展示的简短说明。
+	Reason *string `json:"reason,omitempty"`
+}
+
+// DiagnosticRetrievalFallbackReasons defines model for DiagnosticRetrieval.FallbackReasons.
+type DiagnosticRetrievalFallbackReasons string
+
+// DiagnosticRetrievalMode defines model for DiagnosticRetrieval.Mode.
+type DiagnosticRetrievalMode string
 
 // DiagnosticSession defines model for DiagnosticSession.
 type DiagnosticSession struct {

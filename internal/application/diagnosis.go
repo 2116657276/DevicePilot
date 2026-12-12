@@ -278,7 +278,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 			if reporter, ok := s.agent.(AgentRuntimeReporter); ok {
 				runtime, schemaVersion, orchestrationVersion = reporter.RuntimeMetadata()
 			}
-			agentResult = AgentResult{Result: humanHandoffResult(agentErr), Provider: "unavailable", Model: "unavailable", Runtime: runtime, SchemaVersion: schemaVersion, Route: "handoff", OrchestrationVersion: orchestrationVersion, SafetyPolicyVersion: "device-safety.v1"}
+			agentResult = AgentResult{Retrieval: agentResult.Retrieval, Result: humanHandoffResult(agentErr), Provider: "unavailable", Model: "unavailable", Runtime: runtime, SchemaVersion: schemaVersion, Route: "handoff", OrchestrationVersion: orchestrationVersion, SafetyPolicyVersion: "device-safety.v1"}
 		}
 	}
 	validationStarted := time.Now()
@@ -380,6 +380,7 @@ func (s *Service) SendDiagnosticMessage(ctx context.Context, command SendDiagnos
 			}
 		}
 	}
+	result.Retrieval = agentResult.Retrieval
 	if err := result.Validate(); err != nil {
 		return diagnosis.Result{}, err
 	}

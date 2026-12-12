@@ -904,7 +904,17 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        /** @description Go 记录本轮实际执行的知识检索。曾执行文本回退时优先展示 text_fallback。 */
+        DiagnosticRetrieval: {
+            /** @enum {string} */
+            mode: "hybrid" | "text_only" | "text_fallback";
+            /** @description 已执行文本回退时供有权读取该会话的角色展示的简短说明。 */
+            reason?: string;
+            /** @description 客服和管理员可见的固定原因码，按字典序排列。 */
+            fallbackReasons?: ("queue_timeout" | "queue_full" | "model_unavailable" | "dependency_unavailable")[];
+        };
         DiagnosticResult: {
+            retrieval?: components["schemas"]["DiagnosticRetrieval"];
             /**
              * Format: uuid
              * @description Go 持久化后填充的诊断消息 ID；不会包含模型思维过程。

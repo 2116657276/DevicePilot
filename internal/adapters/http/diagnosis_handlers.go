@@ -113,7 +113,7 @@ func (s *Server) getDiagnosticSessionHistory(w http.ResponseWriter, r *http.Requ
 		response.CurrentDraft = workOrderDraftResponseFromDomain(*history.CurrentDraft)
 	}
 	for _, message := range history.Messages {
-		response.Messages = append(response.Messages, diagnosticMessageResponseFromApplication(message))
+		response.Messages = append(response.Messages, diagnosticMessageResponseFromApplication(message, actorFromContext(r.Context()).Role))
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -164,7 +164,7 @@ func (s *Server) sendDiagnosticMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.metrics.recordDiagnosticOutcome(value)
-	writeJSON(w, http.StatusOK, diagnosticResultResponseFromDomain(value))
+	writeJSON(w, http.StatusOK, diagnosticResultResponseFromDomain(value, actor.Role))
 }
 
 func (s *Server) streamDiagnosis(w http.ResponseWriter, r *http.Request, params StreamDiagnosisParams) {
@@ -190,7 +190,7 @@ func (s *Server) streamDiagnosis(w http.ResponseWriter, r *http.Request, params 
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 		for _, message := range history.Messages {
-			payload, marshalErr := json.Marshal(diagnosticMessageResponseFromApplication(message))
+			payload, marshalErr := json.Marshal(diagnosticMessageResponseFromApplication(message, actorFromContext(r.Context()).Role))
 			if marshalErr != nil {
 				return
 			}

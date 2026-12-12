@@ -22,7 +22,8 @@ const turnTokenPrefix = "dp-mcp-turn."
 
 type turn struct {
 	context.Context
-	request application.AgentRunRequest
+	request   application.AgentRunRequest
+	retrieval *retrievalSummary
 }
 
 func (r *TurnRegistry) Wrap(next application.AgentRunner) application.AgentRunner {
@@ -43,9 +44,12 @@ func (r scopedRunner) Run(ctx context.Context, req application.AgentRunRequest) 
 	ctx, cancel := context.WithDeadline(ctx, req.Deadline)
 	defer cancel()
 	req.SessionToken = turnTokenPrefix + rand.Text()
-	r.registry.turns.Store(req.SessionToken, turn{Context: ctx, request: req})
+	retrieval := &retrievalSummary{}
+	r.registry.turns.Store(req.SessionToken, turn{Context: ctx, request: req, retrieval: retrieval})
 	defer r.registry.turns.Delete(req.SessionToken)
-	return r.next.Run(ctx, req)
+	result, err := r.next.Run(ctx, req)
+	result.Retrieval = retrieval.snapshot()
+	return result, err
 }
 
 func (r scopedRunner) RuntimeMetadata() (string, string, string) {

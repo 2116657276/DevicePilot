@@ -154,6 +154,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		requestContext = application.WithKnowledgeEvidencePolicy(ctx, *active.request.Evidence)
 		requestContext = context.WithValue(requestContext, turnDeviceKey{}, active.request.Device.ID)
+		requestContext = context.WithValue(requestContext, turnRetrievalKey{}, active.retrieval)
 	} else {
 		actor, err = s.authenticate(requestContext, token)
 		if err != nil {
@@ -574,6 +575,16 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 	ctx, cancel := context.WithDeadline(parent, effectiveDeadline)
 	defer cancel()
 	ctx = application.WithReadAuditCorrelation(ctx, callID)
+	var retrieval retrievalSummary
+	if params.Name == "search_knowledge" || params.Name == "lookup_fault_code" {
+		activeRetrieval, _ := ctx.Value(turnRetrievalKey{}).(*retrievalSummary)
+		ctx = application.WithRetrievalObserver(ctx, func(mode knowledge.RetrievalMode, failure knowledge.EmbeddingFailure) {
+			retrieval.record(mode, failure)
+			if activeRetrieval != nil {
+				activeRetrieval.record(mode, failure)
+			}
+		})
+	}
 
 	switch params.Name {
 	case "get_device_context":
@@ -612,7 +623,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no exact fault-code result"), nil
 		}
-		return s.searchResult(callID, hits, 16<<10), nil
+		return s.searchResult(callID, hits, 16<<10, retrieval.forRole(actor.Role)), nil
 	case "search_knowledge":
 		var request searchKnowledgeCall
 		if err := decodeArguments(params.Arguments, &request); err != nil || strings.TrimSpace(request.Query) == "" || request.TopK < 1 || request.TopK > 10 || !validDocumentType(request.DocumentType) {
@@ -663,7 +674,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no reliable knowledge result"), nil
 		}
-		return s.searchResult(callID, hits, 64<<10), nil
+		return s.searchResult(callID, hits, 64<<10, retrieval.forRole(actor.Role)), nil
 	case "get_document_section":
 		var request sectionCall
 		if err := decodeArguments(params.Arguments, &request); err != nil || strings.TrimSpace(request.Section) == "" {
@@ -685,7 +696,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if len(hits) == 0 {
 			return newToolError(callID, "not_found", "document section is not available"), nil
 		}
-		return s.searchResult(callID, hits, 32<<10), nil
+		return s.searchResult(callID, hits, 32<<10, nil), nil
 	case "search_approved_cases":
 		var request approvedCasesCall
 		if err := decodeArguments(params.Arguments, &request); err != nil || strings.TrimSpace(request.Symptoms) == "" || request.TopK < 1 || request.TopK > 10 {
@@ -704,7 +715,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no approved case result"), nil
 		}
-		return s.searchResult(callID, hits, 64<<10), nil
+		return s.searchResult(callID, hits, 64<<10, nil), nil
 	case "resolve_device_model":
 		var request resolveDeviceModelCall
 		if err := decodeArguments(params.Arguments, &request); err != nil || strings.TrimSpace(request.Brand) == "" || strings.TrimSpace(request.Model) == "" {
@@ -885,13 +896,14 @@ type contentBlock struct {
 }
 
 type readEnvelope struct {
-	SchemaVersion string     `json:"schema_version"`
-	ToolCallID    string     `json:"tool_call_id"`
-	RetrievedAt   time.Time  `json:"retrieved_at"`
-	Items         []any      `json:"items"`
-	Citations     []citation `json:"citations"`
-	AccessFilter  string     `json:"access_filter"`
-	Truncated     bool       `json:"truncated"`
+	SchemaVersion string               `json:"schema_version"`
+	ToolCallID    string               `json:"tool_call_id"`
+	RetrievedAt   time.Time            `json:"retrieved_at"`
+	Items         []any                `json:"items"`
+	Citations     []citation           `json:"citations"`
+	AccessFilter  string               `json:"access_filter"`
+	Truncated     bool                 `json:"truncated"`
+	Retrieval     *knowledge.Retrieval `json:"retrieval,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -976,8 +988,8 @@ func (s *Server) deviceResult(callID string, value application.DeviceContext) to
 	return s.envelopeResult(envelope, 8<<10)
 }
 
-func (s *Server) searchResult(callID string, hits []knowledge.SearchHit, maxBytes int) toolCallResult {
-	envelope := readEnvelope{SchemaVersion: KnowledgeSchemaVersion, ToolCallID: callID, RetrievedAt: s.now().UTC(), AccessFilter: "owner_and_visibility"}
+func (s *Server) searchResult(callID string, hits []knowledge.SearchHit, maxBytes int, retrieval *knowledge.Retrieval) toolCallResult {
+	envelope := readEnvelope{SchemaVersion: KnowledgeSchemaVersion, ToolCallID: callID, RetrievedAt: s.now().UTC(), AccessFilter: "owner_and_visibility", Retrieval: retrieval}
 	seen := make(map[uuid.UUID]struct{}, len(hits))
 	for _, hit := range hits {
 		if _, ok := seen[hit.ChunkID]; ok {

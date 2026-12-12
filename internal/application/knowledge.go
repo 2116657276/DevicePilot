@@ -136,11 +136,12 @@ func (c KnowledgeCommitCommand) ValidateParsedAgainst(revision knowledge.Documen
 }
 
 type KnowledgeService struct {
-	store         KnowledgeStore
-	objects       ObjectStore
-	clock         Clock
-	ids           IDGenerator
-	queryEmbedder QueryEmbedder
+	store            KnowledgeStore
+	objects          ObjectStore
+	clock            Clock
+	ids              IDGenerator
+	queryEmbedder    QueryEmbedder
+	observeRetrieval func(knowledge.RetrievalMode, knowledge.EmbeddingFailure)
 }
 
 type KnowledgeServiceOptions struct {
@@ -524,6 +525,19 @@ func (s *KnowledgeService) Search(ctx context.Context, actor identity.User, quer
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
+	query, originalText := prepareKnowledgeText(query)
+	mode, failure, err := s.prepareQueryEmbedding(ctx, &query, originalText)
+	if err != nil {
+		return nil, err
+	}
+	hits, executed, err := s.searchPrepared(ctx, actor, query)
+	if err == nil && executed {
+		s.recordRetrieval(ctx, mode, failure)
+	}
+	return hits, err
+}
+
+func prepareKnowledgeText(query knowledge.SearchQuery) (knowledge.SearchQuery, string) {
 	originalText := strings.TrimSpace(query.SemanticText)
 	if originalText == "" {
 		originalText = strings.TrimSpace(query.Text)
@@ -533,20 +547,17 @@ func (s *KnowledgeService) Search(ctx context.Context, actor identity.User, quer
 	if strings.TrimSpace(query.KeywordText) == "" && query.Text != originalText {
 		query.KeywordText = knowledge.ControlledTermKeywordText(originalText)
 	}
-	if err := s.prepareQueryEmbedding(ctx, &query, originalText); err != nil {
-		return nil, err
-	}
-	return s.searchPrepared(ctx, actor, query)
+	return query, originalText
 }
 
-func (s *KnowledgeService) searchPrepared(ctx context.Context, actor identity.User, query knowledge.SearchQuery) ([]knowledge.SearchHit, error) {
+func (s *KnowledgeService) searchPrepared(ctx context.Context, actor identity.User, query knowledge.SearchQuery) ([]knowledge.SearchHit, bool, error) {
 	policy, scoped := knowledgeEvidencePolicy(ctx)
 	if scoped && !policy.restrictKnowledgeQuery(&query) {
-		return nil, nil
+		return nil, false, nil
 	}
 	hits, err := s.store.SearchKnowledge(ctx, actor, query)
 	if err != nil || !scoped {
-		return hits, err
+		return hits, true, err
 	}
 	allowed := make([]knowledge.SearchHit, 0, len(hits))
 	for _, hit := range hits {
@@ -554,27 +565,44 @@ func (s *KnowledgeService) searchPrepared(ctx context.Context, actor identity.Us
 			allowed = append(allowed, hit)
 		}
 	}
-	return allowed, nil
+	return allowed, true, nil
 }
 
-func (s *KnowledgeService) prepareQueryEmbedding(ctx context.Context, query *knowledge.SearchQuery, text string) error {
-	if query == nil || len(query.Embedding) > 0 || strings.TrimSpace(text) == "" || s.queryEmbedder == nil {
-		return nil
+func (s *KnowledgeService) prepareQueryEmbedding(ctx context.Context, query *knowledge.SearchQuery, text string) (knowledge.RetrievalMode, knowledge.EmbeddingFailure, error) {
+	if len(query.Embedding) > 0 {
+		return knowledge.RetrievalHybrid, "", nil
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", "", nil
+	}
+	if s.queryEmbedder == nil {
+		return knowledge.RetrievalTextOnly, "", nil
 	}
 	embedding, err := s.queryEmbedder.EmbedQuery(ctx, strings.TrimSpace(text))
 	if err != nil {
-		if errors.Is(err, domain.ErrDependency) {
-			return nil
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
 		}
-		return err
+		if !errors.Is(err, domain.ErrDependency) {
+			return "", "", err
+		}
+		failure := knowledge.EmbeddingDependency
+		var reported knowledge.EmbeddingFailure
+		if errors.As(err, &reported) {
+			switch reported {
+			case knowledge.EmbeddingQueueTimeout, knowledge.EmbeddingQueueFull, knowledge.EmbeddingUnavailable:
+				failure = reported
+			}
+		}
+		return knowledge.RetrievalTextFallback, failure, nil
 	}
 	if err := embedding.Validate(); err != nil {
-		return err
+		return "", "", err
 	}
 	query.Embedding = append([]float32(nil), embedding.Vector...)
 	query.EmbeddingModel = embedding.Model
 	query.EmbeddingModelVersion = embedding.ModelVersion
-	return nil
+	return knowledge.RetrievalHybrid, "", nil
 }
 
 func (s *KnowledgeService) PresignOriginal(ctx context.Context, actor identity.User, revisionID uuid.UUID, expiry time.Duration) (string, error) {

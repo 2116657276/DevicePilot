@@ -269,3 +269,5 @@ Client 将 JSON-RPC、HTTP 和 `structuredContent` 错误归一为 `validation_e
 - timeout、dependency unavailable、MCP 未启用和重复调用可安全处理；
 - MCP 工具不存在任何提交工单、状态变更、分配工程师或任意 SQL 路径；
 - Agent Client 只依赖 MCP 契约，不直接连接业务数据库；迁移期 Python Client 同样受此约束。
+
+成功的 `search_knowledge` 与 `lookup_fault_code` 结果可返回 `structuredContent.retrieval`，字段 `mode` 为 `hybrid`、`text_only` 或 `text_fallback`。`fallbackReasons` 仅客服和管理员可见，值为固定编码错误码。MCP 搜索失败与空结果继续使用现有错误封套。

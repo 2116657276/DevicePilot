@@ -380,6 +380,18 @@ func (s *Store) StartKnowledgeRevision(ctx context.Context, _ identity.User, rev
 	return tx.Commit(ctx)
 }
 
+// OldestParseWaitSeconds measures the time a job has been ready to run.
+func (s *Store) OldestParseWaitSeconds(ctx context.Context) (float64, error) {
+	var seconds float64
+	err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(EXTRACT(EPOCH FROM now() - MIN(GREATEST(created_at, scheduled_at))), 0)::float8
+		FROM river_job
+		WHERE queue = 'knowledge_parse' AND state IN ('available', 'scheduled', 'retryable')
+		  AND GREATEST(created_at, scheduled_at) <= now()
+	`).Scan(&seconds)
+	return seconds, err
+}
+
 func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application.KnowledgeCommitCommand) (bool, error) {
 	if command.RevisionID == uuid.Nil || strings.TrimSpace(command.RequestHash) == "" || strings.TrimSpace(command.IdempotencyKey) == "" {
 		return false, domain.ErrValidation

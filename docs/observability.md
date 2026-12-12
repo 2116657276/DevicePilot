@@ -46,6 +46,9 @@ R5 只接入一个成熟 Prometheus 客户端。当前可查询的指标覆盖 H
 | `agent_tool_executions_total` | `tool`、`outcome` |
 | `agent_tool_execution_duration_seconds` | `tool` |
 | `agent_cached_tool_calls_total` | `provider` |
+| `knowledge_retrievals_total` | `mode`、`reason` |
+| `database_pool_empty_acquire_wait_seconds_total` | 无 |
+| `knowledge_parse_oldest_eligible_task_seconds` | 无 |
 | `knowledge_retrieval_duration_seconds` | `path`、`outcome` |
 | `river_jobs_pending` | `kind` |
 | `river_jobs_retry_total` | `kind`、`reason` |
@@ -55,6 +58,12 @@ R5 只接入一个成熟 Prometheus 客户端。当前可查询的指标覆盖 H
 | `workorder_idempotency_conflicts_total` | `action` |
 
 `diagnostic_outcomes_total` 名称是历史兼容的“Go 已验证诊断执行结果”计数，不是 `diagnostic_outcomes` 用户反馈表的指标。用户反馈只通过管理员数据库聚合接口读取，绝不以 capability、user 或 message 作为 Prometheus 标签。Pi 指标会把未知 provider、tool、outcome 和 handoff 原因统一折叠为 `other`，不会将原始模型字段作为标签。禁止把 user ID、设备 ID、会话 ID、设备序列号、source URL、query、token、agent run ID、citation、模型输出、原始 handoff 原因或原始错误内容作为指标标签。
+
+### 解析与查询编码
+
+`knowledge_retrievals_total` 在实际检索完成后计数，按混合、主动文本和故障后文本查询区分。无命中的已执行查询仍计数，取消、数据库错误和证据范围内没有可查层时不计数。最老任务年龄从可执行时间开始计算，队列为空时为 0，无法读取数据库时为 NaN。连接池等待以 API 指标和 Worker 每 30 秒的累计等待日志记录，进程重启后重新计数。
+
+Python 的 `model_queue` 记录解析及编码请求的准入耗时，`model_load` 每次初始化尝试记录一次并标注结果，`first_query_encoding` 记录服务启动后首次成功查询编码的执行用时。主机采样按服务进程记录 RSS，容器容量另采 cgroup 同刻工作集。
 
 ## Trace 和 Span 命名
 

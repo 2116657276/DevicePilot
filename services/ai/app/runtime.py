@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import CancelledError as ThreadCancelled
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from threading import Event, Lock
 from time import monotonic
+
+logger = logging.getLogger("uvicorn.error")
 
 _work_cancelled: ContextVar[Event | None] = ContextVar("work_cancelled", default=None)
 
@@ -20,8 +23,9 @@ def check_cancelled() -> None:
 class LazyModel[T]:
     """One constructor and one inference at a time per backend instance."""
 
-    def __init__(self, load: Callable[[], T], instance: T | None = None) -> None:
+    def __init__(self, load: Callable[[], T], instance: T | None = None, *, name: str = "model") -> None:
         self._construct = load
+        self._name = name
         self._instance = instance
         self._lock = Lock()
         self._last_used = monotonic()
@@ -32,7 +36,13 @@ class LazyModel[T]:
         with self._lock:
             check_cancelled()
             if self._instance is None:
-                self._instance = self._construct()
+                started = monotonic()
+                try:
+                    self._instance = self._construct()
+                except Exception:
+                    logger.info("model_load model=%s outcome=failed seconds=%.6f", self._name, monotonic() - started)
+                    raise
+                logger.info("model_load model=%s outcome=loaded seconds=%.6f", self._name, monotonic() - started)
             try:
                 check_cancelled()
                 yield self._instance
@@ -56,7 +66,9 @@ class LazyModel[T]:
 
 
 class ModelBusy(RuntimeError):
-    pass
+    def __init__(self, reason: str, detail: str) -> None:
+        super().__init__(detail)
+        self.reason = reason
 
 
 class ModelJobs:
@@ -71,21 +83,25 @@ class ModelJobs:
         self._wait_seconds = wait_seconds
 
     @asynccontextmanager
-    async def reserve(self) -> AsyncIterator[None]:
+    async def reserve(self, operation: str = "other") -> AsyncIterator[None]:
+        started = monotonic()
         if self._slot.locked():
             if self._waiting >= self._max_waiting:
-                raise ModelBusy("model queue is full")
+                logger.info("model_queue operation=%s outcome=queue_full seconds=%.6f", operation, monotonic() - started)
+                raise ModelBusy("queue_full", "model queue is full")
             self._waiting += 1
             try:
                 async with asyncio.timeout(self._wait_seconds):
                     await self._slot.acquire()
             except TimeoutError as exc:
-                raise ModelBusy("model queue wait expired") from exc
+                logger.info("model_queue operation=%s outcome=queue_timeout seconds=%.6f", operation, monotonic() - started)
+                raise ModelBusy("queue_timeout", "model queue wait expired") from exc
             finally:
                 self._waiting -= 1
         else:
             await self._slot.acquire()
         try:
+            logger.info("model_queue operation=%s outcome=admitted seconds=%.6f", operation, monotonic() - started)
             yield
         finally:
             self._slot.release()

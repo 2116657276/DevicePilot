@@ -299,3 +299,11 @@ Content-Type: application/json
 服务端将 `Idempotency-Key` 与操作者、动作、对象和请求哈希绑定。诊断消息会先在 PostgreSQL 创建带随机 claim token 的短期预占，再调用 Pi；这样同一键同一请求在执行中返回 `409 idempotency_in_progress`（`Retry-After: 1`），不会重复发起 Agent/MCP 调用；完成后同一键返回已持久化、已脱敏的首次结果，同一键不同参数返回 `409 idempotency_conflict`。预占租约为 2 分钟，明显长于 30 秒 Agent 预算；进程异常后才允许同键安全重试。模型调用使用内部 run ID（跨进程字段为 `agentRunId`）和工具步数限制，不允许客户端无限重试。
 
 新增字段必须可选或有默认值；删除字段先进入废弃期；错误 `code` 一旦发布不得复用。本次移除了从未执行或持久化的 `CreateDiagnosticSessionRequest.initialQuestion`；仍在使用该字段的 0.1 客户端必须改为先创建会话，再调用消息接口。所有契约变化必须更新 OpenAPI、生成代码、示例和契约测试。
+
+## 查询降级与角色可见字段
+
+诊断提交、历史和补录事件可包含 `result.retrieval`。`hybrid` 表示执行过带向量的查询，`text_only` 表示主动文本模式，`text_fallback` 表示本轮曾在编码故障后完成文本查询。本轮从未执行相关查询或历史记录没有该数据时，字段缺省。文本回退可以得到空结果，既有证据不足和接管字段继续决定下一步。
+
+授权会话的用户、客服和管理员可读 `mode` 及文本回退说明。技术员沿用会话授权。`fallbackReasons` 仅客服和管理员可见，值为 `queue_timeout`、`queue_full`、`model_unavailable` 或 `dependency_unavailable`。因此同一结果在不同角色的响应可以有不同字段，历史和幂等重放保持对应角色口径一致。
+
+管理员任务列表及详情用 `state`、`errorClass` 和 `retryable` 表示任务进度与失败类别。资料生效以活动发布溯源为准。快照版本和运行模式在快照能力交付后接入管理员发布溯源接口。

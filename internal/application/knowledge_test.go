@@ -315,9 +315,24 @@ func TestKnowledgeSearchUsesQueryEmbeddingAndSafeFallbacks(t *testing.T) {
 		t.Fatalf("caller-provided vector invoked query embedder: %d", embedder.calls)
 	}
 
-	embedder.err = domain.ErrDependency
-	if hits, err := service.Search(context.Background(), actor, knowledge.SearchQuery{Text: "temperature", Limit: 5}); err != nil || len(hits) != 1 {
+	var mode knowledge.RetrievalMode
+	var failure knowledge.EmbeddingFailure
+	observed := WithRetrievalObserver(context.Background(), func(m knowledge.RetrievalMode, reason knowledge.EmbeddingFailure) {
+		mode, failure = m, reason
+	})
+	embedder.err = knowledge.EmbeddingQueueTimeout
+	if hits, err := service.Search(observed, actor, knowledge.SearchQuery{Text: "temperature", Limit: 5}); err != nil || len(hits) != 1 {
 		t.Fatalf("keyword fallback = %#v, %v", hits, err)
+	}
+	if mode != knowledge.RetrievalTextFallback || failure != knowledge.EmbeddingQueueTimeout {
+		t.Fatalf("retrieval observation = %q, %q", mode, failure)
+	}
+
+	mode = ""
+	cancelled, cancel := context.WithCancel(observed)
+	cancel()
+	if _, err := service.Search(cancelled, actor, knowledge.SearchQuery{Text: "temperature", Limit: 5}); !errors.Is(err, context.Canceled) || mode != "" {
+		t.Fatalf("cancelled search = %v, observed mode %q", err, mode)
 	}
 	beforeSectionCalls := embedder.calls
 	if hits, err := service.Search(context.Background(), actor, knowledge.SearchQuery{Section: "Temperature", Limit: 5}); err != nil || len(hits) != 1 {

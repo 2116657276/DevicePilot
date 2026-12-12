@@ -49,7 +49,7 @@ class DoclingLibraryBackend:
     """
 
     def __init__(self, converter: object | None = None) -> None:
-        self._converter = LazyModel(self._construct, converter)
+        self._converter = LazyModel(self._construct, converter, name="docling")
 
     @staticmethod
     def _construct() -> object:

@@ -430,7 +430,7 @@ func queryMentionsConflictingModel(ctx context.Context, source ProductModelCatal
 	return false
 }
 
-func (t *KnowledgeTools) searchScoped(ctx context.Context, actor identity.User, query knowledge.SearchQuery) ([]knowledge.SearchHit, error) {
+func (t *KnowledgeTools) searchScoped(ctx context.Context, actor identity.User, query knowledge.SearchQuery) (_ []knowledge.SearchHit, searchErr error) {
 	if query.Limit == 0 {
 		query.Limit = 10
 	}
@@ -476,31 +476,24 @@ func (t *KnowledgeTools) searchScoped(ctx context.Context, actor identity.User, 
 	if semanticText == "" {
 		semanticText = query.Text
 	}
-	if err := t.search.prepareQueryEmbedding(ctx, &query, semanticText); err != nil {
+	mode, failure, err := t.search.prepareQueryEmbedding(ctx, &query, semanticText)
+	if err != nil {
 		return nil, err
 	}
+	searched := false
+	defer func() {
+		if searchErr == nil && searched {
+			t.search.recordRetrieval(ctx, mode, failure)
+		}
+	}()
 	layers := []knowledge.KnowledgeLayer{knowledge.LayerExactModel, knowledge.LayerModelFamily, knowledge.LayerFirmwareEcosystem, knowledge.LayerGenericRepair}
 	result := make([]knowledge.SearchHit, 0, query.Limit)
 	seen := make(map[uuid.UUID]struct{})
 	for _, layer := range layers {
 		query.KnowledgeLayer = layer
-		var hits []knowledge.SearchHit
-		var err error
-		if len(query.Embedding) > 0 {
-			hits, err = t.search.Search(ctx, actor, query)
-		} else {
-			ftsQuery := query
-			originalText := strings.TrimSpace(ftsQuery.SemanticText)
-			if originalText == "" {
-				originalText = strings.TrimSpace(ftsQuery.Text)
-			}
-			ftsQuery.Text = knowledge.ExpandControlledTerms(ftsQuery.Text)
-			ftsQuery.SemanticText = originalText
-			if strings.TrimSpace(ftsQuery.KeywordText) == "" && ftsQuery.Text != originalText {
-				ftsQuery.KeywordText = knowledge.ControlledTermKeywordText(originalText)
-			}
-			hits, err = t.search.searchPrepared(ctx, actor, ftsQuery)
-		}
+		prepared, _ := prepareKnowledgeText(query)
+		hits, executed, err := t.search.searchPrepared(ctx, actor, prepared)
+		searched = searched || executed
 		if err != nil {
 			return nil, err
 		}

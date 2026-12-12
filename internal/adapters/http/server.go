@@ -1,9 +1,11 @@
 package httpadapter
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -33,6 +35,8 @@ type Server struct {
 }
 
 type ServerOptions struct {
+	DatabaseWaitSeconds            func() float64
+	OldestParseWaitSeconds         func(context.Context) (float64, error)
 	LoginRateLimitPerMinute        int
 	RegistrationRateLimitPerMinute int
 	DiagnosticRateLimitPerMinute   int
@@ -81,6 +85,15 @@ func NewServerWithOptions(app *application.Service, knowledge *application.Knowl
 		options.DiagnosticMaxConcurrent = 2
 	}
 	metrics := newServerMetrics()
+	if options.DatabaseWaitSeconds != nil {
+		metrics.registerDatabaseWait(options.DatabaseWaitSeconds)
+	}
+	if options.OldestParseWaitSeconds != nil {
+		metrics.registerOldestParseWait(options.OldestParseWaitSeconds, 300*time.Millisecond)
+	}
+	if knowledge != nil {
+		knowledge.SetRetrievalObserver(metrics.recordRetrieval)
+	}
 	app.SetAgentRunObserver(metrics)
 	server := &Server{
 		app: app, knowledge: knowledge, attachments: options.Attachments, tasks: options.Tasks, quality: options.QualityReports, releaseProvenance: options.CapabilityReleaseProvenance, logger: logger, metrics: metrics,

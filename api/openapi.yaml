@@ -1720,10 +1720,31 @@ components:
         expiresAt:
           type: string
           format: date-time
+    DiagnosticRetrieval:
+      type: object
+      required: [mode]
+      description: Go 记录本轮实际执行的知识检索。曾执行文本回退时优先展示 text_fallback。
+      properties:
+        mode:
+          type: string
+          enum: [hybrid, text_only, text_fallback]
+        reason:
+          type: string
+          description: 已执行文本回退时供有权读取该会话的角色展示的简短说明。
+        fallbackReasons:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          description: 客服和管理员可见的固定原因码，按字典序排列。
+          items:
+            type: string
+            enum: [queue_timeout, queue_full, model_unavailable, dependency_unavailable]
     DiagnosticResult:
       type: object
       required: [schemaVersion, summary, evidence, steps, risks, uncertainty, shouldEscalate, citations]
       properties:
+        retrieval:
+          $ref: '#/components/schemas/DiagnosticRetrieval'
         messageId:
           type: string
           format: uuid

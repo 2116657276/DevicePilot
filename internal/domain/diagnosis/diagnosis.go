@@ -10,6 +10,7 @@ import (
 
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/capability"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 )
 
 type SessionStatus string
@@ -94,26 +95,27 @@ type EvidenceAssessment struct {
 }
 
 type Result struct {
-	MessageID            uuid.UUID           `json:"messageId,omitempty"`
-	Summary              string              `json:"summary"`
-	Evidence             []string            `json:"evidence"`
-	Steps                []string            `json:"steps"`
-	UserSteps            []string            `json:"userSteps,omitempty"`
-	ProfessionalSteps    []string            `json:"professionalSteps,omitempty"`
-	Risks                []string            `json:"risks"`
-	MissingInformation   []string            `json:"missingInformation,omitempty"`
-	ConfirmedInformation []string            `json:"confirmedInformation,omitempty"`
-	NextQuestions        []string            `json:"nextQuestions,omitempty"`
-	Uncertainty          []string            `json:"uncertainty"`
-	Capability           *CapabilitySummary  `json:"capability,omitempty"`
-	EvidenceAssessment   *EvidenceAssessment `json:"evidenceAssessment,omitempty"`
-	ShouldEscalate       bool                `json:"shouldEscalate"`
-	HandoffReason        string              `json:"handoffReason,omitempty"`
-	Citations            []Citation          `json:"citations"`
-	WorkOrderDraft       *WorkOrderDraft     `json:"workOrderDraft,omitempty"`
-	ToolSummaries        []ToolSummary       `json:"toolSummaries,omitempty"`
-	ErrorClass           string              `json:"errorClass,omitempty"`
-	ResultHash           string              `json:"resultHash,omitempty"`
+	MessageID            uuid.UUID            `json:"messageId,omitempty"`
+	Summary              string               `json:"summary"`
+	Evidence             []string             `json:"evidence"`
+	Steps                []string             `json:"steps"`
+	UserSteps            []string             `json:"userSteps,omitempty"`
+	ProfessionalSteps    []string             `json:"professionalSteps,omitempty"`
+	Risks                []string             `json:"risks"`
+	MissingInformation   []string             `json:"missingInformation,omitempty"`
+	ConfirmedInformation []string             `json:"confirmedInformation,omitempty"`
+	NextQuestions        []string             `json:"nextQuestions,omitempty"`
+	Uncertainty          []string             `json:"uncertainty"`
+	Capability           *CapabilitySummary   `json:"capability,omitempty"`
+	EvidenceAssessment   *EvidenceAssessment  `json:"evidenceAssessment,omitempty"`
+	ShouldEscalate       bool                 `json:"shouldEscalate"`
+	HandoffReason        string               `json:"handoffReason,omitempty"`
+	Citations            []Citation           `json:"citations"`
+	WorkOrderDraft       *WorkOrderDraft      `json:"workOrderDraft,omitempty"`
+	ToolSummaries        []ToolSummary        `json:"toolSummaries,omitempty"`
+	ErrorClass           string               `json:"errorClass,omitempty"`
+	ResultHash           string               `json:"resultHash,omitempty"`
+	Retrieval            *knowledge.Retrieval `json:"retrieval,omitempty"`
 }
 
 func NewSession(id, deviceID, ownerID uuid.UUID, now time.Time) Session {

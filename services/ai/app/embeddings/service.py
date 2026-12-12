@@ -39,7 +39,7 @@ class BGEM3Embedder:
         self.batch_id = batch_id
         self.model_path = model_path.strip() if model_path and model_path.strip() else None
 
-        self._model = LazyModel(self._construct, model)
+        self._model = LazyModel(self._construct, model, name="bge_m3")
 
     def _construct(self) -> object:
         if self.model_path is None:
@@ -48,7 +48,12 @@ class BGEM3Embedder:
             from sentence_transformers import SentenceTransformer
         except ImportError as exc:  # pragma: no cover - depends on deployment image
             raise RuntimeError("sentence-transformers is not installed") from exc
-        return SentenceTransformer(self.model_path, local_files_only=True)
+        try:
+            return SentenceTransformer(self.model_path, local_files_only=True)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError("embedding backend unavailable") from exc
 
     def _load(self) -> object:
         return self._model.get()

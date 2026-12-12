@@ -14,6 +14,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/domain/device"
 	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
+	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 	"github.com/2116657276/DevicePilot/internal/domain/workorder"
 )
 
@@ -262,7 +263,14 @@ type workOrderDraftResponse struct {
 	OneTimeConfirmationToken string    `json:"oneTimeConfirmationToken,omitempty"`
 }
 
+type diagnosticRetrievalResponse struct {
+	Mode            knowledge.RetrievalMode      `json:"mode"`
+	Reason          string                       `json:"reason,omitempty"`
+	FallbackReasons []knowledge.EmbeddingFailure `json:"fallbackReasons,omitempty"`
+}
+
 type diagnosticResultResponse struct {
+	Retrieval            *diagnosticRetrievalResponse         `json:"retrieval,omitempty"`
 	MessageID            *uuid.UUID                           `json:"messageId,omitempty"`
 	SchemaVersion        string                               `json:"schemaVersion"`
 	Summary              string                               `json:"summary"`
@@ -575,8 +583,8 @@ func workOrderDraftResponseFromDomain(value diagnosis.WorkOrderDraft) *workOrder
 	return &workOrderDraftResponse{DraftID: value.DraftID, DraftHash: value.DraftHash, DeviceID: value.DeviceID, Description: value.Description, SuggestedPriority: value.SuggestedPriority, ConfirmationRequired: value.ConfirmationRequired}
 }
 
-func diagnosticMessageResponseFromApplication(value application.DiagnosticMessageRecord) diagnosticMessageResponse {
-	result := diagnosticResultResponseFromDomain(application.RedactDiagnosticResult(value.Result))
+func diagnosticMessageResponseFromApplication(value application.DiagnosticMessageRecord, role identity.Role) diagnosticMessageResponse {
+	result := diagnosticResultResponseFromDomain(application.RedactDiagnosticResult(value.Result), role)
 	response := diagnosticMessageResponse{ID: value.ID, SessionID: value.SessionID, ActorID: value.ActorID, Sequence: value.Sequence, Content: value.Content, Result: &result, CreatedAt: value.CreatedAt}
 	if value.Outcome != nil {
 		feedback := diagnosticOutcomeFeedbackResponseFromDomain(*value.Outcome)
@@ -585,13 +593,22 @@ func diagnosticMessageResponseFromApplication(value application.DiagnosticMessag
 	return response
 }
 
-func diagnosticResultResponseFromDomain(value diagnosis.Result) diagnosticResultResponse {
+func diagnosticResultResponseFromDomain(value diagnosis.Result, role identity.Role) diagnosticResultResponse {
 	var messageID *uuid.UUID
 	if value.MessageID != uuid.Nil {
 		copy := value.MessageID
 		messageID = &copy
 	}
 	result := diagnosticResultResponse{MessageID: messageID, SchemaVersion: "agent.result.v1", Summary: value.Summary, Evidence: value.Evidence, Steps: value.Steps, UserSteps: value.UserSteps, ProfessionalSteps: value.ProfessionalSteps, Risks: value.Risks, MissingInformation: value.MissingInformation, ConfirmedInformation: value.ConfirmedInformation, NextQuestions: value.NextQuestions, Uncertainty: value.Uncertainty, ShouldEscalate: value.ShouldEscalate, HandoffReason: value.HandoffReason, ToolSummaries: value.ToolSummaries, ErrorClass: value.ErrorClass, ResultHash: value.ResultHash}
+	if value.Retrieval != nil {
+		result.Retrieval = &diagnosticRetrievalResponse{Mode: value.Retrieval.Mode}
+		if value.Retrieval.Mode == knowledge.RetrievalTextFallback {
+			result.Retrieval.Reason = "语义检索暂时不可用，本轮已使用文本检索。"
+			if role == identity.RoleSupportAgent || role == identity.RoleAdmin {
+				result.Retrieval.FallbackReasons = value.Retrieval.FallbackReasons
+			}
+		}
+	}
 	if value.Capability != nil {
 		capability := value.Capability
 		result.Capability = &diagnosticCapabilitySummaryResponse{SchemaVersion: capability.SchemaVersion, ManifestID: capability.ManifestID, CapabilityID: capability.CapabilityID, Status: string(capability.Status), Intent: capability.Intent, Reason: capability.Reason, NextQuestions: append([]string(nil), capability.NextQuestions...)}
@@ -641,10 +658,6 @@ func workOrderCommentResponseFromDomain(value workorder.Comment) workOrderCommen
 
 func workOrderRepairResultResponseFromDomain(value workorder.RepairResult) workOrderRepairResultResponse {
 	return workOrderRepairResultResponse{WorkOrderID: value.WorkOrderID, ActualFault: value.ActualFault, Resolution: value.Resolution, Verification: value.Verification, PartsUsed: value.PartsUsed, RecordedBy: value.RecordedBy, RecordedAt: value.RecordedAt, UpdatedAt: value.UpdatedAt}
-}
-
-func diagnosticResultResponseFromDomainRedacted(value diagnosis.Result) diagnosticResultResponse {
-	return diagnosticResultResponseFromDomain(application.RedactDiagnosticResult(value))
 }
 
 func qualityOverviewResponseFromApplication(value application.QualityOverview) qualityOverviewResponse {
