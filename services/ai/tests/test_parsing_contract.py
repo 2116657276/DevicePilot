@@ -204,3 +204,27 @@ def test_html_parser_returns_heading_and_text_blocks_without_pages() -> None:
         ("paragraph", "Use the fixed revision.", "Klipper", None),
         ("list", "Check wiring.", "Klipper", None),
     ]
+
+
+def test_chunk_blocks_bounds_single_long_paragraph() -> None:
+    paragraph = "a" * 9_000
+    blocks = [ParsedBlock(kind="paragraph", text=paragraph, page=1)]
+
+    chunks = chunk_blocks(blocks, request_for(paragraph.encode()))
+
+    assert chunks
+    assert max(len(chunk.content) for chunk in chunks) <= 1_800
+    assert "".join(chunk.content for chunk in chunks) == paragraph
+
+
+@pytest.mark.parametrize("length", [3, 1_200])
+def test_chunk_blocks_preserves_text_from_both_pages(length: int) -> None:
+    first, second = "a" * length, "b" * length
+    blocks = [
+        ParsedBlock(kind="paragraph", text=first, page=2),
+        ParsedBlock(kind="paragraph", text=second, page=3),
+    ]
+
+    chunks = chunk_blocks(blocks, request_for((first + second).encode()))
+
+    assert [(chunk.content, chunk.page) for chunk in chunks] == [(first, 2), (second, 3)]
