@@ -294,8 +294,14 @@ func runPostgresRollback(observed observedScenario) observedScenario {
 		Agent: application.AgentRunRecord{ID: runID, Provider: "fixed", Model: "r5-fault-matrix", SchemaVersion: "agent.result.v1", InputHash: hashBytes([]byte("r5-f01-request")), Status: "handed_off", HandoffReason: "dependency_unavailable", StartedAt: now, FinishedAt: now, CreatedAt: now},
 		Audit: audit.Entry{ID: auditID, ActorID: actorID, ActorRole: actor.Role, ObjectType: "diagnostic_session", ObjectID: sessionID, Action: "send_message", DataVersion: "v1", CreatedAt: now},
 	}
-	if _, err := store.RecordDiagnostic(ctx, record); err == nil {
-		return failed(observed, "protocol_error", "PostgreSQL accepted the invalid tool summary")
+	clock := fixedClock{now}
+	claim, err := store.ClaimDiagnostic(ctx, actor, record.IdempotencyKey, record.RequestHash, clock)
+	if err != nil || claim.Token == uuid.Nil || claim.Replay != nil {
+		return failed(observed, "dependency_unavailable", "PostgreSQL diagnostic fixture could not acquire a lease")
+	}
+	record.ClaimToken = claim.Token
+	if _, err := store.RecordDiagnostic(ctx, record, clock); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "tool parameter hash is required") {
+		return failed(observed, "protocol_error", "PostgreSQL did not reject the injected invalid tool summary")
 	}
 	count := func(query string, args ...any) (int, error) {
 		var value int
