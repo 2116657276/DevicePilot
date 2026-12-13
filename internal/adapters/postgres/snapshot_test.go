@@ -70,6 +70,7 @@ func TestPostgresKnowledgeSnapshotPinsAndRollsBack(t *testing.T) {
 		}
 	}
 
+	var firstChunk uuid.UUID
 	stage := func(value KnowledgeSnapshot) (uuid.UUID, application.KnowledgeCitation) {
 		t.Helper()
 		content := "snapshotprobe " + value.ReleaseID
@@ -111,8 +112,42 @@ func TestPostgresKnowledgeSnapshotPinsAndRollsBack(t *testing.T) {
 			ParserVersion: chunk.ParserVersion, Quality: knowledge.QualityReport{ModelMatched: true, LicenseRegistered: true},
 			Chunks: []knowledge.Chunk{chunk}, Embeddings: []knowledge.Embedding{{ChunkID: chunk.ID, Model: "BAAI/bge-m3",
 				ModelVersion: value.ModelVersion, Dimensions: 1024, Vector: vector, BatchID: "snapshot-test", Normalized: true, CreatedAt: now}}}
+		if firstChunk == uuid.Nil {
+			firstChunk = chunk.ID
+		} else {
+			// Fail after a full batch, reusing a chunk ID from the pinned snapshot.
+			// The first 64 writes must disappear and the original must survive.
+			for i := 1; i <= 64; i++ {
+				next, emb := chunk, parsed.Embeddings[0]
+				next.ID = uuid.New()
+				next.ChunkIndex = i
+				next.Title = "Additional"
+				next.Content = "other material"
+				next.ContentHash = hashBytes([]byte(next.Content))
+				emb.ChunkID = next.ID
+				parsed.Chunks = append(parsed.Chunks, next)
+				parsed.Embeddings = append(parsed.Embeddings, emb)
+			}
+			last := parsed.Chunks[64].ID
+			parsed.Chunks[64].ID, parsed.Embeddings[64].ChunkID = firstChunk, firstChunk
+			if err := svc.CommitStagedSnapshotRevision(ctx, admin, revisionID, parsed); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("late chunk conflict: %v", err)
+			}
+			var count int
+			if err := store.Pool.QueryRow(ctx, "SELECT count(*) FROM document_chunks WHERE revision_id=$1", revisionID).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("partial chunk writes: count=%d err=%v", count, err)
+			}
+			parsed.Chunks[64].ID, parsed.Embeddings[64].ChunkID = last, last
+		}
 		if err := svc.CommitStagedSnapshotRevision(ctx, admin, revisionID, parsed); err != nil {
 			t.Fatal(err)
+		}
+		if err := svc.CommitStagedSnapshotRevision(ctx, admin, revisionID, parsed); err != nil {
+			t.Fatalf("commit replay: %v", err)
+		}
+		var vectors int
+		if err := store.Pool.QueryRow(ctx, "SELECT count(*) FROM document_embeddings e JOIN document_chunks c ON c.id=e.chunk_id WHERE c.revision_id=$1", revisionID).Scan(&vectors); err != nil || vectors != len(parsed.Embeddings) {
+			t.Fatalf("replayed vectors: count=%d err=%v", vectors, err)
 		}
 		if err := store.StageKnowledgeSnapshot(ctx, value, []uuid.UUID{revisionID}); err != nil {
 			t.Fatal(err)
