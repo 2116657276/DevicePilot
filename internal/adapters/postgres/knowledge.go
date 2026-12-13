@@ -751,14 +751,8 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		"r.status = 'active'",
 		"(src.visibility = 'public' OR (src.visibility = 'internal' AND $4 IN ('support_agent', 'admin')) OR (src.visibility = 'private' AND src.owner_id = $3))",
 	}
-	argNumber := 5
-	if s.snapshotDigest != "" {
-		filters = append(filters, fmt.Sprintf("EXISTS (SELECT 1 FROM knowledge_snapshot_revisions sr WHERE sr.revision_id=r.id AND sr.snapshot_digest=$%d)", argNumber))
-		args = append(args, s.snapshotDigest)
-		argNumber++
-	} else {
-		filters = append(filters, "r.snapshot_payload_sha256 IS NULL")
-	}
+	filters = append(filters, s.snapshotRevisionFilter(&args))
+	argNumber := len(args) + 1
 	if len(query.SourceBindings) > 0 {
 		bindings, err := json.Marshal(query.SourceBindings)
 		if err != nil {
@@ -1190,3 +1184,13 @@ func nullableTime(value *time.Time) any {
 }
 
 var _ application.KnowledgeStore = (*Store)(nil)
+
+// Search and new diagnostic turns use the runtime pin. Historical lookups
+// intentionally follow their original revision across cutovers.
+func (s *Store) snapshotRevisionFilter(args *[]any) string {
+	if s.snapshotDigest == "" {
+		return "r.snapshot_payload_sha256 IS NULL"
+	}
+	*args = append(*args, s.snapshotDigest)
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM knowledge_snapshot_revisions sr WHERE sr.revision_id=r.id AND sr.snapshot_digest=$%d)", len(*args))
+}

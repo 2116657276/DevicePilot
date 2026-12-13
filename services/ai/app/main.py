@@ -140,7 +140,7 @@ class DocumentParserService:
         async with self._jobs.reserve("embedding"):
             started = monotonic()
             result = await run_model_work(fn, request)
-            if self._first_encoding:
+            if self._first_encoding and isinstance(request, QueryEmbeddingRequest):
                 self._first_encoding = False
                 logger.info("first_query_encoding seconds=%.6f", monotonic() - started)
             return result

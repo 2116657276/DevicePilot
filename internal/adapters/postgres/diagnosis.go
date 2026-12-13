@@ -525,7 +525,7 @@ func insertRetrievalCitations(ctx context.Context, tx pgx.Tx, messageID uuid.UUI
 	return nil
 }
 
-func buildValidateCitationQuery(actor identity.User, deviceID uuid.UUID, citation diagnosis.Citation) (string, []any) {
+func (s *Store) buildValidateCitationQuery(actor identity.User, deviceID uuid.UUID, citation diagnosis.Citation) (string, []any) {
 	args := []any{
 		citation.RevisionID,
 		citation.DocumentID,
@@ -559,6 +559,7 @@ func buildValidateCitationQuery(actor identity.User, deviceID uuid.UUID, citatio
 				WHERE r.id = $1 AND d.id = $2 AND r.status = 'active' AND src.review_status = 'approved'
 				  AND c.section = $3 AND strpos(c.content, $4) > 0
 				  AND src.canonical_url = $5%s
+				  AND %s
 				  AND EXISTS (
 					  SELECT 1 FROM devices dev
 					  WHERE dev.id = $6
@@ -589,7 +590,7 @@ func buildValidateCitationQuery(actor identity.User, deviceID uuid.UUID, citatio
 						  )
 					    )
 					  )
-			)`, extraConds.String())
+			)`, extraConds.String(), s.snapshotRevisionFilter(&args))
 	return query, args
 }
 
@@ -599,7 +600,7 @@ func (s *Store) ValidateCitations(ctx context.Context, actor identity.User, devi
 	}
 	batch := &pgx.Batch{}
 	for _, citation := range citations {
-		query, args := buildValidateCitationQuery(actor, deviceID, citation)
+		query, args := s.buildValidateCitationQuery(actor, deviceID, citation)
 		batch.Queue(query, args...)
 	}
 	results := s.Pool.SendBatch(ctx, batch)

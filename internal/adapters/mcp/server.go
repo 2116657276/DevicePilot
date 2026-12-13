@@ -576,7 +576,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 	defer cancel()
 	ctx = application.WithReadAuditCorrelation(ctx, callID)
 	var retrieval retrievalSummary
-	if params.Name == "search_knowledge" || params.Name == "lookup_fault_code" {
+	if params.Name == "search_knowledge" || params.Name == "lookup_fault_code" || params.Name == "search_approved_cases" {
 		activeRetrieval, _ := ctx.Value(turnRetrievalKey{}).(*retrievalSummary)
 		ctx = application.WithRetrievalObserver(ctx, func(mode knowledge.RetrievalMode, failure knowledge.EmbeddingFailure) {
 			retrieval.record(mode, failure)
@@ -715,7 +715,7 @@ func (s *Server) callTool(parent context.Context, actor identity.User, raw json.
 		if len(hits) == 0 {
 			return newToolError(callID, "empty_result", "no approved case result"), nil
 		}
-		return s.searchResult(callID, hits, 64<<10, nil), nil
+		return s.searchResult(callID, hits, 64<<10, retrieval.forRole(actor.Role)), nil
 	case "resolve_device_model":
 		var request resolveDeviceModelCall
 		if err := decodeArguments(params.Arguments, &request); err != nil || strings.TrimSpace(request.Brand) == "" || strings.TrimSpace(request.Model) == "" {

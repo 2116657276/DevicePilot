@@ -18,6 +18,7 @@ import (
 )
 
 func TestBuildValidateCitationQueryUsesStrposAndOptionalChunkHash(t *testing.T) {
+	var store Store
 	actor := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
 	deviceID := uuid.New()
 	chunkID := uuid.New()
@@ -30,7 +31,7 @@ func TestBuildValidateCitationQueryUsesStrposAndOptionalChunkHash(t *testing.T) 
 	}
 
 	t.Run("uses strpos instead of LIKE to defend against wildcard injection", func(t *testing.T) {
-		query, args := buildValidateCitationQuery(actor, deviceID, base)
+		query, args := store.buildValidateCitationQuery(actor, deviceID, base)
 		if !strings.Contains(query, "strpos(c.content, $4) > 0") {
 			t.Fatalf("expected strpos check in query, got:\n%s", query)
 		}
@@ -53,7 +54,7 @@ func TestBuildValidateCitationQueryUsesStrposAndOptionalChunkHash(t *testing.T) 
 		citation.ChunkID = chunkID.String()
 		citation.ContentHash = "  " + strings.Repeat("A", 64) + "  "
 
-		query, args := buildValidateCitationQuery(actor, deviceID, citation)
+		query, args := store.buildValidateCitationQuery(actor, deviceID, citation)
 		if !strings.Contains(query, "AND c.id = $9") {
 			t.Fatalf("expected chunk_id predicate $9, got:\n%s", query)
 		}
@@ -77,7 +78,7 @@ func TestBuildValidateCitationQueryUsesStrposAndOptionalChunkHash(t *testing.T) 
 		citation.ChunkID = "chunk-placeholder"
 		citation.ContentHash = strings.Repeat("b", 64)
 
-		query, args := buildValidateCitationQuery(actor, deviceID, citation)
+		query, args := store.buildValidateCitationQuery(actor, deviceID, citation)
 		if strings.Contains(query, "AND c.id =") {
 			t.Fatalf("non-UUID chunk_id must not bind c.id predicate:\n%s", query)
 		}

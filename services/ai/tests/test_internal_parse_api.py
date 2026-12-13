@@ -320,3 +320,45 @@ async def test_internal_embedding_batch_requires_auth_and_preserves_input_order(
     body = result.json()
     assert body["schemaVersion"] == "text.embed.batch.v1"
     assert [item["vector"].index(1.0) for item in body["embeddings"]] == [3, 6]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["queue_full", "queue_timeout", "model_unavailable"])
+@pytest.mark.parametrize("batch", [False, True])
+async def test_embedding_failure_header(reason, batch):
+    from app.runtime import ModelBusy
+
+    class FailingEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            if reason == "model_unavailable":
+                raise RuntimeError("backend failed")
+            raise ModelBusy(reason, "busy")
+
+    app = create_app(shared_secret="expected", service=DocumentParserService(embedder=FailingEmbedder()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test",
+        headers={"X-Internal-Shared-Secret": "expected"},
+    ) as client:
+        response = await client.post(
+            "/internal/v1/embeddings/batch" if batch else "/internal/v1/embeddings",
+            json={"texts": ["one"]} if batch else {"text": "one"},
+        )
+    assert response.status_code == 503
+    assert response.headers["X-DevicePilot-Embedding-Error"] == reason
+
+
+@pytest.mark.asyncio
+async def test_first_query_encoding_excludes_batch(caplog):
+    caplog.set_level("INFO")
+    app = create_app(shared_secret="expected", service=DocumentParserService(embedder=FakeEmbedder()))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test",
+        headers={"X-Internal-Shared-Secret": "expected"},
+    ) as client:
+        response = await client.post("/internal/v1/embeddings/batch", json={"texts": ["one"]})
+        assert response.status_code == 200
+        assert "first_query_encoding" not in caplog.text
+        for _ in range(2):
+            response = await client.post("/internal/v1/embeddings", json={"text": "query"})
+            assert response.status_code == 200
+            assert caplog.text.count("first_query_encoding") == 1

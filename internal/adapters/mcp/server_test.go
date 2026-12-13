@@ -40,12 +40,17 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	now := time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)
+	return newSearchFixture(t, "manual", nil)
+}
+
+func newSearchFixture(t *testing.T, documentType string, embedder application.QueryEmbedder) fixture {
+	t.Helper()
+	now := time.Now().UTC()
 	store := memory.NewStore()
 	actor := identity.User{ID: uuid.New(), Role: identity.RoleAdmin}
 	otherActor := identity.User{ID: uuid.New(), Role: identity.RoleCustomer}
 	service, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{
-		Store: store, Objects: memory.NewObjectStore(), Clock: fixedClock{now: now}, IDs: platform.RandomIDs{},
+		Store: store, Objects: memory.NewObjectStore(), Clock: fixedClock{now: now}, IDs: platform.RandomIDs{}, QueryEmbedder: embedder,
 	})
 	if err != nil {
 		t.Fatalf("new knowledge service: %v", err)
@@ -77,7 +82,7 @@ func newFixture(t *testing.T) fixture {
 		Actor: actor, SourceID: "mcp-fixture", Title: "MCP fixture", Publisher: "Fixture publisher",
 		CanonicalURL: "https://example.test/mcp-fixture", RetrievedAt: now, Revision: "v1", License: "CC BY",
 		AllowedUse: "index and cite", DeclaredSHA256: hashBytes(content), ApplicableBrands: []string{"Creality"},
-		ApplicableModels: []string{"Ender-3 V2"}, ApplicableFirmwareFamilies: []string{"marlin"}, DocumentType: "manual", Language: "en", Visibility: knowledge.VisibilityPublic,
+		ApplicableModels: []string{"Ender-3 V2"}, ApplicableFirmwareFamilies: []string{"marlin"}, DocumentType: documentType, Language: "en", Visibility: knowledge.VisibilityPublic,
 		ReviewStatus: knowledge.ReviewApproved, ReviewerID: &actor.ID, ReviewedAt: &reviewedAt, ContentType: "text/plain", Content: content,
 	})
 	if err != nil {
@@ -295,6 +300,31 @@ func TestServerRejectsJSONRPCBatchAboveLimit(t *testing.T) {
 	errorBody, ok := response["error"].(map[string]any)
 	if !ok || int(errorBody["code"].(float64)) != -32600 {
 		t.Fatalf("oversized batch error = %#v", response)
+	}
+}
+
+type busyEmbedder struct{}
+
+func (busyEmbedder) EmbedQuery(context.Context, string) (knowledge.QueryEmbedding, error) {
+	return knowledge.QueryEmbedding{}, knowledge.EmbeddingQueueFull
+}
+
+func TestApprovedCaseRetrievalFallback(t *testing.T) {
+	f := newSearchFixture(t, "case", busyEmbedder{})
+	args := f.commonArguments()
+	args["brand"], args["model"] = "Creality", "Ender-3 V2"
+	args["symptoms"] = "temperature safety"
+	args["top_k"] = 5
+	response := f.request(t, "tools/call", 3, map[string]any{"name": "search_approved_cases", "arguments": args})
+	var body struct {
+		Result struct {
+			StructuredContent struct{ Retrieval knowledge.Retrieval }
+		}
+	}
+	decodeBody(t, response, &body)
+	got := body.Result.StructuredContent.Retrieval
+	if got.Mode != knowledge.RetrievalTextFallback || len(got.FallbackReasons) != 1 || got.FallbackReasons[0] != knowledge.EmbeddingQueueFull {
+		t.Fatalf("case retrieval: %+v", got)
 	}
 }
 

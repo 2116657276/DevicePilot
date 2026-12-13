@@ -13,6 +13,7 @@ import (
 	"github.com/2116657276/DevicePilot/internal/adapters/memory"
 	"github.com/2116657276/DevicePilot/internal/application"
 	"github.com/2116657276/DevicePilot/internal/domain"
+	"github.com/2116657276/DevicePilot/internal/domain/diagnosis"
 	"github.com/2116657276/DevicePilot/internal/domain/identity"
 	"github.com/2116657276/DevicePilot/internal/domain/knowledge"
 	"github.com/2116657276/DevicePilot/internal/platform"
@@ -130,7 +131,7 @@ func TestPostgresKnowledgeSnapshotPinsAndRollsBack(t *testing.T) {
 	}
 	oldRuntime := pin(first)
 	assertSearch(oldRuntime, firstID)
-	secondID, _ := stage(second)
+	secondID, secondCitation := stage(second)
 	assertSearch(oldRuntime, firstID)
 	if err := store.ActivateKnowledgeSnapshot(ctx, second, admin); err != nil {
 		t.Fatal(err)
@@ -147,12 +148,35 @@ func TestPostgresKnowledgeSnapshotPinsAndRollsBack(t *testing.T) {
 	if err := store.ActivateKnowledgeSnapshot(ctx, first, admin); err != nil {
 		t.Fatal(err)
 	}
-	assertSearch(pin(first), firstID)
+	rolledBack := pin(first)
+	assertSearch(rolledBack, firstID)
+	if err := rolledBack.ValidateKnowledgeCitation(ctx, reader, secondCitation); err != nil {
+		t.Fatalf("historical B citation after rollback: %v", err)
+	}
+	deviceID := uuid.New()
+	if _, err := store.Pool.Exec(ctx, `INSERT INTO devices (id, owner_id, brand, model, serial_number, notes, created_at)
+		VALUES ($1, $2, 'Test', 'Fixture', 'snapshot-test', '', $3)`, deviceID, admin.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	check := func(runtime *Store, c application.KnowledgeCitation, want error) {
+		t.Helper()
+		err := runtime.ValidateCitations(ctx, reader, deviceID, []diagnosis.Citation{{
+			DocumentID: c.DocumentID, RevisionID: c.RevisionID,
+			Section: c.Section, Excerpt: c.Excerpt, SourceURL: c.SourceURL,
+		}})
+		if !errors.Is(err, want) {
+			t.Fatalf("pin %q, citation %v: got %v, want %v", runtime.snapshotDigest, c.RevisionID, err, want)
+		}
+	}
+	check(newRuntime, secondCitation, nil)
+	check(rolledBack, oldCitation, nil)
+	check(rolledBack, secondCitation, domain.ErrNotFound)
 	assertSearch(newRuntime, secondID)
 	if err := store.DeactivateKnowledgeSnapshot(ctx, first, admin); err != nil {
 		t.Fatal(err)
 	}
 	assertSearch(store, uuid.Nil)
+	check(store, secondCitation, domain.ErrNotFound)
 	revoker, err := application.NewKnowledgeService(application.KnowledgeServiceOptions{Store: store, Objects: objects, Clock: platform.RealClock{}, IDs: platform.RandomIDs{}})
 	if err != nil {
 		t.Fatal(err)
