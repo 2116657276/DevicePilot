@@ -857,21 +857,26 @@ func TestPostgresKnowledgeHybridSearchIntegration(t *testing.T) {
 		}, chunks)
 		vectorQuery.RevisionID = source.Revision.ID
 		for _, total := range []int{128, 129} {
-			got, err := service.Search(ctx, actor, vectorQuery)
-			if err != nil || len(got) != vectorQuery.Limit {
-				t.Fatalf("%d embeddings returned %d hits: %v", total, len(got), err)
-			}
-			seen := map[uuid.UUID]bool{}
-			for index, hit := range got {
-				if seen[hit.ChunkID] || hit.RevisionID != source.Revision.ID || (total == 128 && hit.ChunkIndex != index) {
-					t.Fatalf("%d embeddings, unexpected hit %d: %+v", total, index, hit)
+			var first uuid.UUID
+			for _, k := range []int{10, 11} {
+				vectorQuery.Limit = k
+				got, err := service.Search(ctx, actor, vectorQuery)
+				if err != nil || len(got) != vectorQuery.Limit {
+					t.Fatalf("%d embeddings returned %d hits: %v", total, len(got), err)
 				}
-				seen[hit.ChunkID] = true
+				seen := map[uuid.UUID]bool{}
+				for index, hit := range got {
+					if seen[hit.ChunkID] || hit.RevisionID != source.Revision.ID || hit.ChunkIndex != index {
+						t.Fatalf("%d embeddings, unexpected hit %d: %+v", total, index, hit)
+					}
+					seen[hit.ChunkID] = true
+				}
+				first = got[0].ChunkID
 			}
 			if total == 128 {
-				_, err = store.Pool.Exec(ctx, `INSERT INTO document_embeddings (chunk_id, model, model_version, dimensions, embedding, batch_id, normalized, is_active, created_at)
+				_, err := store.Pool.Exec(ctx, `INSERT INTO document_embeddings (chunk_id, model, model_version, dimensions, embedding, batch_id, normalized, is_active, created_at)
 					SELECT chunk_id, model, model_version, dimensions, embedding, 'integration-duplicate', normalized, is_active, created_at
-					FROM document_embeddings WHERE chunk_id = $1`, got[0].ChunkID)
+					FROM document_embeddings WHERE chunk_id = $1`, first)
 				if err != nil {
 					t.Fatal(err)
 				}
