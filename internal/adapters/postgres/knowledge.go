@@ -478,19 +478,8 @@ func (s *Store) CommitKnowledgeRevision(ctx context.Context, command application
 	if _, err := tx.Exec(ctx, `DELETE FROM document_chunks WHERE revision_id = $1`, revision.ID); err != nil {
 		return false, err
 	}
-	for _, chunk := range command.Parsed.Chunks {
-		models, marshalErr := json.Marshal(chunk.ApplicableModels)
-		if marshalErr != nil {
-			return false, marshalErr
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO document_chunks (id, revision_id, chunk_index, title, section, page, content, content_hash, language, parser_version, applicable_models) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, chunk.ID, chunk.RevisionID, chunk.ChunkIndex, chunk.Title, chunk.Section, chunk.Page, chunk.Content, chunk.ContentHash, chunk.Language, chunk.ParserVersion, models); err != nil {
-			return false, translateDBError(err)
-		}
-	}
-	for _, embedding := range command.Parsed.Embeddings {
-		if _, err := tx.Exec(ctx, `INSERT INTO document_embeddings (id, chunk_id, model, model_version, dimensions, embedding, batch_id, normalized, is_active, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9)`, uuid.New(), embedding.ChunkID, embedding.Model, embedding.ModelVersion, embedding.Dimensions, pgvector.NewVector(embedding.Vector), embedding.BatchID, embedding.Normalized, embedding.CreatedAt); err != nil {
-			return false, translateDBError(err)
-		}
+	if err := insertRevisionIndex(ctx, tx, command.Parsed); err != nil {
+		return false, translateDBError(err)
 	}
 	models, err := json.Marshal(revision.ApplicableModels)
 	if err != nil {
