@@ -1,7 +1,6 @@
 package httpadapter
 
 import (
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -64,12 +63,13 @@ func (s *Server) uploadDiagnosticSessionAttachment(w http.ResponseWriter, r *htt
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	content, fileName, mediaType, ok := s.readAttachmentMultipart(w, r)
+	form, ok := readUpload(w, r, s.attachmentMaxBytes, 0, "诊断附件超过配置大小限制")
 	if !ok {
 		return
 	}
+	defer form.Close()
 	id := uuid.UUID(sessionID)
-	value, err := service.Upload(r.Context(), application.UploadAttachmentCommand{Actor: actorFromContext(r.Context()), SessionID: &id, FileName: fileName, MediaType: mediaType, Content: content, IdempotencyKey: string(params.IdempotencyKey)})
+	value, err := service.Upload(r.Context(), application.UploadAttachmentCommand{Actor: actorFromContext(r.Context()), SessionID: &id, FileName: filepath.Base(form.name), MediaType: form.attachmentMedia(), Staged: form.StagedUpload, IdempotencyKey: string(params.IdempotencyKey)})
 	if err != nil {
 		writeAppError(w, r, err)
 		return
@@ -146,12 +146,13 @@ func (s *Server) uploadWorkOrderAttachment(w http.ResponseWriter, r *http.Reques
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	content, fileName, mediaType, ok := s.readAttachmentMultipart(w, r)
+	form, ok := readUpload(w, r, s.attachmentMaxBytes, 0, "诊断附件超过配置大小限制")
 	if !ok {
 		return
 	}
+	defer form.Close()
 	id := uuid.UUID(workOrderID)
-	value, err := service.Upload(r.Context(), application.UploadAttachmentCommand{Actor: actorFromContext(r.Context()), WorkOrderID: &id, FileName: fileName, MediaType: mediaType, Content: content, IdempotencyKey: string(params.IdempotencyKey)})
+	value, err := service.Upload(r.Context(), application.UploadAttachmentCommand{Actor: actorFromContext(r.Context()), WorkOrderID: &id, FileName: filepath.Base(form.name), MediaType: form.attachmentMedia(), Staged: form.StagedUpload, IdempotencyKey: string(params.IdempotencyKey)})
 	if err != nil {
 		writeAppError(w, r, err)
 		return
@@ -159,36 +160,12 @@ func (s *Server) uploadWorkOrderAttachment(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusAccepted, diagnosticAttachmentResponseFromDomain(value.Attachment))
 }
 
-func (s *Server) readAttachmentMultipart(w http.ResponseWriter, r *http.Request) ([]byte, string, string, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, s.attachmentMaxBytes+multipartRequestOverheadBytes)
-	if err := r.ParseMultipartForm(s.attachmentMaxBytes); err != nil {
-		if isRequestBodyTooLarge(err) {
-			writePayloadTooLarge(w, r, "诊断附件超过配置大小限制")
-		} else {
-			writeAppError(w, r, domain.ErrValidation)
-		}
-		return nil, "", "", false
+func (form uploadForm) attachmentMedia() string {
+	media := strings.TrimSpace(form.media)
+	if !attachment.IsSupportedMediaType(media) {
+		return inferAttachmentMediaType(form.name)
 	}
-	file, header, err := r.FormFile("file")
-	if err != nil || header == nil {
-		writeAppError(w, r, domain.ErrValidation)
-		return nil, "", "", false
-	}
-	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, s.attachmentMaxBytes+1))
-	if err != nil {
-		writeAppError(w, r, domain.ErrValidation)
-		return nil, "", "", false
-	}
-	if int64(len(content)) > s.attachmentMaxBytes {
-		writePayloadTooLarge(w, r, "诊断附件超过配置大小限制")
-		return nil, "", "", false
-	}
-	mediaType := strings.TrimSpace(header.Header.Get("Content-Type"))
-	if !attachment.IsSupportedMediaType(mediaType) {
-		mediaType = inferAttachmentMediaType(header.Filename)
-	}
-	return content, filepath.Base(header.Filename), mediaType, true
+	return media
 }
 
 func inferAttachmentMediaType(fileName string) string {

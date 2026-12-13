@@ -1,7 +1,6 @@
 package httpadapter
 
 import (
-	"io"
 	"net/http"
 	"strings"
 
@@ -136,36 +135,18 @@ func (s *Server) createKnowledgeSource(w http.ResponseWriter, r *http.Request, p
 		writeAppError(w, r, domain.ErrValidation)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, s.knowledgeUploadMaxBytes+s.knowledgeManifestMaxBytes+multipartRequestOverheadBytes)
-	if err := r.ParseMultipartForm(s.knowledgeManifestMaxBytes); err != nil {
-		if isRequestBodyTooLarge(err) {
-			writePayloadTooLarge(w, r, "知识原始文件超过配置大小限制")
-		} else {
-			writeAppError(w, r, domain.ErrValidation)
-		}
+	form, ok := readUpload(w, r, s.knowledgeUploadMaxBytes, s.knowledgeManifestMaxBytes, "知识原始文件超过配置大小限制")
+	if !ok {
 		return
 	}
-	manifest, err := parseKnowledgeManifest(r.FormValue("manifest"), s.knowledgeManifestMaxBytes)
+	defer form.Close()
+	manifest, err := parseKnowledgeManifest(form.manifest, s.knowledgeManifestMaxBytes)
 	if err != nil {
 		writeAppError(w, r, err)
 		return
 	}
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		writeAppError(w, r, domain.ErrValidation)
-		return
-	}
-	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, s.knowledgeUploadMaxBytes+1))
-	if err != nil {
-		writeAppError(w, r, domain.ErrValidation)
-		return
-	}
-	if int64(len(content)) > s.knowledgeUploadMaxBytes {
-		writePayloadTooLarge(w, r, "知识原始文件超过配置大小限制")
-		return
-	}
-	command := knowledgeRegisterCommandFromManifest(actor, manifest, content, params.IdempotencyKey)
+	command := knowledgeRegisterCommandFromManifest(actor, manifest, nil, params.IdempotencyKey)
+	command.Staged = form.StagedUpload
 	registered, err := s.knowledge.RegisterSource(r.Context(), command)
 	if err != nil {
 		writeAppError(w, r, err)

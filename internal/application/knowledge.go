@@ -2,8 +2,7 @@ package application
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+
 	"errors"
 	"fmt"
 	"strings"
@@ -189,6 +188,7 @@ type RegisterKnowledgeSourceCommand struct {
 	Notes                      string
 	ContentType                string
 	Content                    []byte
+	Staged                     *StagedUpload
 	IdempotencyKey             string
 }
 
@@ -217,14 +217,13 @@ func (s *KnowledgeService) RegisterSnapshotSource(ctx context.Context, command R
 }
 
 func (s *KnowledgeService) registerSource(ctx context.Context, command RegisterKnowledgeSourceCommand, snapshotRevisionID uuid.UUID) (RegisteredKnowledge, error) {
-	if !canManageKnowledge(command.Actor) || len(command.Content) == 0 || strings.TrimSpace(command.DocumentType) == "" || strings.TrimSpace(command.Language) == "" || !knowledge.IsSupportedFileMediaType(command.ContentType) {
+	size, contentSHA256 := command.Staged.metadata(command.Content)
+	if !canManageKnowledge(command.Actor) || size == 0 || strings.TrimSpace(command.DocumentType) == "" || strings.TrimSpace(command.Language) == "" || !knowledge.IsSupportedFileMediaType(command.ContentType) {
 		return RegisteredKnowledge{}, domain.ErrValidation
 	}
 	if command.ReviewStatus == knowledge.ReviewApproved && (command.ReviewerID == nil || (snapshotRevisionID == uuid.Nil && *command.ReviewerID != command.Actor.ID)) {
 		return RegisteredKnowledge{}, domain.ErrForbidden
 	}
-	contentSum := sha256.Sum256(command.Content)
-	contentSHA256 := hex.EncodeToString(contentSum[:])
 	if strings.TrimSpace(command.DeclaredSHA256) == "" || !strings.EqualFold(strings.TrimSpace(command.DeclaredSHA256), contentSHA256) {
 		return RegisteredKnowledge{}, domain.ErrConflict
 	}
@@ -264,8 +263,11 @@ func (s *KnowledgeService) registerSource(ctx context.Context, command RegisterK
 		return RegisteredKnowledge{}, domain.ErrValidation
 	}
 	entry := newAudit(s.ids.New(), "", command.Actor.ID, command.Actor.Role, "knowledge_revision", revisionID, "register", now)
-	object, err := s.objects.Put(ctx, objectKey, contentType(command.ContentType), command.Content)
+	object, err := command.Staged.put(ctx, s.objects, objectKey, contentType(command.ContentType), command.Content)
 	if err != nil {
+		if command.Staged != nil && snapshotRevisionID == uuid.Nil {
+			s.deleteUnregisteredObject(ctx, command.Actor, revisionID, objectKey)
+		}
 		return RegisteredKnowledge{}, fmt.Errorf("store original: %w", err)
 	}
 	if object.SHA256 != contentSHA256 || object.Key != objectKey {

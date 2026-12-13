@@ -278,11 +278,12 @@ func applySnapshot(ctx context.Context, bundle io.Reader, meta postgres.Knowledg
 				return fmt.Errorf("stage %q: %w", manifest.SourceID, err)
 			}
 		}
-		content, err := objects.ReadContent(ctx, current.Revision.ObjectKey, int64(len(row.Original)))
+		storedHash := sha256.New()
+		err = objects.ReadInto(ctx, current.Revision.ObjectKey, int64(len(row.Original)), storedHash)
 		if err != nil {
 			return fmt.Errorf("read back %q: %w", manifest.SourceID, err)
 		}
-		if !strings.EqualFold(digest(content), manifest.ContentSHA256) {
+		if !strings.EqualFold(hex.EncodeToString(storedHash.Sum(nil)), manifest.ContentSHA256) {
 			return fmt.Errorf("stored original %q differs from the trusted digest", manifest.SourceID)
 		}
 		revisions = append(revisions, parsed.RevisionID)

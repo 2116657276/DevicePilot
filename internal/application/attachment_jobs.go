@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/transform"
 
 	"github.com/2116657276/DevicePilot/internal/domain"
 	"github.com/2116657276/DevicePilot/internal/domain/attachment"
@@ -135,6 +137,7 @@ type UploadAttachmentCommand struct {
 	FileName       string
 	MediaType      string
 	Content        []byte
+	Staged         *StagedUpload
 	IdempotencyKey string
 }
 
@@ -145,7 +148,8 @@ type AttachmentDownload struct {
 }
 
 func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachmentCommand) (AttachmentRegistrationOutcome, error) {
-	if command.Actor.ID == uuid.Nil || (command.SessionID == nil && command.WorkOrderID == nil) || (command.SessionID != nil && command.WorkOrderID != nil) || len(command.Content) == 0 || int64(len(command.Content)) > s.maxBytes || len(strings.TrimSpace(command.IdempotencyKey)) < 16 || len(command.IdempotencyKey) > 128 {
+	size, digest := command.Staged.metadata(command.Content)
+	if command.Actor.ID == uuid.Nil || (command.SessionID == nil && command.WorkOrderID == nil) || (command.SessionID != nil && command.WorkOrderID != nil) || size == 0 || size > s.maxBytes || len(strings.TrimSpace(command.IdempotencyKey)) < 16 || len(command.IdempotencyKey) > 128 {
 		return AttachmentRegistrationOutcome{}, domain.ErrValidation
 	}
 	if command.SessionID != nil {
@@ -171,10 +175,8 @@ func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachment
 	}
 	now := s.clock.Now().UTC()
 	id := s.ids.New()
-	sum := sha256.Sum256(command.Content)
-	digest := hex.EncodeToString(sum[:])
 	objectKey := fmt.Sprintf("diagnostic-attachments/%s/%s/%s", command.Actor.ID, id, digest)
-	value := attachment.Attachment{ID: id, SessionID: command.SessionID, WorkOrderID: command.WorkOrderID, OwnerID: command.Actor.ID, ObjectKey: objectKey, FileName: fileName, MediaType: mediaType, SizeBytes: int64(len(command.Content)), SHA256: digest, Status: attachment.StatusUploaded, CreatedAt: now, UpdatedAt: now}
+	value := attachment.Attachment{ID: id, SessionID: command.SessionID, WorkOrderID: command.WorkOrderID, OwnerID: command.Actor.ID, ObjectKey: objectKey, FileName: fileName, MediaType: mediaType, SizeBytes: size, SHA256: digest, Status: attachment.StatusUploaded, CreatedAt: now, UpdatedAt: now}
 	if err := value.Validate(); err != nil {
 		return AttachmentRegistrationOutcome{}, err
 	}
@@ -207,7 +209,7 @@ func (s *AttachmentService) Upload(ctx context.Context, command UploadAttachment
 	if err := s.store.ReserveAttachmentUpload(uploadCtx, objectKey); err != nil {
 		return AttachmentRegistrationOutcome{}, err
 	}
-	stored, err := s.objects.Put(uploadCtx, objectKey, mediaType, command.Content)
+	stored, err := command.Staged.put(uploadCtx, s.objects, objectKey, mediaType, command.Content)
 	if err != nil {
 		// PUT may have completed even when its response or subsequent Stat failed.
 		return AttachmentRegistrationOutcome{}, fmt.Errorf("store diagnostic attachment: %w", err)
@@ -408,17 +410,32 @@ func (s *AttachmentService) Process(ctx context.Context, args ProcessAttachmentA
 		case <-timer.C:
 		}
 	}
-	content, err := s.reader.ReadContent(ctx, value.ObjectKey, s.maxBytes+1)
-	if err != nil {
+	sum := sha256.New()
+	validator := transform.NewWriter(sum, encoding.UTF8Validator)
+	counter := &countingWriter{Writer: validator}
+	if src, ok := s.reader.(interface {
+		ReadInto(context.Context, string, int64, io.Writer) error
+	}); ok {
+		err = src.ReadInto(ctx, value.ObjectKey, s.maxBytes+1, counter)
+	} else {
+		var data []byte
+		data, err = s.reader.ReadContent(ctx, value.ObjectKey, s.maxBytes+1)
+		if err == nil {
+			_, err = counter.Write(data)
+		}
+	}
+	if closeErr := validator.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil && !errors.Is(err, encoding.ErrInvalidUTF8) {
 		_ = s.store.MarkAttachmentFailed(ctx, value.ID, "object_read_failed", s.clock.Now().UTC())
 		return err
 	}
-	if int64(len(content)) != value.SizeBytes || int64(len(content)) > s.maxBytes {
+	if err == nil && (counter.size != value.SizeBytes || counter.size > s.maxBytes) {
 		_ = s.store.MarkAttachmentFailed(ctx, value.ID, "size_mismatch", s.clock.Now().UTC())
 		return domain.ErrConflict
 	}
-	sum := sha256.Sum256(content)
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), value.SHA256) || !utf8.Valid(content) {
+	if err != nil || !strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), value.SHA256) {
 		_ = s.store.MarkAttachmentFailed(ctx, value.ID, "content_validation_failed", s.clock.Now().UTC())
 		return domain.ErrConflict
 	}
@@ -427,4 +444,15 @@ func (s *AttachmentService) Process(ctx context.Context, args ProcessAttachmentA
 		return domain.ErrValidation
 	}
 	return s.store.MarkAttachmentReady(ctx, value.ID, s.clock.Now().UTC())
+}
+
+type countingWriter struct {
+	io.Writer
+	size int64
+}
+
+func (w *countingWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.size += int64(n)
+	return n, err
 }
