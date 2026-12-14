@@ -918,21 +918,24 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	args[1] = candidateLimit
 	hasText := strings.TrimSpace(query.Text) != ""
 	hasVector := vectorPlaceholder != 0
-	ctes := []string{fmt.Sprintf(`filtered AS (
-		SELECT c.id AS chunk_id, c.chunk_index, c.revision_id, d.id AS document_id, d.document_type, d.language,
+	// Materialize only scope keys. Fetch full citation data after fusion so broad
+	// filters do not spill per-chunk text and source metadata to temporary files.
+	const citationColumns = `SELECT c.id AS chunk_id, c.chunk_index, c.revision_id, d.id AS document_id, d.document_type, d.language,
 		       src.source_id, src.applicable_brands, src.applicable_models AS source_models,
 		       src.applicable_firmware_families AS source_firmware_families, src.applicable_firmware_versions AS source_firmware_versions,
 		       r.applicable_models AS revision_models, r.applicable_firmware_families AS revision_firmware_families, r.applicable_firmware_versions AS revision_firmware_versions, c.applicable_models AS chunk_models,
 		       c.title, c.section, c.page, c.content, c.content_hash, c.parser_version,
-		       src.canonical_url, r.revision, src.license, src.allow_external_processing, src.visibility, r.parser_version AS revision_parser_version,
-		       COALESCE(NULLIF(r.knowledge_layer, ''), NULLIF(src.knowledge_layer, ''), 'exact_model') AS knowledge_layer,
-		       c.search_vector
-		FROM document_chunks c
+		       src.canonical_url, r.revision, src.license, src.allow_external_processing, src.visibility,
+		       COALESCE(NULLIF(r.knowledge_layer, ''), NULLIF(src.knowledge_layer, ''), 'exact_model') AS knowledge_layer`
+	const chunkRelations = `FROM document_chunks c
 		JOIN document_revisions r ON r.id = c.revision_id
 		JOIN knowledge_documents d ON d.id = r.document_id
-		JOIN knowledge_sources src ON src.id = d.source_id
+		JOIN knowledge_sources src ON src.id = d.source_id`
+	ctes := []string{fmt.Sprintf(`filtered AS (
+		SELECT c.id AS chunk_id, c.chunk_index
+		%s
 		WHERE %s AND $1::text IS NOT NULL
-	)`, where)}
+	)`, chunkRelations, where)}
 	rankedParts := make([]string, 0, 2)
 	if hasText || !hasVector {
 		ctes = append(ctes, `keyword_query AS MATERIALIZED (
@@ -950,7 +953,9 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 				         ts_rank_cd(search_vector, q.strict_query) DESC,
 				         ts_rank_cd(search_vector, q.broad_query) DESC, chunk_index, chunk_id
 			) AS rank
-			FROM filtered CROSS JOIN keyword_query q
+			FROM (SELECT f.chunk_id, f.chunk_index, kw.content, kw.search_vector
+			      FROM filtered f JOIN document_chunks kw ON kw.id = f.chunk_id) filtered
+			CROSS JOIN keyword_query q
 			WHERE %s
 			LIMIT $2
 		)`, keywordWhere))
@@ -959,15 +964,15 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 	if hasVector {
 		const vectorCandidateLimit = 40
 		var annGuard string
-		if limit <= 10 && (strings.TrimSpace(query.Revision) != "" || query.RevisionID != uuid.Nil) {
-			// A small revision can be ranked exactly by the existing fallback.
-			// Bound the probe by embedding rows, including repeated batches for a chunk.
-			const exactRevisionEmbeddingLimit = 128
+		if strings.TrimSpace(query.Model) != "" || strings.TrimSpace(query.Revision) != "" || query.RevisionID != uuid.Nil {
+			// Count active vectors, including multiple batches per chunk. A bounded
+			// revision or model scope can skip ANN and use the exact fallback.
+			const exactScopeEmbeddingLimit = 8192
 			annGuard = fmt.Sprintf(` AND EXISTS (
 				SELECT 1 FROM filtered scope JOIN document_embeddings scoped_embedding USING (chunk_id)
 				WHERE scoped_embedding.is_active AND scoped_embedding.model = $%d AND scoped_embedding.model_version = $%d
 				LIMIT 1 OFFSET %d
-			)`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, exactRevisionEmbeddingLimit)
+			)`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, exactScopeEmbeddingLimit)
 		}
 		ctes = append(ctes, fmt.Sprintf(`vector_candidates AS MATERIALIZED (
 			SELECT e.chunk_id, e.embedding <=> $%d AS dist
@@ -1033,11 +1038,11 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		) e ON true`, embeddingModelPlaceholder, embeddingModelVersionPlaceholder)
 	}
 	ctes = append(ctes, fmt.Sprintf(`selected AS (
-		SELECT f.*, m.score, e.model AS embedding_model, e.model_version AS embedding_model_version
-		FROM filtered f
-		JOIN merged m ON m.chunk_id = f.chunk_id
+		%s, f.score, e.model AS embedding_model, e.model_version AS embedding_model_version
 		%s
-	)`, embeddingJoin))
+		JOIN merged f ON f.chunk_id = c.id
+		%s
+	)`, citationColumns, chunkRelations, embeddingJoin))
 	querySQL := fmt.Sprintf(`WITH
 	%s
 		SELECT chunk_id, chunk_index, document_id, revision_id, source_id, title, section, page,
@@ -1058,7 +1063,11 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 		if _, txErr = tx.Exec(ctx, `SET LOCAL hnsw.iterative_scan = relaxed_order`); txErr != nil {
 			return nil, txErr
 		}
-		if _, txErr = tx.Exec(ctx, `SET LOCAL hnsw.ef_search = 64`); txErr != nil {
+		efSearch := "SET LOCAL hnsw.ef_search = 64"
+		if query.FirmwareFamily != "" {
+			efSearch = "SET LOCAL hnsw.ef_search = 384"
+		}
+		if _, txErr = tx.Exec(ctx, efSearch); txErr != nil {
 			return nil, txErr
 		}
 		rows, err = tx.Query(ctx, querySQL, args...)
