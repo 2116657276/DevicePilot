@@ -92,7 +92,9 @@
 
 ---
 
-## 5. 未覆盖项与说明
+## 5. 收尾安全门禁、前端构建与未覆盖项
 
-- 本轮仅验证无在线模型的 `compose.low-mem.yaml` 默认栈（`python` 未启动）；独立语义编码模式（`AI_PARSER_BACKEND=disabled`、`AI_EMBEDDING_BACKEND=bge-m3`）的真实 BGE-M3 容器内存曲线需单独加载本机模型缓存测量。
-- `make check-go-vuln` 与前端构建未纳入本轮 OrbStack 补充测试范围（前置只读回归已覆盖 Go、`-race`、Python 73 passed、Agent Runtime 157 passed、OpenAPI 与迁移检查）。
+- **CI 安全扫描与漏洞修复**：首次推送 `low-mem` 触发 GitHub Actions `check` 失败，根因为 `check-go-vuln` 检出 Go `1.26.11` 标准库及 `golang.org/x/net@v0.60.0` 的 6 项 CVE（`GO-2026-7052`、`GO-2026-7051`、`GO-2026-7049`、`GO-2026-7039`、`GO-2026-7038`、`GO-2026-7037`）。已将 `go.mod` 与 `deploy/orbstack/Dockerfile` 升级至 `go1.26.12`、升级 `golang.org/x/net` 至 `v0.64.0`，使用 `govulncheck@v1.7.0` 复扫确认 **0 vulnerabilities**。
+- **前端与发布扫描收尾**：`make check-frontend`（19 个测试文件、58 条用例通过，`vite build` 成功）与 `make release-scan`（UTF-8 locale 下公开路径、来源清单、许可元数据及凭据检查通过）均已通过；GitHub Actions `web quality` 已绿灯。
+- **`services/agent-runtime` 依赖审计说明**：`npm audit --omit=dev` 报告的 2 条 critical 均来自间接依赖 `cross-spawn@7.0.0-7.1.0` 的 Windows 批处理命令注入漏洞（`GHSA-ghv9-86vm-4v8m` 等），不影响 Linux/macOS 容器运行；其自动修复需强制升级 `@earendil-works/pi-coding-agent@1.10.0`（breaking change），因此本分支暂不强制升级，保留待后续专项兼容评估。
+- **未覆盖项**：本轮实测仅覆盖无在线模型的 `compose.low-mem.yaml` 默认栈（`python` 未启动）；独立语义编码模式（`AI_PARSER_BACKEND=disabled`、`AI_EMBEDDING_BACKEND=bge-m3`）的真实 BGE-M3 容器内存曲线需单独加载本机模型缓存测量。
