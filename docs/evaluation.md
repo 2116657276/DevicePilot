@@ -8,6 +8,7 @@
 - [实验 3](evaluations/exp3-deepseek-ablation-2026-12-01.md) 在 `83c22b8` 的 40 题冻结集比较同模型 `deepseek-v4-flash` 单次 Top-3 文本 Direct RAG 与受控链路（4/4 过门：接管 `24/24`、引用来源与原文核验 `41/41`、非法落库 `0/47`、误接管 `1/16`）。
 - **阶段 4 · Agent v2 双臂评测契约（2026-12-02，本地工作树）**：补齐同设备/固件/外发范围的固定 RAG Top-5 对照臂、轮次临时 Bearer 生成前取证围栏，以及“唯一引用可核验率 + 实质主张支持度 + 有效回答覆盖率”分离计分规则。11 题合成契约集（每臂 12 逻辑轮）流程验收通过；历史 40 题与独立 24 题保留集已完成合成流程重放（当时保留集 21/24 题尚缺登记资料）。
 - [2026-12-01 发布版离线验收](evaluations/portfolio-offline-acceptance-2026-12-01.md) 记录 `v1.0-portfolio @ d8dab23` 的真实中间件集成、控制面/检索复跑与三项待修阻塞（`load-voron-fixture` 清单标志校验、Fixture `strict_chunk` 引用绑定失败、`pgxpool` 默认 30 分钟空闲保留）。
+- [2026-12-16 `low-mem` 分支集成测试与低内存压测基线](evaluations/low-mem-baseline-2026-12-16.md) 在 `low-mem @ 41f924f` 上通过 OrbStack 独立 `pgvector/pgvector:pg17` 补齐全部 PostgreSQL 并发/租约/快照及 River 分队列 `-race` 集成测试（0 SKIP），并实测 `compose.low-mem.yaml` 栈静息总工作集 **299.62 MiB**、控制面限流吞吐 **2,250.17 req/s**（P95 2.75 ms）以及 10k 切块 6 连接池混合检索 **280.61 QPS**（P95 91.39 ms，0% 错误率，全栈工作集 **380.39 MiB**）。
 
 > **历史归档提示**：以下章节保留 2026 年 8 月 R2 / R5 / R7 / R10 / R12–R13 阶段的评测规格与快照基线，仅供数据集契约与回归命令追溯，不替代上方 2026 年 11–12 月实测口径。本机验证入口见 [运行手册](runbook.md)。
 
