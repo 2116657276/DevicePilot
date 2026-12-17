@@ -12,6 +12,8 @@
 !cmd/api/**
 !cmd/load-voron-fixture/**
 !cmd/migrate/**
+!cmd/reconcile-objects/**
+!cmd/verify-knowledge-snapshot/**
 !cmd/worker/**
 !internal/
 !internal/**

@@ -98,3 +98,34 @@
 - **前端与发布扫描收尾**：`make check-frontend`（19 个测试文件、58 条用例通过，`vite build` 成功）与 `make release-scan`（UTF-8 locale 下公开路径、来源清单、许可元数据及凭据检查通过）均已通过；GitHub Actions `web quality` 已绿灯。
 - **`services/agent-runtime` 依赖审计说明**：`npm audit --omit=dev` 报告的 2 条 critical 均来自间接依赖 `cross-spawn@7.0.0-7.1.0` 的 Windows 批处理命令注入漏洞（`GHSA-ghv9-86vm-4v8m` 等），不影响 Linux/macOS 容器运行；其自动修复需强制升级 `@earendil-works/pi-coding-agent@1.10.0`（breaking change），因此本分支暂不强制升级，保留待后续专项兼容评估。
 - **未覆盖项**：本轮实测仅覆盖无在线模型的 `compose.low-mem.yaml` 默认栈（`python` 未启动）；独立语义编码模式（`AI_PARSER_BACKEND=disabled`、`AI_EMBEDDING_BACKEND=bge-m3`）的真实 BGE-M3 容器内存曲线需单独加载本机模型缓存测量。
+
+---
+
+## 6. 2026-12-17 VPS 低内存深榨 A/B 复测（`feat/vps-r2-deploy`）
+
+在 `v1.2-low-mem`（`2252fd2`）基础上，完成 Cloudflare R2 适配（`compose.r2.yaml`）、VPS 硬内存配额（`compose.vps.yaml`）、`0025_halfvec_hnsw_index.sql` 表达式 HNSW 索引与 `pi` 零 Node fork 健康检查优化后，按同口径复测结果如下：
+
+### 6.1 `halfvec(1024)` HNSW 索引 + 原精度重排（10k 切块，`--memory=384m / shared_buffers=64MB / work_mem=4MB`）
+
+| 指标 | `v1.2-low-mem` 基线（`vector_cosine_ops`） | `0025` `halfvec(1024)` HNSW + 原精度重排 | 变化 |
+| --- | --- | --- | --- |
+| 10k HNSW 索引体积 | `78 MB` | **`26 MB`**（`27,320,320 B`） | **-66.7%**（可完整驻留 `64MB` 缓冲池） |
+| 10k 灌库 + 建索引耗时 | `80.88 s` | **`43.19 s`** | **-46.6%** |
+| PG 1A 压测后 Working Set | `201.98 MiB` | **`115.57 MiB`** | **-42.8%**（`-86.4 MiB`） |
+| PG 建索引峰值内存 | `411.94 MiB` | **`382.50 MiB`**（`384m` 内零 OOM） | 稳压在硬配额内 |
+| 20 VUs 混合检索 P95 / Max（6 连接池） | `91.39 ms` / `162.59 ms`（280.61 QPS） | **`83.07 ms` / `142.89 ms`**（273.91 QPS，100% checks / 0% 错） | **P95 -9.1%，Max -12.1%** |
+
+- **执行计划确认**：热缓冲 `EXPLAIN (ANALYZE, BUFFERS)` 命中 `Index Scan using document_embeddings_active_vector_idx`，`Buffers: shared hit=2204`（`read=0`），执行时间 **`2.252 ms`**。
+- **`eval-hnsw-recall.go --protocol stage3`（576 次查询，对照精确 float32 ground truth）**：`narrow`（100 切块）Recall@5/10 均为 **`100.0%`**（vector 均值 `2.68 ms`）；`model`（800 切块）Recall@5/10 均为 **`100.0%`**（vector 均值 `8.20 ms`）；`firmware`（3,800 切块，直接走 `halfvec` HNSW）Recall@5 = **`85.00%`**、Recall@10 = **`85.83%`**（vector 均值 `10.29 ms`）。
+
+### 6.2 `pi` 零 Node fork 健康检查与 VPS 静息内存复测
+
+在 `compose.vps.yaml` 中将 `pi` 健康检查从每 2 秒 `node -e "fetch(...)"` 替换为 `bash /dev/tcp/127.0.0.1/18110`（`interval: 15s`），并为 `api`/`worker` 增加 `GOMEMLIMIT`（`96MiB`/`48MiB`）：
+
+| 容器 | 基线静息 WS / Peak (MiB) | VPS 覆盖层静息 WS / Peak (MiB) | 变化 |
+| --- | --- | --- | --- |
+| `pi` | `132.05 / 228.87` | **`100.74 / 201.97`**（`healthy`, `FailingStreak=0`） | **WS -31.3 MiB (-23.7%)，Peak -26.9 MiB** |
+| `postgres` | `35.93 / 159.59` | **`30.40 / 159.51`** | `-5.5 MiB` |
+| `api` / `worker` / `web` | `6.53` / `7.33` / `7.94` | `11.74` / `8.82` / `8.26` | 均在硬上限内 |
+| **去 MinIO（R2 5 容器）静息合计** | `189.78 MiB` | **`159.96 MiB`** | **-15.7%** |
+| **含 MinIO（6 容器）静息合计** | `299.62 MiB` | **`211.33 MiB`** | **-29.5%** |

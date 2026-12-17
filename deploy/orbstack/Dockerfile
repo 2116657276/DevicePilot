@@ -6,7 +6,7 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY deploy/orbstack/init-bucket.go deploy/orbstack/
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/load-voron-fixture ./cmd/migrate ./cmd/worker \
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/load-voron-fixture ./cmd/migrate ./cmd/reconcile-objects ./cmd/verify-knowledge-snapshot ./cmd/worker \
     && CGO_ENABLED=0 go build -trimpath -o /out/init-bucket ./deploy/orbstack
 
 FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS go-service
@@ -35,6 +35,9 @@ COPY --from=pi-build /app/dist/ dist/
 COPY --from=pi-build /app/node_modules/ node_modules/
 USER node
 CMD ["node", "dist/fixture-server.js"]
+
+FROM pi-fixture AS pi-runtime
+CMD ["node", "dist/server.js"]
 
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS python-base

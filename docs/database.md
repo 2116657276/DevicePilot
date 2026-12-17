@@ -1,10 +1,10 @@
 # PostgreSQL 数据模型与事务边界
 
-## 当前迁移状态（仓库 schema 为 0001—0024）
+## 当前迁移状态（仓库 schema 为 0001—0025）
 
-当前仓库包含 goose `0001`—`0024` 与独立的 River 迁移。实际实例版本以迁移状态为准。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。
+当前仓库包含 goose `0001`—`0025` 与独立的 River 迁移。实际实例版本以迁移状态为准。R10 v1 的 32 个 active revision、564 个 chunk/embedding 和 12 个型号是历史评测快照，不是当前库规模；当前资料边界以 [R10 v4 覆盖运营](r10-v4-coverage-ops.md) 和来源 registry 为准。
 
-`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；`0016_diagnostic_outcomes.sql` 新增用户结果反馈表；`0017_pi_run_cache_observability.sql` 增加单次运行缓存命中观测；`0018_diagnostic_attachments.sql` 新增受控文本附件元数据和诊断消息关联表。`0019` 收口 Pi 单 Agent 路由，`0020` 增加诊断幂等预占，`0021` 新增 HNSW 与检索索引，`0022` 增加附件上传预留以应对提交回执丢失，`0023` 拆分独立知识解析队列 `knowledge_parse`，`0024` 增加离线知识快照暂存与激活表。完整序列见 [迁移目录](../db/migrations/)。
+`0007` 建立规范型号和资料层级；`0008` 加入工单协作；`0009` 约束七个只读知识工具；`0010`/`0011` 加入固件范围与目录回填；`0012` 固化严格质量 finalizer 摘要。`0013`—`0015` 为 Pi runtime 的 route、工具轮次、取消与用量增加有界观测字段；`0016_diagnostic_outcomes.sql` 新增用户结果反馈表；`0017_pi_run_cache_observability.sql` 增加单次运行缓存命中观测；`0018_diagnostic_attachments.sql` 新增受控文本附件元数据和诊断消息关联表。`0019` 收口 Pi 单 Agent 路由，`0020` 增加诊断幂等预占，`0021` 新增 HNSW 与检索索引，`0022` 增加附件上传预留以应对提交回执丢失，`0023` 拆分独立知识解析队列 `knowledge_parse`，`0024` 增加离线知识快照暂存与激活表，`0025` 将 `document_embeddings_active_vector_idx` 切换为 `halfvec(1024)` 表达式 HNSW 索引（查询时仍以全精度 `vector(1024)` 重排）。完整序列见 [迁移目录](../db/migrations/)。
 
 PostgreSQL + pgvector 是唯一事实存储和向量检索存储。MinIO 保存原始资料和诊断附件；`tsvector`、pgvector、chunk 和 embedding 是可重建派生数据，但历史引用必须保留当时的 revision/chunk 标识。MySQL、Qdrant 永久排除；Redis 不在默认数据或任务平面。
 
