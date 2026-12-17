@@ -979,7 +979,7 @@ func (s *Store) SearchKnowledge(ctx context.Context, actor identity.User, query 
 			FROM document_embeddings e
 			WHERE e.is_active AND e.model = $%d AND e.model_version = $%d
 			  AND CASE WHEN e.chunk_id IN (SELECT chunk_id FROM filtered) THEN true ELSE false END%s
-			ORDER BY e.embedding <=> $%d
+			ORDER BY (e.embedding::halfvec(1024)) <=> ($%d::halfvec(1024))
 			LIMIT %d
 		)`, vectorPlaceholder, embeddingModelPlaceholder, embeddingModelVersionPlaceholder, annGuard, vectorPlaceholder, vectorCandidateLimit))
 		// Keeping the membership check inside the index scan lets iterative
