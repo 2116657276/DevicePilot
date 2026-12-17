@@ -222,7 +222,11 @@ func applySnapshot(ctx context.Context, bundle io.Reader, meta postgres.Knowledg
 	if operation == "deactivate" {
 		return store.DeactivateKnowledgeSnapshot(ctx, meta, actor)
 	}
-	objects, err := minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+	objects, err := minio.NewWithOptions(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, minio.Options{
+		Secure:    cfg.MinIOUseSSL,
+		Region:    cfg.MinIORegion,
+		PathStyle: cfg.MinIOForcePathStyle,
+	})
 	if err != nil {
 		return err
 	}

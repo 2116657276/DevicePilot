@@ -143,6 +143,16 @@ go run ./cmd/verify-knowledge-snapshot "${snapshot_args[@]}" --operation stage
 4. 用同一组参数和 `--operation activate` 激活已暂存、已发布的快照。命令校验已存原文和索引后原子切换并记审计。随后用配套 release 与 manifest 重启 API，查看管理员发布溯源中的活动版本。已运行进程固定在启动时选定的快照，排空在途请求后再收旧进程。每个查询只在所固定的公开资料快照内搜索，历史引用按原来源权限复核。撤销修订会立即停止新的引用复核。已发出的对象签名链接按原有效期失效。
 5. 回退时对保留的旧包和旧 release 运行 `--operation activate` 后重启。需要还原旧索引模式时，用当前活动包运行 `--operation deactivate`，再用旧发布配置重启。保留迁移 24 和历史修订。已存在快照修订的数据库会拒绝向下迁移。
 6. 独立语义编码服务可将 `AI_PARSER_BACKEND` 设为 `disabled`、`AI_EMBEDDING_BACKEND` 设为 `bge-m3`，并配置固定的模型路径与版本。Worker 继续运行离线模式。API 只接受与快照匹配的查询向量，编码不可用时按诊断接口显示文本降级。容量按服务分别测量后再启用。
+7. 在低配 VPS 上与其它服务共存时，可按以下顺序叠加四层 Compose，将对象存储切至外部 Cloudflare R2（移除本地 `minio` 与 `init-bucket` 容器，显式设置 `MINIO_REGION=auto`、`MINIO_FORCE_PATH_STYLE=true`）并施加硬内存上限与回环端口绑定，经 Cloudflare Tunnel 回源：
+
+~~~sh
+docker compose \
+  -f deploy/orbstack/compose.yaml \
+  -f deploy/orbstack/compose.low-mem.yaml \
+  -f deploy/orbstack/compose.r2.yaml \
+  -f deploy/orbstack/compose.vps.yaml \
+  up -d --wait
+~~~
 
 ## 故障处理
 

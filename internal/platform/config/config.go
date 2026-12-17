@@ -42,6 +42,8 @@ type Config struct {
 	MinIOSecretKey                 string
 	MinIOUseSSL                    bool
 	MinIOBucket                    string
+	MinIORegion                    string
+	MinIOForcePathStyle            bool
 	RiverMaxWorkers                int
 	WorkerJobTimeout               time.Duration
 	WorkerRescueStuckJobsAfter     time.Duration
@@ -165,6 +167,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	minIOForcePathStyle, err := boolEnv("MINIO_FORCE_PATH_STYLE", false)
+	if err != nil {
+		return Config{}, err
+	}
 	agentEnabled, err := boolEnv("AGENT_ENABLED", false)
 	if err != nil {
 		return Config{}, err
@@ -189,7 +195,7 @@ func Load() (Config, error) {
 		DatabaseMaxConns: int32(maxConns), DatabaseMinConns: int32(minConns), DatabaseAutoMigrate: databaseAutoMigrate, KnowledgeUploadMaxBytes: knowledgeUploadMaxBytes, KnowledgeManifestMaxBytes: knowledgeManifestMaxBytes, AttachmentMaxBytes: attachmentMaxBytes,
 		SessionTTL: time.Duration(sessionHours) * time.Hour, LoginRateLimitPerMinute: loginRateLimit, RegistrationRateLimitPerMinute: registrationRateLimit, DiagnosticRateLimitPerMinute: diagnosticRateLimit, DiagnosticConcurrencyPerActor: diagnosticConcurrency, DraftTTL: 15 * time.Minute, AIServiceURL: os.Getenv("AI_SERVICE_URL"), KnowledgeOfflineOnly: knowledgeOfflineOnly,
 		DiagnosticMaxConcurrent: diagnosticMaxConcurrent, MCPMaxConcurrent: mcpMaxConcurrent, MCPCallbackMaxConcurrent: mcpCallbackMaxConcurrent,
-		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicepilot"),
+		InternalSharedSecret: os.Getenv("INTERNAL_SHARED_SECRET"), MinIOEndpoint: os.Getenv("MINIO_ENDPOINT"), MinIOAccessKey: os.Getenv("MINIO_ACCESS_KEY"), MinIOSecretKey: os.Getenv("MINIO_SECRET_KEY"), MinIOUseSSL: minIOUseSSL, MinIOBucket: valueOr("MINIO_BUCKET", "devicepilot"), MinIORegion: strings.TrimSpace(os.Getenv("MINIO_REGION")), MinIOForcePathStyle: minIOForcePathStyle,
 		RiverMaxWorkers: riverWorkers, WorkerJobTimeout: time.Duration(workerTimeoutSeconds) * time.Second, WorkerRescueStuckJobsAfter: time.Duration(workerRescueSeconds) * time.Second, WorkerMaxAttempts: workerMaxAttempts,
 		WorkerActorID: workerActorID, ParserVersion: valueOr("PARSER_VERSION", knowledge.DefaultDoclingParserVersion), AgentEnabled: agentEnabled, PiAgentServiceURL: os.Getenv("PI_AGENT_SERVICE_URL"), AgentModel: valueOr("DEEPSEEK_MODEL", valueOr("MODEL_NAME", "unknown")), MCPEnabled: mcpEnabled, MCPAllowedOrigins: csvEnv("MCP_ALLOWED_ORIGINS"), QualityReportsDir: valueOr("QUALITY_REPORTS_DIR", "eval/reports/generated"), CapabilityManifestPath: valueOr("CAPABILITY_MANIFEST_PATH", "data/capabilities/diagnostic-capabilities.v1.json"), CapabilityDatasetPath: valueOr("CAPABILITY_DATASET_PATH", "eval/multibrand/r10-open-firmware-v4-coverage-ops.json"), CapabilitySourceRegistryPath: valueOr("CAPABILITY_SOURCE_REGISTRY_PATH", "data/source-registry"), CapabilityReleaseDatasetPath: valueOr("CAPABILITY_RELEASE_DATASET_PATH", "eval/capability/capability-release-v1.json"), CapabilityRuntimeReleasePath: valueOr("CAPABILITY_RUNTIME_RELEASE_PATH", "data/capabilities/diagnostic-runtime-release.v1.json"),
 	}, nil

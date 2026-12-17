@@ -1,0 +1,30 @@
+# Co-resident VPS memory caps and restart policies for low-memory amd64 hosts.
+# Keep public traffic on loopback only (127.0.0.1:${DEVICEPILOT_WEB_PORT:-18200}:8080 from compose.yaml)
+# and expose externally through Cloudflare Tunnel.
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "work_mem=4MB"]
+    mem_limit: 384m
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  api:
+    mem_limit: 128m
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  worker:
+    mem_limit: 64m
+    restart: unless-stopped
+
+  pi:
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=192"
+    mem_limit: 256m
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  web:
+    mem_limit: 64m
+    restart: unless-stopped
+    stop_grace_period: 15s

@@ -1,0 +1,29 @@
+# Use Cloudflare R2 (or another external S3v4 endpoint) instead of the local MinIO container.
+# Layer after compose.yaml (and compose.low-mem.yaml):
+#   docker compose -f deploy/orbstack/compose.yaml \
+#     -f deploy/orbstack/compose.low-mem.yaml \
+#     -f deploy/orbstack/compose.r2.yaml ...
+x-r2-environment: &r2-environment
+  MINIO_ENDPOINT: ${DEVICEPILOT_R2_ENDPOINT:?set DEVICEPILOT_R2_ENDPOINT to <account_id>.r2.cloudflarestorage.com}
+  MINIO_ACCESS_KEY: ${DEVICEPILOT_R2_ACCESS_KEY:?set DEVICEPILOT_R2_ACCESS_KEY}
+  MINIO_SECRET_KEY: ${DEVICEPILOT_R2_SECRET_KEY:?set DEVICEPILOT_R2_SECRET_KEY}
+  MINIO_BUCKET: ${DEVICEPILOT_R2_BUCKET:?set DEVICEPILOT_R2_BUCKET}
+  MINIO_USE_SSL: "true"
+  MINIO_REGION: ${DEVICEPILOT_R2_REGION:-auto}
+  MINIO_FORCE_PATH_STYLE: "true"
+
+services:
+  minio:
+    profiles: ["local-minio"]
+
+  init-bucket:
+    profiles: ["local-minio"]
+
+  api:
+    environment: *r2-environment
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    environment: *r2-environment

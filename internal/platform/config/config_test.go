@@ -185,13 +185,25 @@ func TestLoadValidatesKnowledgeUploadLimits(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidBooleanSettings(t *testing.T) {
-	for _, name := range []string{"DATABASE_AUTO_MIGRATE", "MINIO_USE_SSL", "AGENT_ENABLED", "MCP_ENABLED"} {
+	for _, name := range []string{"DATABASE_AUTO_MIGRATE", "MINIO_USE_SSL", "MINIO_FORCE_PATH_STYLE", "AGENT_ENABLED", "MCP_ENABLED"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "not-a-boolean")
 			if _, err := Load(); err == nil {
 				t.Fatalf("Load accepted invalid %s", name)
 			}
 		})
+	}
+}
+
+func TestLoadReadsObjectStorageR2Settings(t *testing.T) {
+	t.Setenv("MINIO_REGION", " auto ")
+	t.Setenv("MINIO_FORCE_PATH_STYLE", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MinIORegion != "auto" || !cfg.MinIOForcePathStyle {
+		t.Fatalf("got region=%q pathStyle=%v, want auto/true", cfg.MinIORegion, cfg.MinIOForcePathStyle)
 	}
 }
 

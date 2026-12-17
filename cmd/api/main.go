@@ -220,7 +220,11 @@ func buildKnowledgeDependencies(ctx context.Context, cfg config.Config, store *p
 	if strings.TrimSpace(cfg.MinIOEndpoint) == "" || strings.TrimSpace(cfg.MinIOAccessKey) == "" || strings.TrimSpace(cfg.MinIOSecretKey) == "" {
 		return nil, nil, nil, nil, errors.New("MinIO configuration is missing")
 	}
-	objectStore, err := minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+	objectStore, err := minio.NewWithOptions(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, minio.Options{
+		Secure:    cfg.MinIOUseSSL,
+		Region:    cfg.MinIORegion,
+		PathStyle: cfg.MinIOForcePathStyle,
+	})
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}

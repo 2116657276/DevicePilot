@@ -22,11 +22,29 @@ type Store struct {
 	bucket string
 }
 
+type Options struct {
+	Secure    bool
+	Region    string
+	PathStyle bool
+}
+
 func New(endpoint, accessKey, secretKey, bucket string, secure bool) (*Store, error) {
+	return NewWithOptions(endpoint, accessKey, secretKey, bucket, Options{Secure: secure})
+}
+
+func NewWithOptions(endpoint, accessKey, secretKey, bucket string, opts Options) (*Store, error) {
 	if strings.TrimSpace(endpoint) == "" || strings.TrimSpace(accessKey) == "" || strings.TrimSpace(secretKey) == "" || strings.TrimSpace(bucket) == "" {
 		return nil, domain.ErrValidation
 	}
-	client, err := minio.New(strings.TrimSpace(endpoint), &minio.Options{Creds: credentials.NewStaticV4(accessKey, secretKey, ""), Secure: secure})
+	minioOpts := &minio.Options{
+		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
+		Secure: opts.Secure,
+		Region: strings.TrimSpace(opts.Region),
+	}
+	if opts.PathStyle {
+		minioOpts.BucketLookup = minio.BucketLookupPath
+	}
+	client, err := minio.New(strings.TrimSpace(endpoint), minioOpts)
 	if err != nil {
 		return nil, err
 	}

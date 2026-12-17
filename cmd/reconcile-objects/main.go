@@ -68,10 +68,15 @@ func main() {
 	}
 	defer pool.Close()
 
-	minioClient, err := minio.New(strings.TrimSpace(cfg.MinIOEndpoint), &minio.Options{
+	minioOpts := &minio.Options{
 		Creds:  credentials.NewStaticV4(cfg.MinIOAccessKey, cfg.MinIOSecretKey, ""),
 		Secure: cfg.MinIOUseSSL,
-	})
+		Region: cfg.MinIORegion,
+	}
+	if cfg.MinIOForcePathStyle {
+		minioOpts.BucketLookup = minio.BucketLookupPath
+	}
+	minioClient, err := minio.New(strings.TrimSpace(cfg.MinIOEndpoint), minioOpts)
 	if err != nil {
 		fatalf("create minio client: %v", err)
 	}

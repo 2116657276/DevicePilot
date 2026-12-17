@@ -47,7 +47,11 @@ func main() {
 	var objectStore *minio.Store
 	var objectErr error
 	if cfg.MinIOEndpoint != "" && cfg.MinIOAccessKey != "" && cfg.MinIOSecretKey != "" {
-		objectStore, objectErr = minio.New(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, cfg.MinIOUseSSL)
+		objectStore, objectErr = minio.NewWithOptions(cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey, cfg.MinIOBucket, minio.Options{
+			Secure:    cfg.MinIOUseSSL,
+			Region:    cfg.MinIORegion,
+			PathStyle: cfg.MinIOForcePathStyle,
+		})
 		if objectErr != nil {
 			logger.Warn("object storage orchestration disabled", "error", objectErr)
 		}
